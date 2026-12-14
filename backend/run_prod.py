@@ -7,8 +7,9 @@ from src.main import app
 
 
 def main() -> None:
-    host = os.getenv("APP_HOST", "127.0.0.1")
-    port = int(os.getenv("APP_PORT", "8000"))
+    default_host = "0.0.0.0" if (os.getenv("PORT") or os.getenv("RENDER")) else "127.0.0.1"
+    host = os.getenv("APP_HOST", default_host).strip() or default_host
+    port = int((os.getenv("APP_PORT") or os.getenv("PORT") or "8000").strip())
     log_level = os.getenv("APP_LOG_LEVEL", "info")
 
     uvicorn.run(
