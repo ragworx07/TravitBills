@@ -1,14 +1,56 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { fetchAndSyncPermissionsSettings, canAccessPath, canManageUsers, hasAnyPermission } from '../utils/access';
+import { canAccessPath, fetchAndSyncPermissionsSettings } from '../utils/access';
 
-export function useRoleNavigation() {
+export interface NavItem {
+  label: string;
+  path: string;
+  group: 'BILLING' | 'INVENTORY' | 'FINANCE' | 'SETTINGS' | 'ORGANIZATION' | 'TOOLS';
+}
+
+export const ALL_NAV_ITEMS: NavItem[] = [
+  // Section 1: Billing
+  { label: 'General Billing', path: '/billing', group: 'BILLING' },
+  { label: 'All Bills', path: '/billing/all-bills', group: 'BILLING' },
+
+  // Section 2: Inventory Management
+  { label: 'Inventory Overview', path: '/inventory', group: 'INVENTORY' },
+  { label: 'Product Details', path: '/inventory/products', group: 'INVENTORY' },
+  { label: 'Supplier Details', path: '/inventory/suppliers', group: 'INVENTORY' },
+  { label: 'Purchase Bills', path: '/inventory/purchase-bills', group: 'INVENTORY' },
+  { label: 'Stock Management', path: '/inventory/stock', group: 'INVENTORY' },
+
+  // Section 3: Finance
+  { label: 'Finance Dashboard', path: '/finance', group: 'FINANCE' },
+  { label: 'All Bills', path: '/finance/all-bills', group: 'FINANCE' },
+  { label: 'Profit & Loss', path: '/finance/profit-loss', group: 'FINANCE' },
+  { label: 'GST Filing Details', path: '/finance/gst', group: 'FINANCE' },
+  { label: 'Analytics', path: '/finance/analytics', group: 'FINANCE' },
+  { label: 'Reports', path: '/finance/reports', group: 'FINANCE' },
+
+  // Section 4: Settings
+  { label: 'General Settings', path: '/settings/general', group: 'SETTINGS' },
+  { label: 'Preferences', path: '/settings/preferences', group: 'SETTINGS' },
+  { label: 'Updates', path: '/settings/updates', group: 'SETTINGS' },
+  { label: 'Data Backup', path: '/settings/backups', group: 'SETTINGS' },
+
+  // Nested Organization Settings (exact visual order matching reference)
+  { label: 'Users', path: '/settings/organization/users', group: 'ORGANIZATION' },
+  { label: 'Roles & Permissions', path: '/settings/organization/roles', group: 'ORGANIZATION' },
+  { label: 'Audit Logs', path: '/settings/organization/audit', group: 'ORGANIZATION' },
+  { label: 'Organization Details', path: '/settings/organization/details', group: 'ORGANIZATION' },
+
+  // Assistant & Notes
+  { label: 'AI Query', path: '/ai-search', group: 'TOOLS' },
+  { label: 'Notes & Reminders', path: '/notes', group: 'TOOLS' },
+];
+
+export function useRoleNavigation(): NavItem[] {
   const { user } = useAuth();
   const [, setRevision] = useState(0);
 
   useEffect(() => {
     void fetchAndSyncPermissionsSettings();
-
     function handleUpdate() {
       setRevision((prev) => prev + 1);
     }
@@ -16,31 +58,5 @@ export function useRoleNavigation() {
     return () => window.removeEventListener('cido_permissions_updated', handleUpdate);
   }, [user?.role]);
 
-  const items = [
-    { label: 'Gateway / Dashboard', path: '/' },
-    { label: 'Customers (Debtors)', path: '/clients' },
-    {
-      label: hasAnyPermission(user?.role, ['tab_vendors']) && !hasAnyPermission(user?.role, ['labour_incharge_detail'])
-        ? 'Suppliers (Creditors)'
-        : !hasAnyPermission(user?.role, ['tab_vendors']) && hasAnyPermission(user?.role, ['labour_incharge_detail'])
-          ? 'Contractors'
-          : 'Suppliers (Creditors)',
-      path: '/vendors',
-    },
-    { label: 'Items & Stock', path: '/materials' },
-    { label: 'Staff & Payroll', path: '/workers' },
-    { label: 'Sales Invoices', path: '/gst-invoices' },
-    { label: 'Receipts & Payments', path: '/payments' },
-    { label: 'Operating Expenses', path: '/site-expenses' },
-    { label: 'Cash & Bank', path: '/office' },
-    { label: 'Profit & Loss', path: '/profit-loss' },
-    { label: 'Cost Centers / Jobs', path: '/projects' },
-    { label: 'Milestones', path: '/milestones' },
-    { label: 'Notes & Reminders', path: '/notes' },
-    { label: 'AI Query', path: '/ai-search' },
-    { label: 'Company Settings', path: '/settings' },
-    ...(canManageUsers(user?.role) ? [{ label: 'User & Role Access', path: '/users' }] : []),
-  ];
-
-  return items.filter((item) => canAccessPath(user?.role, item.path));
+  return ALL_NAV_ITEMS.filter((item) => canAccessPath(user?.role, item.path));
 }

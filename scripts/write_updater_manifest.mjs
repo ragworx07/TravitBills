@@ -23,7 +23,7 @@ const out = arg('--out');
 
 let manifest = {
   version,
-  notes: `KKR ERP ${version}`,
+  notes: `Business ERP ${version}`,
   pub_date: new Date().toISOString(),
   platforms: {},
 };
@@ -38,7 +38,7 @@ try {
 }
 
 manifest.version = version;
-manifest.notes = `KKR ERP ${version}`;
+manifest.notes = `Business ERP ${version}`;
 manifest.pub_date = new Date().toISOString();
 manifest.platforms[platform] = {
   signature: readFileSync(signaturePath, 'utf8').trim(),

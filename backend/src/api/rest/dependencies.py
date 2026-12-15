@@ -4,12 +4,12 @@ from sqlalchemy.orm import Session
 
 from src.config import config
 from src.core.exceptions.exceptions import AuthException
+from src.core.permissions import DEFAULT_ROLE_PERMISSIONS, is_admin_role
 from src.core.services.auth_service import AuthService
-from src.core.services.expense_service import ExpenseService
 from src.core.services.notes_service import NotesService
-from src.core.services.material_service import MaterialService
 from src.data.clients.session import get_db
 from src.data.models.postgres.enums import UserRole
+from src.data.models.postgres.system_setting import SystemSetting
 from src.data.models.postgres.user import User
 from src.utils.auth_utils import get_subject_from_token
 
@@ -36,24 +36,50 @@ async def get_current_user(db: Session = Depends(get_db), token: str = Depends(o
 
 
 def require_roles(*roles: UserRole | str):
+    allowed = {getattr(r, "value", r) for r in roles}
+
     def role_dependency(current_user: User = Depends(get_current_user)) -> User:
-        if current_user.role not in roles:
+        user_role = getattr(current_user.role, "value", current_user.role)
+        if user_role not in allowed:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not enough permissions")
         return current_user
 
     return role_dependency
 
 
+def user_has_permission(db: Session, user: User, permission_key: str) -> bool:
+    if is_admin_role(user.role):
+        return True
+    role_name = str(getattr(user.role, "value", user.role) or "").strip()
+    if not role_name:
+        return False
+
+    setting = db.query(SystemSetting).filter(SystemSetting.key == "role_permissions").first()
+    if setting and isinstance(setting.value, dict) and role_name in setting.value:
+        perms = setting.value.get(role_name) or []
+        return permission_key in perms
+
+    defaults = DEFAULT_ROLE_PERMISSIONS.get(role_name, [])
+    return permission_key in defaults
+
+
+def require_permission(permission_key: str):
+    def permission_dependency(
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+    ) -> User:
+        if not user_has_permission(db, current_user, permission_key):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Permission '{permission_key}' is required for this action",
+            )
+        return current_user
+
+    return permission_dependency
+
+
 def get_auth_service(db: Session = Depends(get_db)) -> AuthService:
     return AuthService(db)
-
-
-def get_expense_service(db: Session = Depends(get_db)) -> ExpenseService:
-    return ExpenseService(db)
-
-
-def get_material_service(db: Session = Depends(get_db)) -> MaterialService:
-    return MaterialService(db)
 
 
 def get_notes_service(db: Session = Depends(get_db)) -> NotesService:

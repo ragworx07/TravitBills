@@ -5,7 +5,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "== KKR ERP: Starting backend + frontend preview =="
+Write-Host "== Business ERP: Starting backend + frontend preview =="
 
 $root = Get-Location
 $backendDir = Join-Path $root "backend"

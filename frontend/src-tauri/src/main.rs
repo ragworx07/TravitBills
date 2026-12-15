@@ -30,7 +30,7 @@ fn runtime_dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir)
-        .join("KKR ERP")
+        .join("Business ERP")
 }
 
 fn log_dir() -> PathBuf {
@@ -465,7 +465,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building KKR ERP desktop shell");
+        .expect("error while building Business ERP desktop shell");
 
     app.run(move |_app_handle, event| {
         if let tauri::RunEvent::Exit = event {

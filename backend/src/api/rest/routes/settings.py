@@ -1,9 +1,8 @@
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from src.api.rest.dependencies import get_current_user, get_db, require_roles
-from src.core.permissions import ADMIN_ROLES
+from src.api.rest.dependencies import get_current_user, get_db, require_permission
 from src.core.services.audit_service import (
     CUSTOM_ROLES_RECORD_ID,
     ROLE_PERMISSIONS_RECORD_ID,
@@ -16,6 +15,85 @@ from src.data.models.postgres.user import User
 
 router = APIRouter()
 
+ORG_DETAILS_KEY = "organization_details"
+GENERAL_SETTINGS_KEY = "general_settings"
+ORG_DETAILS_RECORD_ID = 9001
+GENERAL_SETTINGS_RECORD_ID = 9002
+
+DEFAULT_ORGANIZATION_DETAILS = {
+    "company_name": "Business ERP",
+    "trade_name": "",
+    "gstin": "",
+    "pan": "",
+    "state": "Tamil Nadu",
+    "state_code": "33",
+    "address_line1": "",
+    "address_line2": "",
+    "city": "",
+    "pincode": "",
+    "phone": "",
+    "email": "",
+    "website": "",
+    "bank_name": "",
+    "bank_account_no": "",
+    "bank_ifsc": "",
+    "bank_branch": "",
+    "upi_id": "",
+    "default_terms": "1. Goods once sold will not be taken back unless defective.\n2. Subject to local jurisdiction.",
+    "signature_image": None,
+}
+
+DEFAULT_GENERAL_SETTINGS = {
+    "invoice_prefix": "INV",
+    "non_gst_prefix": "BILL",
+    "credit_note_prefix": "CN",
+    "purchase_prefix": "PB",
+    "default_bill_type": "gst_tax_invoice",
+    "default_tax_rate": 18.0,
+    "default_supply_type": "intra_state",
+    "auto_round_off": True,
+    "allow_negative_stock": False,
+    "financial_year_start_month": 4,
+    "currency_symbol": "₹",
+}
+
+
+class OrganizationDetailsPayload(BaseModel):
+    company_name: str = Field(min_length=1, max_length=150)
+    trade_name: str | None = ""
+    gstin: str | None = ""
+    pan: str | None = ""
+    state: str | None = "Tamil Nadu"
+    state_code: str | None = "33"
+    address_line1: str | None = ""
+    address_line2: str | None = ""
+    city: str | None = ""
+    pincode: str | None = ""
+    phone: str | None = ""
+    email: str | None = ""
+    website: str | None = ""
+    bank_name: str | None = ""
+    bank_account_no: str | None = ""
+    bank_ifsc: str | None = ""
+    bank_branch: str | None = ""
+    upi_id: str | None = ""
+    default_terms: str | None = ""
+    signature_image: str | None = None
+
+
+class GeneralSettingsPayload(BaseModel):
+    invoice_prefix: str = Field(default="INV", min_length=1, max_length=15)
+    non_gst_prefix: str = Field(default="BILL", min_length=1, max_length=15)
+    credit_note_prefix: str = Field(default="CN", min_length=1, max_length=15)
+    purchase_prefix: str = Field(default="PB", min_length=1, max_length=15)
+    default_bill_type: str = "gst_tax_invoice"
+    default_tax_rate: float = Field(default=18.0, ge=0, le=100)
+    default_supply_type: str = "intra_state"
+    auto_round_off: bool = True
+    allow_negative_stock: bool = False
+    financial_year_start_month: int = Field(default=4, ge=1, le=12)
+    currency_symbol: str = "₹"
+
 
 class PermissionsSettingsPayload(BaseModel):
     role_permissions: dict[str, list[str]] | None = None
@@ -25,6 +103,80 @@ class PermissionsSettingsPayload(BaseModel):
 class PermissionsSettingsResponse(BaseModel):
     role_permissions: dict[str, list[str]]
     custom_user_roles: list[dict]
+
+
+@router.get("/organization", response_model=OrganizationDetailsPayload)
+async def get_organization_details(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    setting = db.query(SystemSetting).filter(SystemSetting.key == ORG_DETAILS_KEY).first()
+    merged = dict(DEFAULT_ORGANIZATION_DETAILS)
+    if setting and isinstance(setting.value, dict):
+        merged.update({k: v for k, v in setting.value.items() if v is not None})
+    return OrganizationDetailsPayload(**merged)
+
+
+@router.put("/organization", response_model=OrganizationDetailsPayload)
+async def update_organization_details(
+    payload: OrganizationDetailsPayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("org_details_edit")),
+):
+    data = payload.model_dump()
+    setting = db.query(SystemSetting).filter(SystemSetting.key == ORG_DETAILS_KEY).first()
+    if not setting:
+        setting = SystemSetting(key=ORG_DETAILS_KEY, value=data)
+        db.add(setting)
+    else:
+        setting.value = data
+    db.commit()
+    log_action(
+        db,
+        user,
+        "update",
+        "organization_settings",
+        ORG_DETAILS_RECORD_ID,
+        details=f"Updated organization details ({payload.company_name})",
+    )
+    return OrganizationDetailsPayload(**data)
+
+
+@router.get("/general", response_model=GeneralSettingsPayload)
+async def get_general_settings(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    setting = db.query(SystemSetting).filter(SystemSetting.key == GENERAL_SETTINGS_KEY).first()
+    merged = dict(DEFAULT_GENERAL_SETTINGS)
+    if setting and isinstance(setting.value, dict):
+        merged.update({k: v for k, v in setting.value.items() if v is not None})
+    return GeneralSettingsPayload(**merged)
+
+
+@router.put("/general", response_model=GeneralSettingsPayload)
+async def update_general_settings(
+    payload: GeneralSettingsPayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("settings_general_edit")),
+):
+    data = payload.model_dump()
+    setting = db.query(SystemSetting).filter(SystemSetting.key == GENERAL_SETTINGS_KEY).first()
+    if not setting:
+        setting = SystemSetting(key=GENERAL_SETTINGS_KEY, value=data)
+        db.add(setting)
+    else:
+        setting.value = data
+    db.commit()
+    log_action(
+        db,
+        user,
+        "update",
+        "general_settings",
+        GENERAL_SETTINGS_RECORD_ID,
+        details="Updated general billing, tax, and inventory settings",
+    )
+    return GeneralSettingsPayload(**data)
 
 
 @router.get("/permissions", response_model=PermissionsSettingsResponse)
@@ -48,7 +200,7 @@ async def get_permissions_settings(
 async def update_permissions_settings(
     payload: PermissionsSettingsPayload,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*ADMIN_ROLES)),
+    user: User = Depends(require_permission("role_manage")),
 ):
     permission_details = None
     custom_role_details = None

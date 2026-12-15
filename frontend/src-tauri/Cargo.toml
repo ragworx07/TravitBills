@@ -2,8 +2,8 @@
 name = "kkr_erp_desktop"
 version = "1.0.0"
 edition = "2021"
-description = "KKR ERP Desktop Shell"
-authors = ["KKR ERP Team"]
+description = "Business ERP Desktop Shell"
+authors = ["Business ERP Team"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

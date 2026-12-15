@@ -1,6 +1,6 @@
-# KKR ERP Backend
+# Business ERP Backend
 
-FastAPI backend for the KKR ERP desktop application. Configuration comes from the repository-root `.env`; `backend/.env` remains a local backward-compatible fallback.
+FastAPI backend for the Business ERP desktop application. Configuration comes from the repository-root `.env`; `backend/.env` remains a local backward-compatible fallback.
 
 ## Setup
 

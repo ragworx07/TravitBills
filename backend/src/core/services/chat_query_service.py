@@ -5,7 +5,8 @@ from fastapi import HTTPException, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from src.core.permissions import ADMIN_ROLES
+from src.api.rest.dependencies import user_has_permission
+from src.core.permissions import is_admin_role
 from src.core.services.ai_service import AIService
 from src.core.services.db_query_service import DBQueryService
 from src.core.services.sql_guard import (
@@ -15,8 +16,6 @@ from src.core.services.sql_guard import (
     execute_select,
     validate_select,
 )
-from src.data.models.postgres.enums import UserRole
-from src.data.models.postgres.project import Project
 from src.data.models.postgres.user import User
 from src.schemas.chat import (
     AIChatClarification,
@@ -27,17 +26,6 @@ from src.schemas.chat import (
 )
 
 logger = logging.getLogger(__name__)
-
-FULL_ACCESS_ROLES = (*ADMIN_ROLES, UserRole.CLIENT_MANAGER, UserRole.ACCOUNTANT)
-
-ALLOWED_ROLES = (
-    *ADMIN_ROLES,
-    UserRole.CLIENT_MANAGER,
-    UserRole.PROJECT_MANAGER,
-    UserRole.PROJECT_COORDINATOR,
-    UserRole.ACCOUNTANT,
-    UserRole.SUPERVISOR,
-)
 
 MAX_SQL_ROUNDS = 3
 
@@ -51,14 +39,39 @@ def _short_error(exc: Exception) -> str:
     return message[:400]
 
 
-class ChatQueryService:
-    """Answers questions by generating one guarded read-only SQL query per turn.
+def blocked_tables_for_user(db: Session, user: User) -> set[str]:
+    """Derive restricted tables directly from the user's backend RBAC permissions."""
+    if is_admin_role(user.role):
+        return set()
 
-    The analyst model receives the whole database schema and returns either a SELECT
-    with a chart specification, a single follow-up question when a required detail is
-    missing, or plain guidance for "where do I do X" questions. Deterministic intent
-    handlers remain as the fallback when the model is unreachable.
-    """
+    blocked: set[str] = set()
+    if not user_has_permission(db, user, "user_manage"):
+        blocked.add("users")
+    if not user_has_permission(db, user, "audit_view"):
+        blocked.add("audit_logs")
+    if not (
+        user_has_permission(db, user, "finance_dashboard_view")
+        or user_has_permission(db, user, "pl_view")
+        or user_has_permission(db, user, "expense_manage")
+    ):
+        blocked.add("office_expenses")
+    if not (
+        user_has_permission(db, user, "tab_purchase_bills")
+        or user_has_permission(db, user, "purchase_create")
+        or user_has_permission(db, user, "finance_dashboard_view")
+    ):
+        blocked.update({"purchase_bills", "purchase_bill_items", "purchase_bill_payments"})
+    if not (
+        user_has_permission(db, user, "tab_all_bills")
+        or user_has_permission(db, user, "bill_create")
+        or user_has_permission(db, user, "finance_dashboard_view")
+    ):
+        blocked.update({"bills", "bill_items", "bill_payments"})
+    return blocked
+
+
+class ChatQueryService:
+    """Answers business questions via guarded read-only SQL, with deterministic fallbacks."""
 
     def __init__(self, db: Session) -> None:
         self.db = db
@@ -72,23 +85,15 @@ class ChatQueryService:
         history: list[ChatMessage] | None = None,
         pending_clarification: AIChatClarification | None = None,
     ) -> AIChatResponse:
-        if current_user.role not in ALLOWED_ROLES:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not enough permissions")
+        if not user_has_permission(self.db, current_user, "ai_query_use"):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Missing permission: ai_query_use")
 
-        project_ids = self.db_query_service._accessible_project_ids(current_user)
-        project_names = [
-            name
-            for (name,) in self.db.query(Project.project_name)
-            .filter(Project.id.in_(project_ids), Project.deleted_at == None)
-            .order_by(Project.project_name.asc())
-            .all()
-        ]
-        full_access = current_user.role in FULL_ACCESS_ROLES
+        blocked = blocked_tables_for_user(self.db, current_user)
+        full_access = is_admin_role(current_user.role)
 
         context: dict[str, Any] = {
-            "available_projects": project_names,
             "user_role": getattr(current_user.role, "value", str(current_user.role)),
-            "project_scope": "every project" if full_access else "only the projects assigned to this user",
+            "restricted_tables": sorted(blocked),
             "max_rows": MAX_ROWS,
         }
         if pending_clarification:
@@ -108,18 +113,18 @@ class ChatQueryService:
                 question=question,
                 history=history,
                 context=context,
-                project_ids=project_ids,
-                full_access=full_access,
+                blocked_tables=blocked,
+                restricted=not full_access,
             )
             if plan.action == "sql":
                 if rows:
                     return self._build_data_response(plan, columns or [], rows, executed_sql)
-                return self._no_data_clarification(project_names, executed_sql)
+                return self._no_data_clarification(executed_sql)
 
         if plan.action == "clarify":
-            return self._clarification_response(plan, project_names)
+            return self._clarification_response(plan)
 
-        return self._guidance_response(plan, question, current_user)
+        return self._guidance_response(plan, current_user)
 
     async def _resolve_sql(
         self,
@@ -127,10 +132,9 @@ class ChatQueryService:
         question: str,
         history: list[ChatMessage] | None,
         context: dict[str, Any],
-        project_ids: list[int],
-        full_access: bool,
+        blocked_tables: set[str],
+        restricted: bool,
     ) -> tuple[SQLPlan, list[str] | None, list[list[Any]] | None, str | None]:
-        """Run the plan's SQL, feeding failures and empty results back to the model."""
         feedback: dict[str, str] | None = None
 
         for round_index in range(MAX_SQL_ROUNDS):
@@ -145,12 +149,12 @@ class ChatQueryService:
                     return plan, None, None, None
 
             try:
-                safe_sql = validate_select(plan.sql or "", restricted=not full_access)
-                scoped_sql = build_scoped_sql(
-                    safe_sql,
-                    accessible_project_ids=project_ids,
-                    full_access=full_access,
+                safe_sql = validate_select(
+                    plan.sql or "",
+                    restricted=restricted,
+                    blocked_tables=blocked_tables,
                 )
+                scoped_sql = build_scoped_sql(safe_sql)
                 columns, rows = execute_select(self.db, scoped_sql)
             except (SQLValidationError, SQLAlchemyError) as exc:
                 logger.warning("AI SQL round %s rejected: %s", round_index + 1, _short_error(exc))
@@ -164,11 +168,7 @@ class ChatQueryService:
             feedback = {
                 "sql": safe_sql,
                 "error": "The query is valid but returned 0 rows.",
-                "hint": (
-                    "Either widen the filters (drop the date restriction or the name match) and return "
-                    "corrected SQL, or use action 'clarify' to ask the user for the one detail that "
-                    "would let you find data."
-                ),
+                "hint": "Either widen filters and return corrected SQL, or use action 'clarify'.",
             }
 
         return plan, None, None, None
@@ -251,10 +251,8 @@ class ChatQueryService:
             parts.append(f"total {y_keys[0].replace('_', ' ')}: {total:,.2f}")
         return ". ".join(parts) + "."
 
-    def _clarification_response(self, plan: SQLPlan, project_names: list[str]) -> AIChatResponse:
+    def _clarification_response(self, plan: SQLPlan) -> AIChatResponse:
         clarification = plan.clarification or AIChatClarification(question="Could you add a little more detail?")
-        if not clarification.options and clarification.field and "project" in clarification.field.lower():
-            clarification.options = project_names[:6]
         return AIChatResponse(
             type="clarification",
             title=plan.title or "One quick question",
@@ -264,27 +262,24 @@ class ChatQueryService:
             intent="clarification",
         )
 
-    def _no_data_clarification(self, project_names: list[str], executed_sql: str | None) -> AIChatResponse:
-        options = [*project_names[:5], "All projects", "All time"]
+    def _no_data_clarification(self, executed_sql: str | None) -> AIChatResponse:
         return AIChatResponse(
             type="clarification",
             title="No matching records yet",
-            text=(
-                "I could not find any records for that. Which project or period should I look at instead?"
-            ),
+            text="I could not find any matching records for that query. Would you like to check all time instead?",
             clarification=AIChatClarification(
-                question="Which project or period should I look at instead?",
-                field="project_or_period",
-                options=options,
+                question="Which time period should I check instead?",
+                field="date_range",
+                options=["This month", "Last month", "This year", "All time"],
             ),
             intent="clarification",
             sql=executed_sql,
         )
 
-    def _guidance_response(self, plan: SQLPlan, question: str, current_user: User) -> AIChatResponse:
+    def _guidance_response(self, plan: SQLPlan, current_user: User) -> AIChatResponse:
         extraction = ChatIntentExtraction(
             intent="navigation_guidance",
-            target_action=plan.nav_target or "general",
+            target_action=plan.nav_target or "billing",
             output_type="text",
         )
         guidance = self.db_query_service.navigation_guidance(extraction, current_user)
@@ -302,7 +297,6 @@ class ChatQueryService:
         current_user: User,
         history: list[ChatMessage] | None,
     ) -> AIChatResponse:
-        """Deterministic keyword handlers, used when the analyst model is unavailable."""
         extraction = await self.ai_service.extract_intent(question=question, history=history)
         logger.info("AI Search fell back to intent handler: %s", extraction.intent)
         return self.db_query_service.run(extraction, current_user)

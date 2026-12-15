@@ -1,4 +1,4 @@
-# KKR ERP Windows Build and Install
+# Business ERP Windows Build and Install
 
 ## Builder prerequisites
 
@@ -24,7 +24,7 @@ Installers and checksums are written to `dist/windows/latest/`.
 
 Run either the generated `.msi` or NSIS setup `.exe`. Windows may show an unknown-publisher warning until the installer is code signed.
 
-The installed desktop application starts its bundled FastAPI backend automatically. Backend logs are stored under `%LOCALAPPDATA%\KKR ERP\logs`.
+The installed desktop application starts its bundled FastAPI backend automatically. Backend logs are stored under `%LOCALAPPDATA%\Business ERP\logs`.
 
 ## Security
 

@@ -1,4 +1,4 @@
-# KKR ERP macOS Build and Install
+# Business ERP macOS Build and Install
 
 ## Builder prerequisites
 
@@ -19,14 +19,14 @@ Installers and checksums are written to `dist/macos/latest/`.
 
 ## Install
 
-Mount the generated `.dmg` disk image and drag the **KKR ERP** application to your `Applications` folder.
+Mount the generated `.dmg` disk image and drag the **Business ERP** application to your `Applications` folder.
 
 If macOS displays a warning that the app is unsigned or cannot be opened, you can right-click on the app in Finder and select "Open", or remove the quarantine attribute in the terminal:
 ```bash
-xattr -d com.apple.quarantine /Applications/KKR\ ERP.app
+xattr -d com.apple.quarantine /Applications/Business\ ERP.app
 ```
 
-The app starts its bundled FastAPI backend automatically. Backend logs are stored under `$HOME/Library/Caches/KKR ERP/logs` or temporary folders.
+The app starts its bundled FastAPI backend automatically. Backend logs are stored under `$HOME/Library/Caches/Business ERP/logs` or temporary folders.
 
 ## Security
 

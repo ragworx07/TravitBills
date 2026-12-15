@@ -1,7 +1,12 @@
-export type UserRole = 'owner' | 'administrator' | 'client_manager' | 'project_manager' | 'project_coordinator' | 'supervisor' | 'accountant';
-export type ProjectStatus = 'upcoming' | 'ongoing' | 'completed';
-export type PaymentStatus = 'pending' | 'received' | 'overdue';
-export type PaymentType = 'advance' | 'running' | 'final';
+export type UserRole =
+  | 'owner'
+  | 'administrator'
+  | 'client_manager'
+  | 'project_manager'
+  | 'project_coordinator'
+  | 'supervisor'
+  | 'accountant';
+
 export type NotePriority = 'urgent' | 'high' | 'medium' | 'low';
 
 export interface User {
@@ -34,7 +39,6 @@ export interface AuditHistoryItem {
   category_label: string;
   tab_label: string;
   record_id: number;
-  project_name?: string | null;
   subject?: string | null;
   details?: string | null;
   timestamp: string;
@@ -53,421 +57,593 @@ export interface AuthResponse {
   user: User;
 }
 
-export interface Client {
+export interface Customer {
   id: number;
   name: string;
-  company_name: string;
-  pan_no?: string | null;
+  company_name?: string | null;
   phone: string;
   alternate_phone?: string | null;
   email?: string | null;
-  address_line1: string;
+  address_line1?: string | null;
   address_line2?: string | null;
-  city: string;
-  state: string;
-  pincode: string;
+  city?: string | null;
+  state?: string | null;
+  state_code?: string | null;
+  pincode?: string | null;
   gst_number?: string | null;
+  pan_number?: string | null;
+  opening_balance: number;
+  credit_limit: number;
+  payment_terms_days: number;
+  notes?: string | null;
+  active: boolean;
   created_at: string;
 }
 
-export interface Project {
-  id: number;
-  client_id?: number | null;
-  project_name: string;
-  description?: string | null;
-  profile_image_url?: string | null;
-  location: string;
-  start_date: string;
-  expected_end_date?: string | null;
-  total_amount: number;
-  estimated_cost: number;
-  construction_sqft: number;
-  construction_rate_per_sqft: number;
-  status: ProjectStatus;
-  existing_shareholders_count: number;
-  new_shareholders_count: number;
-  created_at: string;
-}
+export type Client = Customer;
 
-export interface ProjectShareholder {
+export interface CustomerLedgerSummaryItem {
   id: number;
-  project_id: number;
   name: string;
   company_name?: string | null;
-  pan_no?: string | null;
   phone: string;
-  address?: string | null;
+  email?: string | null;
   city?: string | null;
-  pincode?: string | null;
-  is_existing_shareholder: boolean;
-  existing_area: number;
-  existing_uds: number;
-  free_cost_area: number;
-  new_area: number;
-  new_uds: number;
-  additional_sqft: number;
-  rate_per_sqft: number;
-    round_off: number;
-    legal_charges?: number;
-    due_amount: number;
+  state?: string | null;
+  state_code?: string | null;
+  gst_number?: string | null;
+  opening_balance: number;
+  credit_limit: number;
+  payment_terms_days: number;
+  total_invoiced: number;
+  total_credited: number;
+  total_received: number;
+  outstanding_balance: number;
+  overdue_amount: number;
+  invoice_count: number;
 }
 
-export interface Worker {
-  id: number;
-  name: string;
-  role: string;
-  daily_wage: number;
-  wage_options: number[];
-}
-
-export interface JVProjectSummaryItem {
-  project_id: number;
-  project_name: string;
-  location: string;
-  client_name: string;
-  construction_rate_per_sqft: number;
-  total_budget?: number;
-  total_due: number;
-  total_paid: number;
-  total_balance: number;
-}
-
-export interface JVShareholderPaymentEntry {
-  id: number;
-  project_id: number;
-  project_name: string;
-  client_name: string;
-  shareholder_id: number;
-  shareholder_name: string;
-  company_name?: string | null;
-  pan_no?: string | null;
-  payment_date: string;
-  amount: number;
-  payment_mode?: string | null;
-  purpose?: string | null;
-  notes?: string | null;
-}
-
-export interface JVShareholderPayment {
-  id: number;
-  project_id: number;
-  shareholder_id: number;
-  payment_date: string;
-  amount: number;
-  payment_mode?: string | null;
-  purpose?: string | null;
-  notes?: string | null;
-}
-
-export interface JVPaymentSchedule {
-  id: number;
-  project_id: number;
-  shareholder_id: number;
-  installment_no: number;
-  amount: number;
-  percentage: number;
-  due_date: string;
-  remarks?: string | null;
-  paid_amount: number;
-  balance_amount: number;
-  status: string;
-  days_overdue: number;
-}
-
-export interface JVPaymentScheduleInput {
-  installment_no: number;
-  amount: number;
-  percentage: number;
-  due_date: string;
-  remarks?: string | null;
-}
-
-export interface JVShareholderLedgerItem {
-  shareholder_id: number;
-  name: string;
-  company_name?: string | null;
-  pan_no?: string | null;
-  address?: string | null;
-  city?: string | null;
-  pincode?: string | null;
-  is_existing_shareholder: boolean;
-  existing_area: number;
-  existing_uds: number;
-  free_cost_area: number;
-  new_area: number;
-  new_uds: number;
-  additional_sqft: number;
-  rate_per_sqft: number;
-  round_off: number;
-  client_subtotal: number;
-  legal_charges?: number;
-  due_amount: number;
-  due_percentage: number;
-  paid_amount: number;
-  balance_amount: number;
-  gst_payable?: number;
-  gst_paid?: number;
-  gst_balance?: number;
-  registration_payable?: number;
-  registration_paid?: number;
-  registration_balance?: number;
-  legal_payable?: number;
-  legal_paid?: number;
-  legal_balance?: number;
-}
-
-export interface JVGovernmentCharges {
-  composite_value_per_sqft: number;
-  land_factor: number;
-  gst_percent: number;
-  registration_value_percent: number;
-  construction_cost_per_sqft: number;
-  new_gst_percent?: number;
-  new_reg_upto_50l_percent?: number;
-  new_reg_upto_3cr_percent?: number;
-  new_reg_above_3cr_percent?: number;
-  new_legal_charges?: number;
-}
-
-export interface JVProjectLedger {
-  project_id: number;
-  project_name: string;
-  construction_rate_per_sqft: number;
-  total_due: number;
-  total_paid: number;
-  total_balance: number;
-  total_gst_payable?: number;
-  total_gst_paid?: number;
-  total_gst_balance?: number;
-  total_registration_payable?: number;
-  total_registration_paid?: number;
-  total_registration_balance?: number;
-  total_legal_payable?: number;
-  total_legal_paid?: number;
-  total_legal_balance?: number;
-  government_charges?: JVGovernmentCharges;
-  shareholders: JVShareholderLedgerItem[];
-  payments: JVShareholderPayment[];
-  payment_schedules: JVPaymentSchedule[];
-}
-
-export interface BillItem {
-  id?: number;
-  bill_id?: number;
+export interface CustomerStatementEntry {
+  entry_date: string;
+  entry_type: string;
+  reference_no: string;
   description: string;
-  hsn_code?: string | null;
-  cgst_rate?: number;
-  sgst_rate?: number;
-  cgst_amount?: number;
-  sgst_amount?: number;
-  quantity: number;
-  rate: number;
-  amount: number;
+  debit: number;
+  credit: number;
+  running_balance: number;
 }
+
+export interface CustomerStatementResponse {
+  client: Customer;
+  opening_balance: number;
+  total_invoiced: number;
+  total_credited: number;
+  total_received: number;
+  closing_balance: number;
+  entries: CustomerStatementEntry[];
+}
+
+export interface Product {
+  id: number;
+  name: string;
+  sku?: string | null;
+  barcode?: string | null;
+  category?: string | null;
+  description?: string | null;
+  supplier?: string | null;
+  unit: string;
+  item_type: 'goods' | 'service' | string;
+  purchase_price: number;
+  selling_price: number;
+  mrp?: number | null;
+  tax_rate: number;
+  hsn_code?: string | null;
+  opening_stock: number;
+  current_stock: number;
+  reorder_level: number;
+  active: boolean;
+  default_unit_cost: number;
+  has_bundle_conversion?: boolean;
+  default_bundle_weight?: number | null;
+}
+
+export type MaterialMaster = Product;
+
+export interface StockMovement {
+  id: number;
+  product_id: number;
+  product_name?: string | null;
+  product_sku?: string | null;
+  unit?: string | null;
+  movement_type: string;
+  quantity_change: number;
+  quantity_before: number;
+  quantity_after: number;
+  unit_cost?: number | null;
+  reference_type?: string | null;
+  reference_id?: number | null;
+  reference_no?: string | null;
+  movement_date: string;
+  notes?: string | null;
+  created_at: string;
+}
+
+export interface StockAdjustmentInput {
+  movement_type: 'adjustment_in' | 'adjustment_out' | 'opening' | string;
+  quantity: number;
+  unit_cost?: number | null;
+  movement_date?: string;
+  reference_no?: string | null;
+  notes?: string | null;
+}
+
+export interface InventoryDashboardResponse {
+  total_active_products: number;
+  total_inactive_products: number;
+  goods_count: number;
+  services_count: number;
+  total_stock_quantity: number;
+  inventory_valuation: number;
+  low_stock_count: number;
+  out_of_stock_count: number;
+  low_stock_products: Product[];
+  out_of_stock_products: Product[];
+  recent_movements: StockMovement[];
+}
+
+export interface Supplier {
+  id: number;
+  name: string;
+  company_name?: string | null;
+  party_type?: string | null;
+  work_field?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  state_code?: string | null;
+  pincode?: string | null;
+  gst_number?: string | null;
+  pan_number?: string | null;
+  payment_terms?: string | null;
+  credit_days: number;
+  opening_balance: number;
+  notes?: string | null;
+  active: boolean;
+}
+
+export type VendorMaster = Supplier;
+
+export interface SupplierLedgerSummaryItem {
+  id: number;
+  name: string;
+  company_name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  city?: string | null;
+  state?: string | null;
+  gst_number?: string | null;
+  payment_terms?: string | null;
+  credit_days: number;
+  opening_balance: number;
+  total_purchased: number;
+  total_paid: number;
+  outstanding_payable: number;
+  bill_count: number;
+  active: boolean;
+}
+
+export type SupplyType = 'intra_state' | 'inter_state';
+export type BillDocType = 'gst_tax_invoice' | 'non_gst_bill' | 'credit_note';
 
 export interface BillItemInput {
+  product_id?: number | null;
   description: string;
   hsn_code?: string | null;
-  cgst_rate?: number;
-  sgst_rate?: number;
-  cgst_amount?: number;
-  sgst_amount?: number;
+  unit?: string;
   quantity: number;
   rate: number;
+  discount_percent?: number;
+  discount_amount?: number;
+  tax_rate?: number;
+  cgst_rate?: number;
+  sgst_rate?: number;
+  igst_rate?: number;
+  cgst_amount?: number;
+  sgst_amount?: number;
+  igst_amount?: number;
+  amount?: number;
+}
+
+export interface BillItem extends BillItemInput {
+  id: number;
+  bill_id: number;
+  unit: string;
+  discount_percent: number;
+  discount_amount: number;
+  tax_rate: number;
+  cgst_rate: number;
+  sgst_rate: number;
+  igst_rate: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  igst_amount: number;
   amount: number;
+}
+
+export interface BillInput {
+  bill_number?: string | null;
+  doc_type?: BillDocType;
+  is_gst: boolean;
+  client_id?: number | null;
+  bill_date: string;
+  due_date?: string | null;
+  client_name: string;
+  company_name?: string | null;
+  party_gstin?: string | null;
+  place_of_supply?: string | null;
+  supply_type?: SupplyType;
+  billing_address?: string | null;
+  billing_city?: string | null;
+  billing_pincode?: string | null;
+  seal_type?: string | null;
+  invoice_discount_amount?: number;
+  discount_amount?: number;
+  round_off?: number;
+  auto_round?: boolean;
+  payment_mode?: string | null;
+  reference_no?: string | null;
+  terms_and_conditions?: string | null;
+  notes?: string | null;
+  signature_image?: string | null;
+  initial_paid_amount?: number;
+  items: BillItemInput[];
 }
 
 export interface Bill {
   id: number;
   bill_number: string;
-  project_id?: number | null;
-  custom_project_name?: string | null;
-  project_name?: string | null;
-  shareholder_id?: number | null;
+  doc_type: BillDocType | string;
+  is_gst: boolean;
+  client_id?: number | null;
   bill_date: string;
-  due_date: string;
+  due_date?: string | null;
   client_name: string;
   company_name?: string | null;
+  party_gstin?: string | null;
+  place_of_supply?: string | null;
+  supply_type: SupplyType | string;
   billing_address?: string | null;
   billing_city?: string | null;
   billing_pincode?: string | null;
-  seal_type: string;
   subtotal: number;
-  cgst_amount?: number;
-  sgst_amount?: number;
-  tax_amount: number;
+  item_discount_total: number;
+  invoice_discount_amount: number;
   discount_amount: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  igst_amount: number;
+  tax_amount: number;
+  round_off: number;
   total_amount: number;
   paid_amount: number;
   balance_amount: number;
   status: 'unpaid' | 'partial' | 'paid' | 'cancelled' | string;
+  payment_mode?: string | null;
+  reference_no?: string | null;
+  terms_and_conditions?: string | null;
   notes?: string | null;
   signature_image?: string | null;
-  gst_only?: boolean;
-  items: BillItem[];
+  stock_posted: boolean;
+  cancelled_at?: string | null;
+  cancel_reason?: string | null;
   created_at: string;
+  items: BillItem[];
 }
 
-export interface BillInput {
-  bill_number?: string | null;
-  project_id?: number | null;
-  custom_project_name?: string | null;
-  shareholder_id?: number | null;
-  bill_date: string;
-  due_date: string;
-  client_name: string;
-  company_name?: string | null;
-  billing_address?: string | null;
-  billing_city?: string | null;
-  billing_pincode?: string | null;
-  seal_type?: string;
-  subtotal: number;
-  cgst_amount?: number;
-  sgst_amount?: number;
-  tax_amount: number;
-  discount_amount: number;
-  total_amount: number;
-  notes?: string | null;
-  signature_image?: string | null;
-  gst_only?: boolean;
-  items: BillItemInput[];
+export interface PagedBillsResponse {
+  items: Bill[];
+  total: number;
+  page: number;
+  page_size: number;
 }
 
 export interface BillRecordPaymentInput {
   payment_date: string;
   amount: number;
-  payment_mode: string;
+  payment_mode?: string | null;
+  reference_no?: string | null;
   notes?: string | null;
 }
 
-export interface Payment {
+export interface BillPayment {
   id: number;
-  project_id: number;
-  payment_type: PaymentType;
+  bill_id: number;
+  bill_number?: string | null;
+  client_id?: number | null;
+  party_name?: string | null;
+  payment_date: string;
   amount: number;
   payment_mode?: string | null;
+  reference_no?: string | null;
+  notes?: string | null;
+  created_at: string;
+}
+
+export interface PurchaseBillItemInput {
+  product_id?: number | null;
+  description: string;
+  hsn_code?: string | null;
+  unit?: string;
+  quantity: number;
+  purchase_price: number;
+  discount_percent?: number;
+  discount_amount?: number;
+  tax_rate?: number;
+}
+
+export interface PurchaseBillItem extends PurchaseBillItemInput {
+  id: number;
+  purchase_bill_id: number;
+  cgst_rate: number;
+  sgst_rate: number;
+  igst_rate: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  igst_amount: number;
+  amount: number;
+}
+
+export interface PurchaseBillInput {
+  bill_number?: string | null;
+  supplier_invoice_no: string;
+  supplier_id: number;
+  purchase_date: string;
   due_date?: string | null;
-  received_date?: string | null;
-  status: PaymentStatus;
+  supply_type?: SupplyType;
+  is_gst: boolean;
+  discount_amount?: number;
+  round_off?: number;
+  auto_round?: boolean;
   notes?: string | null;
+  items: PurchaseBillItemInput[];
 }
 
-export interface MaterialLog {
+export interface PurchaseBill {
   id: number;
-  project_id: number;
-  vendor_id?: number | null;
-  material_name: string;
-  quantity: number;
-  unit: string;
-  unit_cost: number;
-  supplier?: string | null;
-  work_remarks?: string | null;
-  total_cft?: number | null;
-  rate_per_cft?: number | null;
-  no_of_loads?: number | null;
-  gst_percent?: number | null;
-  template_meta?: Record<string, unknown> | null;
-  transport_cost: number;
-  bill_url?: string | null;
-  bill_no?: string | null;
-  date: string;
+  bill_number: string;
+  supplier_invoice_no: string;
+  supplier_id?: number | null;
+  supplier_name: string;
+  supplier_gstin?: string | null;
+  place_of_supply?: string | null;
+  supply_type: SupplyType | string;
+  is_gst: boolean;
+  purchase_date: string;
+  due_date?: string | null;
+  subtotal: number;
+  item_discount_total: number;
+  discount_amount: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  igst_amount: number;
+  tax_amount: number;
+  round_off: number;
+  total_amount: number;
+  paid_amount: number;
+  balance_amount: number;
+  status: 'unpaid' | 'partial' | 'paid' | 'cancelled' | string;
+  stock_posted: boolean;
+  notes?: string | null;
+  cancelled_at?: string | null;
+  cancel_reason?: string | null;
+  created_at: string;
+  items: PurchaseBillItem[];
 }
 
-export interface MaterialMaster {
+export interface PurchasePayment {
   id: number;
-  name: string;
-  supplier: string;
-  unit: string;
-  default_unit_cost: number;
-  active: boolean;
-  has_bundle_conversion?: boolean;
-  default_bundle_weight?: number | null;
-}
-
-export interface ExpenseLog {
-  id: number;
-  project_id: number;
-  category: string;
+  purchase_bill_id: number;
+  bill_number?: string | null;
+  supplier_id?: number | null;
+  supplier_name?: string | null;
+  payment_date: string;
   amount: number;
-  description?: string | null;
-  bill_url?: string | null;
-  date: string;
-}
-
-export interface OfficeExpense {
-  id: number;
-  item_name?: string | null;
-  category: string;
-  amount: number;
-  rate?: number | null;
-  quantity?: number | null;
-  description?: string | null;
-  bill_url?: string | null;
-  date: string;
-  week_start: string;
-  closed_at?: string | null;
+  payment_mode?: string | null;
+  reference_no?: string | null;
+  notes?: string | null;
   created_at: string;
 }
 
-export interface OfficeSettlementInput {
-  amount: number;
-  date: string;
-  payment_mode?: string | null;
-  notes?: string | null;
-}
-
-export interface OfficeSettlement {
+export interface BusinessExpense {
   id: number;
+  item_name: string;
+  category: string;
   amount: number;
-  date: string;
+  gst_amount: number;
+  is_gst_eligible: boolean;
+  vendor_name?: string | null;
   payment_mode?: string | null;
-  notes?: string | null;
-  created_by_id?: number | null;
+  reference_no?: string | null;
+  description?: string | null;
+  date: string;
   created_at: string;
 }
 
-export interface OfficeExpenseInput {
+export interface BusinessExpenseInput {
   item_name: string;
-  category: string;
-  rate: number;
-  quantity: number;
-  description?: string | null;
-  date: string;
-}
-
-export type SiteExpenseAllocation = 'project' | 'office' | 'other';
-
-export interface SiteExpense {
-  id: number;
-  item_name?: string | null;
   category: string;
   amount: number;
-  rate?: number | null;
-  quantity?: number | null;
+  gst_amount?: number;
+  is_gst_eligible?: boolean;
+  vendor_name?: string | null;
+  payment_mode?: string | null;
+  reference_no?: string | null;
   description?: string | null;
-  bill_url?: string | null;
   date: string;
-  week_start: string;
-  closed_at?: string | null;
-  allocation: SiteExpenseAllocation;
-  project_id?: number | null;
 }
 
-export interface SiteExpenseInput {
-  item_name: string;
+export type OfficeExpense = BusinessExpense;
+
+export interface MonthlyTrendPoint {
+  month: string;
+  sales: number;
+  purchases: number;
+  expenses: number;
+  collections: number;
+}
+
+export interface FinanceDashboardResponse {
+  total_sales: number;
+  total_purchases: number;
+  amount_received: number;
+  outstanding_receivables: number;
+  outstanding_payables: number;
+  total_expenses: number;
+  cogs: number;
+  cogs_complete: boolean;
+  uncosted_line_items_count: number;
+  gross_profit: number;
+  net_profit: number;
+  sales_count: number;
+  purchases_count: number;
+  monthly_trends: MonthlyTrendPoint[];
+}
+
+export interface ExpenseCategoryRow {
   category: string;
-  rate: number;
-  quantity: number;
-  description?: string | null;
-  date: string;
-  allocation: SiteExpenseAllocation;
-  project_id?: number | null;
+  amount: number;
+  gst_itc: number;
+  count: number;
 }
 
-export interface ExpenseMaster {
+export interface ProfitLossResponse {
+  date_from: string;
+  date_to: string;
+  gross_sales_revenue: number;
+  sales_returns: number;
+  net_revenue: number;
+  cogs: number;
+  cogs_complete: boolean;
+  uncosted_line_items_count: number;
+  gross_profit: number;
+  gross_margin_pct: number;
+  operating_expenses: number;
+  net_profit: number;
+  net_margin_pct: number;
+  expense_breakdown: ExpenseCategoryRow[];
+  monthly_trends: MonthlyTrendPoint[];
+}
+
+export interface GSTHSNRow {
+  hsn_code: string;
+  description: string;
+  quantity: number;
+  taxable_value: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  igst_amount: number;
+  total_tax: number;
+}
+
+export interface GSTInvoiceRow {
   id: number;
+  bill_number: string;
+  bill_date: string;
+  customer_name: string;
+  party_gstin?: string | null;
+  supply_type: string;
+  is_gst: boolean;
+  taxable_value: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  igst_amount: number;
+  total_amount: number;
+}
+
+export interface GSTFilingResponse {
+  summary_disclaimer: string;
+  date_from: string;
+  date_to: string;
+  gst_sales_taxable: number;
+  non_gst_sales_total: number;
+  credit_note_taxable: number;
+  credit_note_tax: number;
+  outward_cgst: number;
+  outward_sgst: number;
+  outward_igst: number;
+  outward_total_tax: number;
+  inward_taxable: number;
+  inward_cgst: number;
+  inward_sgst: number;
+  inward_igst: number;
+  expense_itc: number;
+  inward_total_itc: number;
+  net_gst_payable: number;
+  hsn_summary: GSTHSNRow[];
+  invoices: GSTInvoiceRow[];
+}
+
+export interface ProductPerformanceItem {
+  product_id?: number | null;
   name: string;
-  active: boolean;
+  quantity_sold: number;
+  revenue: number;
+  estimated_cost: number;
+}
+
+export interface CustomerPerformanceItem {
+  client_id?: number | null;
+  customer_name: string;
+  invoice_count: number;
+  total_sales: number;
+  total_paid: number;
+  outstanding: number;
+}
+
+export interface FinanceAnalyticsResponse {
+  monthly_trends: MonthlyTrendPoint[];
+  top_products: ProductPerformanceItem[];
+  top_customers: CustomerPerformanceItem[];
+  inventory_value_by_category: Array<{ category: string; value: number }>;
+}
+
+export interface OrganizationSettings {
+  company_name: string;
+  trade_name?: string | null;
+  gstin?: string | null;
+  pan?: string | null;
+  state: string;
+  state_code: string;
+  address_line1: string;
+  address_line2?: string | null;
+  city: string;
+  pincode: string;
+  phone: string;
+  email: string;
+  website?: string | null;
+  bank_name?: string | null;
+  bank_account_no?: string | null;
+  bank_ifsc?: string | null;
+  bank_branch?: string | null;
+  upi_id?: string | null;
+  default_terms: string;
+  signature_image?: string | null;
+}
+
+export interface GeneralSettings {
+  invoice_prefix: string;
+  non_gst_prefix: string;
+  credit_note_prefix: string;
+  purchase_prefix: string;
+  default_bill_type: 'gst_tax_invoice' | 'non_gst_bill';
+  default_tax_rate: number;
+  default_supply_type: SupplyType;
+  auto_round_off: boolean;
+  allow_negative_stock: boolean;
+  financial_year_start_month: number;
+  currency_symbol: string;
 }
 
 export interface NoteAttachment {
@@ -480,7 +656,7 @@ export interface NoteAttachment {
   storagePath?: string | null;
 }
 
-export interface NoteRecord {
+export interface StickyNoteItem {
   id: string;
   order: number;
   x: number;
@@ -499,207 +675,14 @@ export interface NoteRecord {
 }
 
 export interface StoredNotes {
-  active: NoteRecord[];
-  archived: NoteRecord[];
-}
-
-export type MilestoneStatus = 'pending' | 'completed';
-
-export interface ProjectMilestone {
-  id: number;
-  project_id: number;
-  project_name?: string | null;
-  project_status?: ProjectStatus | string | null;
-  project_location?: string | null;
-  title: string;
-  milestone_date: string;
-  details?: string | null;
-  status: MilestoneStatus;
-  completed_at?: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ProjectFileFolder {
-  id: number;
-  project_id: number;
-  parent_id?: number | null;
-  name: string;
-  created_by_id?: number | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ProjectFile {
-  id: number;
-  project_id: number;
-  folder_id?: number | null;
-  original_filename: string;
-  stored_filename: string;
-  content_type: string;
-  original_size: number;
-  compressed_size: number;
-  uploaded_by_id?: number | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ProjectFileBoard {
-  folders: ProjectFileFolder[];
-  files: ProjectFile[];
-}
-
-export interface DashboardCard {
-  label: string;
-  value: number;
-}
-
-export interface DashboardResponse {
-  cards: DashboardCard[];
-  monthly_cashflow: Array<{
-    month: string;
-    inflow: number;
-    outflow: number;
-    net: number;
-  }>;
-  monthly_cashflow_by_project: Array<{
-    project_id: number;
-    project_name: string;
-    month: string;
-    inflow: number;
-    outflow: number;
-    net: number;
-  }>;
-  cost_breakdown: Array<{
-    category: string;
-    amount: number;
-    share_pct: number;
-  }>;
-  status_distribution: Array<{
-    status: string;
-    count: number;
-  }>;
-  overdue_aging: Array<{
-    bucket: string;
-    count: number;
-    amount: number;
-  }>;
-  overdue_payments: Array<{
-    payment_id: number;
-    project_id: number;
-    project_name: string;
-    payment_type: string;
-    due_date?: string | null;
-    amount: number;
-    status: string;
-    days_overdue: number;
-  }>;
-  project_health: Array<{
-    project_id: number;
-    project_name: string;
-    status: string;
-    construction_sqft: number;
-    construction_rate_per_sqft: number;
-    estimated_cost: number;
-    total_amount: number;
-    total_cost: number;
-    total_received: number;
-    outstanding: number;
-    profit_projection: number;
-    profit_margin_pct: number;
-    collection_efficiency_pct: number;
-    cost_to_quote_pct: number;
-  }>;
-  shareholder_risks: Array<{
-    shareholder_id: number;
-    project_id: number;
-    project_name: string;
-    shareholder_name: string;
-    company_name?: string | null;
-    phone?: string | null;
-    address?: string | null;
-    due_amount: number;
-    paid_amount: number;
-    balance_amount: number;
-    collection_efficiency_pct: number;
-  }>;
-  alerts: Array<{
-    severity: string;
-    title: string;
-    detail: string;
-    project_id?: number | null;
-    route?: string | null;
-  }>;
-}
-
-export interface CalendarTransactionItem {
-  id: string;
-  project_id: number;
-  project_name: string;
-  date: string;
-  direction: 'spent' | 'received';
-  type: 'Material' | 'Labour' | 'Expense' | 'Client Receipt' | 'Shareholder Receipt' | 'Vendor Payment';
-  title: string;
-  amount: number;
-  detail: string;
-}
-
-export interface CalendarDaySummary {
-  date: string;
-  spent: number;
-  received: number;
-  transactions: CalendarTransactionItem[];
-}
-
-export interface DashboardCalendarResponse {
-  month: string;
-  days: CalendarDaySummary[];
-  totals: {
-    spent: number;
-    received: number;
-    balance: number;
-  };
-}
-
-
-export interface ProjectStatementEvent {
-  date: string;
-  type: 'project' | 'material' | 'attendance' | 'expense' | 'payment';
-  title: string;
-  detail: string;
-  amount?: number | null;
-}
-
-export interface ProjectMetrics {
-  material_cost: number;
-  labour_cost: number;
-  other_expenses: number;
-  total_cost: number;
-  total_received: number;
-  outstanding: number;
-  profit: number;
-  profit_percentage: number;
-}
-
-export interface ProjectStatement {
-  project: Project;
-  timeline: ProjectStatementEvent[];
-  metrics: ProjectMetrics;
-}
-
-export type AIResponseType = 'table' | 'chart' | 'card' | 'text' | 'summary' | 'clarification';
-
-export interface AICardItem {
-  label: string;
-  value: string | number;
-  tone?: string;
-  detail?: string;
+  active: StickyNoteItem[];
+  archived: StickyNoteItem[];
 }
 
 export interface AIChatAction {
   label: string;
   url: string;
-  type?: 'navigate' | 'external' | 'copy';
+  type: 'navigate' | 'external' | 'copy';
   variant?: 'primary' | 'secondary' | 'outline';
   description?: string | null;
 }
@@ -717,16 +700,16 @@ export interface AIChatClarification {
 }
 
 export interface AIChatResponse {
-  type: AIResponseType;
+  type: 'table' | 'chart' | 'card' | 'text' | 'summary' | 'clarification';
   title: string;
   summary?: string | null;
   columns?: string[] | null;
   rows?: Array<Array<string | number | boolean | null>> | null;
-  cards?: AICardItem[] | null;
+  cards?: Array<{ label: string; value: string | number; subtitle?: string; detail?: string }> | null;
   chart_type?: 'bar' | 'line' | 'pie' | null;
   x_key?: string | null;
   y_keys?: string[] | null;
-  data?: Array<Record<string, string | number | null>> | null;
+  data?: Array<Record<string, string | number | boolean | null>> | null;
   text?: string | null;
   intent?: string | null;
   filters?: Record<string, unknown>;
@@ -751,68 +734,4 @@ export interface AIChatHealthResponse {
   groq_configured: boolean;
   model: string;
   checks: AIChatHealthCheckItem[];
-}
-
-export interface LaborLog {
-  id: number;
-  project_id: number;
-  vendor_id?: number | null;
-  date: string;
-  labour_type: string;
-  labour_count: number;
-  wage_per_head: number;
-  overtime_cost: number;
-  total_wage?: number | null;
-  remarks?: string | null;
-}
-
-export interface VendorMaster {
-  id: number;
-  name: string;
-  party_type: 'material_vendor' | 'labour_incharge';
-  work_field?: string | null;
-  phone?: string | null;
-  address?: string | null;
-  active: boolean;
-}
-
-export interface VendorPaymentHistoryItem {
-  id: number;
-  source: string;
-  project_id: number;
-  project_name: string;
-  payment_date: string;
-  work_detail: string;
-  quantity?: number | null;
-  rate?: number | null;
-  amount: number;
-  payment_mode?: string | null;
-  notes?: string | null;
-}
-
-export interface VendorRecordBookItem extends VendorPaymentHistoryItem {
-  vendor_id: number;
-  vendor_name: string;
-  party_type: 'material_vendor' | 'labour_incharge' | string;
-}
-
-export interface VendorTransaction {
-  id: number;
-  project_id: number;
-  vendor_id: number;
-  amount: number;
-  round_off: number;
-  payment_date: string;
-  payment_mode?: string | null;
-  notes?: string | null;
-  created_at: string;
-}
-
-export interface LabourInchargeLimit {
-  id: number;
-  project_id: number;
-  vendor_id: number;
-  limit_amount: number;
-  created_at: string;
-  updated_at: string;
 }

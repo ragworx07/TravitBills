@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-Write-Host "== KKR ERP: Preflight checks =="
+Write-Host "== Business ERP: Preflight checks =="
 
 if (-not (Test-Path "backend")) {
   Write-Error "Run this script from repository root."

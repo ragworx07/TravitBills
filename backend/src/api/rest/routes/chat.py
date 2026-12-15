@@ -6,11 +6,11 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from src.api.rest.dependencies import get_current_user
+from src.api.rest.dependencies import get_current_user, require_permission
 from src.config import config
-from src.core.services.ai_service import AIService
-from src.core.services.chat_query_service import ChatQueryService
 from src.core.services import schema_catalog
+from src.core.services.ai_service import AIService
+from src.core.services.chat_query_service import ChatQueryService, blocked_tables_for_user
 from src.core.services.db_query_service import DBQueryService
 from src.core.services.sql_guard import SQLValidationError, validate_select
 from src.data.clients.session import get_db
@@ -46,7 +46,7 @@ async def get_ai_search_health(
         AIChatHealthCheckItem(
             name="groq_configuration",
             ok=groq_configured,
-            detail="Groq API key is configured." if groq_configured else "GROQ_API_KEY is missing; fallback classifier will be used.",
+            detail="Groq API key is configured." if groq_configured else "GROQ_API_KEY is missing; deterministic business handlers will be used.",
         )
     )
 
@@ -58,16 +58,14 @@ async def get_ai_search_health(
 
     try:
         extraction = ChatIntentExtraction(
-            intent="material_usage_report",
-            project_name="Health Check",
-            material_name="cement",
+            intent="sales_summary",
             date_range="this_month",
-            output_type="table",
+            output_type="card",
         )
         checks.append(
             AIChatHealthCheckItem(
                 name="schema_validation",
-                ok=extraction.intent == "material_usage_report",
+                ok=extraction.intent == "sales_summary",
                 detail="Intent JSON schema validation is working.",
             )
         )
@@ -77,14 +75,17 @@ async def get_ai_search_health(
     try:
         registry = DBQueryService(db).intent_registry
         required_intents = {
-            "material_usage_report",
-            "project_summary",
+            "sales_summary",
             "pending_payments",
-            "labour_attendance",
             "inventory_stock",
-            "site_expenses",
+            "low_stock_alerts",
+            "purchase_report",
+            "supplier_summary",
             "customer_details",
             "invoice_reports",
+            "gst_summary",
+            "profit_loss",
+            "business_expenses",
             "help",
         }
         missing = sorted(required_intents.difference(registry.keys()))
@@ -92,7 +93,7 @@ async def get_ai_search_health(
             AIChatHealthCheckItem(
                 name="intent_registry",
                 ok=not missing,
-                detail="All predefined query handlers are registered." if not missing else f"Missing handlers: {', '.join(missing)}",
+                detail="All business query handlers are registered." if not missing else f"Missing handlers: {', '.join(missing)}",
             )
         )
     except Exception as exc:
@@ -105,17 +106,17 @@ async def get_ai_search_health(
             AIChatHealthCheckItem(
                 name="schema_catalog",
                 ok=len(tables) > 0,
-                detail=f"AI can read {len(tables)} table(s) and {column_count} column(s).",
+                detail=f"AI can inspect {len(tables)} business table(s) and {column_count} column(s).",
             )
         )
     except Exception as exc:
         checks.append(AIChatHealthCheckItem(name="schema_catalog", ok=False, detail=str(exc)))
 
     try:
-        validate_select("SELECT project_name FROM projects ORDER BY project_name LIMIT 5")
+        validate_select("SELECT bill_number, total_amount FROM bills ORDER BY bill_date DESC LIMIT 5")
         blocked = False
         try:
-            validate_select("SELECT * FROM projects; DROP TABLE projects")
+            validate_select("SELECT * FROM bills; DROP TABLE bills")
         except SQLValidationError:
             blocked = True
         checks.append(
@@ -143,12 +144,12 @@ async def get_ai_search_health(
         checks.append(AIChatHealthCheckItem(name="ai_service", ok=False, detail=str(exc)))
 
     try:
-        accessible_ids = DBQueryService(db)._accessible_project_ids(current_user)
+        blocked = blocked_tables_for_user(db, current_user)
         checks.append(
             AIChatHealthCheckItem(
                 name="rbac_access",
                 ok=True,
-                detail=f"Current user can read {len(accessible_ids)} project(s) through AI Search.",
+                detail=f"RBAC active; {len(blocked)} restricted table(s) blocked for current role.",
             )
         )
     except Exception as exc:
@@ -166,7 +167,7 @@ async def get_ai_search_health(
 async def query_ai_search(
     payload: AIChatRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("ai_query_use")),
 ) -> AIChatResponse:
     service = ChatQueryService(db)
     return await service.ask(
@@ -181,7 +182,7 @@ async def query_ai_search(
 async def stream_ai_search(
     payload: AIChatRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("ai_query_use")),
 ) -> StreamingResponse:
     async def event_stream():
         yield "event: status\ndata: Processing your question\n\n"
@@ -199,4 +200,3 @@ async def stream_ai_search(
             yield f"event: error\ndata: {json.dumps({'detail': str(exc)})}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
-

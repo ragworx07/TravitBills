@@ -5,14 +5,21 @@ from src.schemas.common import ORMModel
 
 
 class BillItemBase(BaseModel):
-    description: str
-    hsn_code: str | None = "995411"
-    cgst_rate: float = Field(default=2.5, ge=0)
-    sgst_rate: float = Field(default=2.5, ge=0)
-    cgst_amount: float = Field(default=0, ge=0)
-    sgst_amount: float = Field(default=0, ge=0)
+    product_id: int | None = None
+    description: str = Field(min_length=1, max_length=255)
+    hsn_code: str | None = ""
+    unit: str = "pcs"
     quantity: float = Field(default=1, gt=0)
     rate: float = Field(default=0, ge=0)
+    discount_percent: float = Field(default=0, ge=0, le=100)
+    discount_amount: float = Field(default=0, ge=0)
+    tax_rate: float = Field(default=0, ge=0, le=100)
+    cgst_rate: float = Field(default=0, ge=0)
+    sgst_rate: float = Field(default=0, ge=0)
+    igst_rate: float = Field(default=0, ge=0)
+    cgst_amount: float = Field(default=0, ge=0)
+    sgst_amount: float = Field(default=0, ge=0)
+    igst_amount: float = Field(default=0, ge=0)
     amount: float = Field(default=0, ge=0)
 
 
@@ -22,36 +29,40 @@ class BillItemResponse(BillItemBase, ORMModel):
 
 
 class BillBase(BaseModel):
-    project_id: int | None = None
-    custom_project_name: str | None = None
-    shareholder_id: int | None = None
+    doc_type: str = "gst_tax_invoice"
+    is_gst: bool = True
+    client_id: int | None = None
     bill_date: date
-    due_date: date
-    client_name: str
+    due_date: date | None = None
+    client_name: str = ""
     company_name: str | None = None
+    party_gstin: str | None = None
+    place_of_supply: str | None = None
+    supply_type: str = "intra_state"
     billing_address: str | None = None
     billing_city: str | None = None
     billing_pincode: str | None = None
-    seal_type: str = "developers"
-    subtotal: float = Field(default=0, ge=0)
-    cgst_amount: float = Field(default=0, ge=0)
-    sgst_amount: float = Field(default=0, ge=0)
-    tax_amount: float = Field(default=0, ge=0)
+    seal_type: str = "primary"
+    invoice_discount_amount: float = Field(default=0, ge=0)
     discount_amount: float = Field(default=0, ge=0)
-    total_amount: float = Field(default=0, ge=0)
+    round_off: float = 0
+    auto_round: bool = True
+    payment_mode: str | None = None
+    reference_no: str | None = None
+    terms_and_conditions: str | None = None
     notes: str | None = None
     signature_image: str | None = None
-    gst_only: bool = False
 
 
 class BillCreate(BillBase):
     bill_number: str | None = Field(default=None, max_length=50)
-    items: list[BillItemBase] = Field(default_factory=list)
+    initial_paid_amount: float = Field(default=0, ge=0)
+    items: list[BillItemBase] = Field(min_length=1)
 
 
 class BillUpdate(BillBase):
     bill_number: str | None = Field(default=None, max_length=50)
-    items: list[BillItemBase] = Field(default_factory=list)
+    items: list[BillItemBase] = Field(min_length=1)
 
 
 class NextBillNumberResponse(BaseModel):
@@ -61,16 +72,72 @@ class NextBillNumberResponse(BaseModel):
 class BillRecordPaymentRequest(BaseModel):
     payment_date: date
     amount: float = Field(gt=0)
-    payment_mode: str = "cash"
+    payment_mode: str = "Bank Transfer"
+    reference_no: str | None = None
     notes: str | None = None
 
 
-class BillResponse(BillBase, ORMModel):
+class BillCancelRequest(BaseModel):
+    reason: str = Field(default="Cancelled by user", max_length=300)
+
+
+class BillPaymentResponse(ORMModel):
+    id: int
+    bill_id: int
+    bill_number: str | None = None
+    client_id: int | None = None
+    party_name: str | None = None
+    payment_date: date
+    amount: float
+    payment_mode: str
+    reference_no: str | None = None
+    notes: str | None = None
+    created_at: datetime
+
+
+class BillResponse(ORMModel):
     id: int
     bill_number: str
+    doc_type: str
+    is_gst: bool
+    client_id: int | None = None
+    bill_date: date
+    due_date: date | None = None
+    client_name: str
+    company_name: str | None = None
+    party_gstin: str | None = None
+    place_of_supply: str | None = None
+    supply_type: str
+    billing_address: str | None = None
+    billing_city: str | None = None
+    billing_pincode: str | None = None
+    subtotal: float = 0
+    item_discount_total: float = 0
+    invoice_discount_amount: float = 0
+    discount_amount: float = 0
+    cgst_amount: float = 0
+    sgst_amount: float = 0
+    igst_amount: float = 0
+    tax_amount: float = 0
+    round_off: float = 0
+    total_amount: float = 0
     paid_amount: float = 0
     balance_amount: float = 0
     status: str = "unpaid"
+    payment_mode: str | None = None
+    reference_no: str | None = None
+    terms_and_conditions: str | None = None
+    notes: str | None = None
+    signature_image: str | None = None
+    stock_posted: bool = False
+    cancelled_at: datetime | None = None
+    cancel_reason: str | None = None
     created_at: datetime
-    project_name: str | None = None
     items: list[BillItemResponse] = Field(default_factory=list)
+
+
+class PagedBillsResponse(BaseModel):
+    items: list[BillResponse]
+    total: int
+    page: int
+    page_size: int

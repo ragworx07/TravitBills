@@ -24,14 +24,11 @@ from src.core.services.schema_catalog import allowed_table_names, schema_tables
 MAX_ROWS = 500
 STATEMENT_TIMEOUT_MS = 8000
 
-# Company-wide ledgers and identity tables stay with the roles that own them.
+# Sensitive admin/internal tables restricted unless caller has explicit RBAC rights.
 RESTRICTED_TABLES = frozenset(
     {
         "users",
         "audit_logs",
-        "office_expenses",
-        "office_settlements",
-        "site_settlements",
     }
 )
 
@@ -119,7 +116,12 @@ def cte_names(sql: str) -> set[str]:
     return {match.group(1).lower() for match in _CTE_RE.finditer(scrubbed)}
 
 
-def validate_select(sql: str, *, restricted: bool = False) -> str:
+def validate_select(
+    sql: str,
+    *,
+    restricted: bool = False,
+    blocked_tables: set[str] | frozenset[str] | None = None,
+) -> str:
     if not sql or not sql.strip():
         raise SQLValidationError("No SQL was produced.")
 
@@ -165,11 +167,14 @@ def validate_select(sql: str, *, restricted: bool = False) -> str:
             f"Do not define a CTE named after a table ({', '.join(collisions)}). Pick a different CTE name."
         )
 
+    effective_blocked = set(blocked_tables or set())
     if restricted:
-        blocked = sorted(scoped.intersection(RESTRICTED_TABLES))
+        effective_blocked.update(RESTRICTED_TABLES)
+    if effective_blocked:
+        blocked = sorted(scoped.intersection(effective_blocked))
         if blocked:
             raise SQLValidationError(
-                f"Your role cannot read: {', '.join(blocked)}."
+                f"Your role does not have permission to query: {', '.join(blocked)}."
             )
 
     return cleaned
@@ -178,8 +183,8 @@ def validate_select(sql: str, *, restricted: bool = False) -> str:
 def build_scoped_sql(
     sql: str,
     *,
-    accessible_project_ids: list[int],
-    full_access: bool,
+    accessible_project_ids: list[int] | None = None,
+    full_access: bool = True,
     max_rows: int = MAX_ROWS,
 ) -> str:
     """Wrap validated SQL so it can only read rows the current user may see."""

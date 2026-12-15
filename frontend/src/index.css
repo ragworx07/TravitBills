@@ -18,59 +18,57 @@
    --------------------------------------------------------------------------- */
 :root {
   /* Typography */
-  --app-font-size: 70%;
+  --app-font-size: 100%;
   --app-zoom: 1;
-  --app-font-sans: 'Manrope', ui-sans-serif, system-ui, sans-serif;
-  --app-font-display: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
+  --app-font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --app-font-display: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
   --app-line-height: 1.45;
 
   /* Shape */
-  --panel-radius: 28px;
-  --input-radius: 1rem;
+  --panel-radius: 14px;
+  --input-radius: 10px;
 
-  /* Palette */
-  --pal-graphite: 27 27 24;
-  --pal-slate: 86 97 111;
-  --pal-steel: 149 163 179;
-  --pal-clay: 180 101 61;
-  --pal-mist: 247 245 241;
-  --pal-sand: 235 224 205;
-  --pal-body: 100 93 85;
-  --pal-muted: 140 130 117;
-  --pal-line: 229 220 211;
-  --pal-surface: 251 249 246;
-  --pal-brand: 97 46 19;
-  --pal-navy: 31 61 105;
-  --pal-navy-deep: 22 44 77;
-  --pal-danger: 200 90 75;
+  /* Palette - KKR Cobalt Enterprise (Authoritative Reference) */
+  --pal-graphite: 15 23 42;
+  --pal-slate: 71 85 105;
+  --pal-steel: 203 213 225;
+  --pal-clay: 21 94 239;
+  --pal-mist: 244 247 251;
+  --pal-sand: 239 246 255;
+  --pal-body: 51 65 85;
+  --pal-muted: 100 116 139;
+  --pal-line: 226 232 240;
+  --pal-surface: 255 255 255;
+  --pal-brand: 29 78 216;
+  --pal-navy: 19 35 58;
+  --pal-navy-deep: 14 27 46;
+  --pal-danger: 239 68 68;
   --surface-rgb: 255 255 255;
-  --text-main-rgb: 27 27 24;
-  --hairline-rgb: 255 255 255;
+  --text-main-rgb: 15 23 42;
+  --hairline-rgb: 226 232 240;
 
   /* Chrome */
-  --page-bg:
-    radial-gradient(circle at top right, rgba(180, 101, 61, 0.18), transparent 32%),
-    linear-gradient(180deg, #f7f5f1 0%, #efe6d7 100%);
-  --shell-bg: #f8f5f0;
-  --panel-bg: transparent;
-  --nav-bg: #f4eee7;
-  --nav-border: #e5dcd3;
-  --nav-border-soft: #e2d7cc;
-  --nav-group-label: #8c8275;
-  --nav-text: #645d55;
-  --nav-text-strong: #2d241e;
-  --nav-hover-bg: #e8ded3;
-  --nav-active-bg: #f0ded2;
-  --nav-active-text: #612e13;
-  --nav-icon: #7e746a;
-  --nav-muted: #847a6f;
-  --nav-danger: #854d27;
-  --nav-toggle-idle: #736a5f;
-  --nav-toggle-track: rgb(232 222 211 / 0.4);
-  --nav-user-bg: rgb(235 227 217 / 0.6);
-  --nav-tooltip-bg: #2d241e;
+  --page-bg: #f3f6fb;
+  --shell-bg: #f3f6fb;
+  --panel-bg: #ffffff;
+  --nav-bg: linear-gradient(180deg, #13233a 0%, #0d1a2d 100%);
+  --nav-border: #1e3250;
+  --nav-border-soft: rgba(255, 255, 255, 0.09);
+  --nav-group-label: #94a3b8;
+  --nav-text: #cbd5e1;
+  --nav-text-strong: #ffffff;
+  --nav-hover-bg: rgba(255, 255, 255, 0.08);
+  --nav-active-bg: linear-gradient(90deg, #1b63f6 0%, #1453d6 100%);
+  --nav-active-text: #ffffff;
+  --nav-icon: #94a3b8;
+  --nav-muted: #94a3b8;
+  --nav-danger: #f87171;
+  --nav-toggle-idle: #94a3b8;
+  --nav-toggle-track: rgba(255, 255, 255, 0.08);
+  --nav-user-bg: rgba(255, 255, 255, 0.06);
+  --nav-tooltip-bg: #0f172a;
   --on-accent: #ffffff;
-  --panel-shadow: rgba(27, 27, 24, 0.08);
+  --panel-shadow: rgba(15, 23, 42, 0.05);
 
   /* Chart chrome. Derived from the palette so every light theme adapts. */
   --chart-grid: rgb(var(--pal-line));
@@ -256,42 +254,40 @@ html[data-theme='blush'] {
 }
 
 html[data-theme='azure'] {
-  --pal-graphite: 20 29 46;
-  --pal-slate: 83 96 118;
-  --pal-steel: 165 179 200;
-  --pal-clay: 29 78 216;
-  --pal-mist: 244 248 253;
-  --pal-sand: 223 233 247;
-  --pal-body: 78 93 117;
-  --pal-muted: 131 145 168;
-  --pal-line: 218 227 239;
-  --pal-surface: 251 253 255;
-  --pal-brand: 26 68 184;
-  --pal-navy: 30 58 138;
-  --pal-navy-deep: 22 43 104;
-  --pal-danger: 180 69 60;
-  --text-main-rgb: 20 29 46;
-  --page-bg:
-    radial-gradient(circle at top right, rgba(29, 78, 216, 0.14), transparent 34%),
-    linear-gradient(180deg, #f2f7fd 0%, #e2eaf7 100%);
-  --shell-bg: #eff4fb;
-  --panel-bg: rgb(255 255 255 / 0.9);
-  --nav-bg: #f7fafd;
-  --nav-border: #dae3ef;
-  --nav-border-soft: #e6ecf5;
-  --nav-group-label: #8d9bb1;
-  --nav-text: #55647c;
-  --nav-text-strong: #141d2e;
-  --nav-hover-bg: #e6eef8;
-  --nav-active-bg: #dbe7fb;
-  --nav-active-text: #1a44b8;
-  --nav-icon: #8092ab;
-  --nav-muted: #8092ab;
-  --nav-danger: #b4453c;
-  --nav-toggle-idle: #6f7f97;
-  --nav-toggle-track: rgb(230 238 248 / 0.7);
-  --nav-user-bg: rgb(230 238 248 / 0.9);
-  --nav-tooltip-bg: #141d2e;
+  --pal-graphite: 15 23 42;
+  --pal-slate: 71 85 105;
+  --pal-steel: 203 213 225;
+  --pal-clay: 21 94 239;
+  --pal-mist: 244 247 251;
+  --pal-sand: 239 246 255;
+  --pal-body: 51 65 85;
+  --pal-muted: 100 116 139;
+  --pal-line: 226 232 240;
+  --pal-surface: 255 255 255;
+  --pal-brand: 29 78 216;
+  --pal-navy: 19 35 58;
+  --pal-navy-deep: 14 27 46;
+  --pal-danger: 239 68 68;
+  --text-main-rgb: 15 23 42;
+  --page-bg: #f3f6fb;
+  --shell-bg: #f3f6fb;
+  --panel-bg: #ffffff;
+  --nav-bg: linear-gradient(180deg, #13233a 0%, #0d1a2d 100%);
+  --nav-border: #1e3250;
+  --nav-border-soft: rgba(255, 255, 255, 0.09);
+  --nav-group-label: #94a3b8;
+  --nav-text: #cbd5e1;
+  --nav-text-strong: #ffffff;
+  --nav-hover-bg: rgba(255, 255, 255, 0.08);
+  --nav-active-bg: linear-gradient(90deg, #1b63f6 0%, #1453d6 100%);
+  --nav-active-text: #ffffff;
+  --nav-icon: #94a3b8;
+  --nav-muted: #94a3b8;
+  --nav-danger: #f87171;
+  --nav-toggle-idle: #94a3b8;
+  --nav-toggle-track: rgba(255, 255, 255, 0.08);
+  --nav-user-bg: rgba(255, 255, 255, 0.06);
+  --nav-tooltip-bg: #0f172a;
 }
 
 /* --- Dark themes ---------------------------------------------------------
@@ -531,19 +527,19 @@ html[data-app-font='mono'] {
 
 /* --- Font size ----------------------------------------------------------- */
 html[data-app-font-size='small'] {
-  --app-font-size: 62.5%;
+  --app-font-size: 90%;
 }
 
 html[data-app-font-size='medium'] {
-  --app-font-size: 70%;
+  --app-font-size: 100%;
 }
 
 html[data-app-font-size='large'] {
-  --app-font-size: 80%;
+  --app-font-size: 108%;
 }
 
 html[data-app-font-size='very-large'] {
-  --app-font-size: 90%;
+  --app-font-size: 116%;
 }
 
 /* --- Corner radius ------------------------------------------------------- */
@@ -754,10 +750,16 @@ body {
 input,
 select,
 textarea {
-  @apply w-full border border-steel px-4 py-3.5 text-base outline-none transition focus:border-clay focus:ring-2 focus:ring-clay/20;
+  @apply w-full border border-[#E2E8F0] px-3 py-2 text-sm outline-none transition focus:border-[#155EEF] focus:ring-2 focus:ring-[#155EEF]/15;
   border-radius: var(--input-radius);
   background-color: rgb(var(--surface-rgb));
   color: rgb(var(--text-main-rgb));
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  width: auto;
+  padding: 0;
 }
 
 button {

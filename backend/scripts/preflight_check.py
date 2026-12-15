@@ -133,7 +133,7 @@ def check_ai_sql_guard() -> CheckResult:
 
 
 def main() -> int:
-    print("== KKR ERP preflight ==")
+    print("== Business ERP preflight ==")
     safe_database_url = make_url(config.DATABASE_URL).render_as_string(hide_password=True)
     print(f"Database URL: {safe_database_url}")
 

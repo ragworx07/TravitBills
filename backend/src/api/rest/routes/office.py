@@ -1,22 +1,13 @@
-from datetime import date, datetime, timezone, timedelta
-
+from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from src.api.rest.dependencies import get_db, require_roles
-from src.core.permissions import ASSIGNED_ROLES, CLIENT_ROLES
-from src.data.models.postgres.office_expense import OfficeExpense
-from src.data.models.postgres.office_settlement import OfficeSettlement
-from src.data.models.postgres.user import User
+from src.api.rest.dependencies import get_current_user, get_db, require_permission
 from src.core.services.audit_service import log_action
-from src.schemas.office import (
-    OfficeExpenseBase,
-    OfficeExpenseResponse,
-    OfficeSettlementBase,
-    OfficeSettlementResponse,
-    OfficeWeekCloseRequest,
-    OfficeWeekCloseResponse,
-)
+from src.core.services.calculation_service import q2, to_decimal
+from src.data.models.postgres.office_expense import OfficeExpense
+from src.data.models.postgres.user import User
+from src.schemas.office import BusinessExpenseCreate, BusinessExpenseResponse
 
 router = APIRouter()
 
@@ -25,156 +16,112 @@ def _week_start(value: date) -> date:
     return value - timedelta(days=value.weekday())
 
 
-@router.get("/", response_model=list[OfficeExpenseResponse])
-async def list_office_expenses(
-    week_start: date | None = None,
-    include_closed: bool = True,
+@router.get("/", response_model=list[BusinessExpenseResponse])
+async def list_business_expenses(
+    category: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles(*ASSIGNED_ROLES)),
+    _: User = Depends(get_current_user),
 ):
-    query = db.query(OfficeExpense)
-    if week_start:
-        query = query.filter(OfficeExpense.week_start == _week_start(week_start))
-    if not include_closed:
-        query = query.filter(OfficeExpense.closed_at.is_(None))
+    query = db.query(OfficeExpense).filter(OfficeExpense.deleted_at == None)
+    if category and category != "all":
+        query = query.filter(OfficeExpense.category == category)
+    if date_from:
+        query = query.filter(OfficeExpense.date >= date_from)
+    if date_to:
+        query = query.filter(OfficeExpense.date <= date_to)
     return query.order_by(OfficeExpense.date.desc(), OfficeExpense.id.desc()).all()
 
 
-@router.get("", response_model=list[OfficeExpenseResponse], include_in_schema=False)
-async def list_office_expenses_without_slash(
-    week_start: date | None = None,
-    include_closed: bool = True,
+@router.post("/", response_model=BusinessExpenseResponse, status_code=status.HTTP_201_CREATED)
+async def create_business_expense(
+    payload: BusinessExpenseCreate,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*ASSIGNED_ROLES)),
+    user: User = Depends(require_permission("expense_manage")),
 ):
-    return await list_office_expenses(week_start, include_closed, db, user)
+    amt = q2(to_decimal(payload.amount))
+    gst = q2(to_decimal(payload.gst_amount))
+    if gst > amt:
+        raise HTTPException(status_code=400, detail="GST amount cannot exceed total expense amount")
 
-
-@router.post("/", response_model=OfficeExpenseResponse, status_code=status.HTTP_201_CREATED)
-async def create_office_expense(
-    payload: OfficeExpenseBase,
-    db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*ASSIGNED_ROLES)),
-):
     expense = OfficeExpense(
-        **payload.model_dump(),
-        amount=round(payload.rate * payload.quantity, 2),
+        item_name=payload.item_name.strip(),
+        category=payload.category.strip(),
+        amount=float(amt),
+        gst_amount=float(gst),
+        is_gst_eligible=bool(payload.is_gst_eligible),
+        rate=float(amt),
+        quantity=1,
+        vendor_name=(payload.vendor_name or "").strip() or None,
+        payment_mode=payload.payment_mode,
+        reference_no=(payload.reference_no or "").strip() or None,
+        description=(payload.description or "").strip() or None,
+        date=payload.date,
         week_start=_week_start(payload.date),
         created_by_id=user.id,
     )
     db.add(expense)
     db.commit()
     db.refresh(expense)
-    log_action(db, user, "create", "office_expenses", expense.id)
+    log_action(
+        db,
+        user,
+        "create",
+        "office_expenses",
+        expense.id,
+        details=f"Recorded expense {expense.item_name} ({expense.category}) · ₹{float(expense.amount):,.2f}",
+    )
     return expense
 
 
-@router.post("", response_model=OfficeExpenseResponse, status_code=status.HTTP_201_CREATED, include_in_schema=False)
-async def create_office_expense_without_slash(
-    payload: OfficeExpenseBase,
-    db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*ASSIGNED_ROLES)),
-):
-    return await create_office_expense(payload, db, user)
-
-
-@router.put("/{expense_id}", response_model=OfficeExpenseResponse)
-async def update_office_expense(
+@router.put("/{expense_id}", response_model=BusinessExpenseResponse)
+async def update_business_expense(
     expense_id: int,
-    payload: OfficeExpenseBase,
+    payload: BusinessExpenseCreate,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*ASSIGNED_ROLES)),
+    user: User = Depends(require_permission("expense_manage")),
 ):
     expense = db.get(OfficeExpense, expense_id)
-    if not expense:
-        raise HTTPException(status_code=404, detail="Office expense not found")
-    if expense.closed_at:
-        raise HTTPException(status_code=409, detail="Closed office expenses cannot be edited")
-    for key, value in payload.model_dump().items():
-        setattr(expense, key, value)
-    expense.amount = round(payload.rate * payload.quantity, 2)
+    if not expense or expense.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Expense not found")
+
+    amt = q2(to_decimal(payload.amount))
+    gst = q2(to_decimal(payload.gst_amount))
+    if gst > amt:
+        raise HTTPException(status_code=400, detail="GST amount cannot exceed total expense amount")
+
+    expense.item_name = payload.item_name.strip()
+    expense.category = payload.category.strip()
+    expense.amount = float(amt)
+    expense.gst_amount = float(gst)
+    expense.is_gst_eligible = bool(payload.is_gst_eligible)
+    expense.rate = float(amt)
+    expense.quantity = 1
+    expense.vendor_name = (payload.vendor_name or "").strip() or None
+    expense.payment_mode = payload.payment_mode
+    expense.reference_no = (payload.reference_no or "").strip() or None
+    expense.description = (payload.description or "").strip() or None
+    expense.date = payload.date
     expense.week_start = _week_start(payload.date)
+
+    db.add(expense)
     db.commit()
     db.refresh(expense)
-    log_action(db, user, "update", "office_expenses", expense.id)
+    log_action(db, user, "update", "office_expenses", expense.id, details=f"Updated expense {expense.item_name}")
     return expense
 
 
 @router.delete("/{expense_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_office_expense(
+async def delete_business_expense(
     expense_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*ASSIGNED_ROLES)),
+    user: User = Depends(require_permission("expense_delete")),
 ):
     expense = db.get(OfficeExpense, expense_id)
-    if not expense:
-        raise HTTPException(status_code=404, detail="Office expense not found")
-    db.delete(expense)
+    if not expense or expense.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Expense not found")
+    expense.deleted_at = datetime.utcnow()
+    db.add(expense)
     db.commit()
-    log_action(db, user, "delete", "office_expenses", expense_id)
-
-
-@router.post("/close-week", response_model=OfficeWeekCloseResponse)
-async def close_office_week(
-    payload: OfficeWeekCloseRequest,
-    db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*CLIENT_ROLES)),
-):
-    normalized_week = _week_start(payload.week_start)
-    rows = db.query(OfficeExpense).filter(
-        OfficeExpense.week_start == normalized_week,
-        OfficeExpense.closed_at.is_(None),
-    ).all()
-    closed_at = datetime.now(timezone.utc)
-    for row in rows:
-        row.closed_at = closed_at
-        db.add(row)
-    db.commit()
-    for row in rows:
-        log_action(db, user, "close", "office_expenses", row.id)
-    return OfficeWeekCloseResponse(
-        week_start=normalized_week,
-        closed_count=len(rows),
-        total_amount=float(sum(row.amount or 0 for row in rows)),
-        closed_at=closed_at,
-    )
-
-
-@router.get("/settlements", response_model=list[OfficeSettlementResponse])
-async def list_office_settlements(
-    db: Session = Depends(get_db),
-    _: User = Depends(require_roles(*ASSIGNED_ROLES)),
-):
-    return db.query(OfficeSettlement).order_by(OfficeSettlement.date.desc(), OfficeSettlement.id.desc()).all()
-
-
-@router.post("/settlements", response_model=OfficeSettlementResponse, status_code=status.HTTP_201_CREATED)
-async def create_office_settlement(
-    payload: OfficeSettlementBase,
-    db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*ASSIGNED_ROLES)),
-):
-    settlement = OfficeSettlement(
-        **payload.model_dump(),
-        created_by_id=user.id,
-    )
-    db.add(settlement)
-    db.commit()
-    db.refresh(settlement)
-    log_action(db, user, "create", "office_settlements", settlement.id)
-    return settlement
-
-
-@router.delete("/settlements/{settlement_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_office_settlement(
-    settlement_id: int,
-    db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*ASSIGNED_ROLES)),
-):
-    settlement = db.get(OfficeSettlement, settlement_id)
-    if not settlement:
-        raise HTTPException(status_code=404, detail="Office settlement not found")
-    db.delete(settlement)
-    db.commit()
-    log_action(db, user, "delete", "office_settlements", settlement_id)
-
+    log_action(db, user, "delete", "office_expenses", expense_id, details=f"Deleted expense {expense.item_name}")

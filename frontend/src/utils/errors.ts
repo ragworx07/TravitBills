@@ -62,7 +62,7 @@ export function analyzeApiError(error: unknown, fallback = 'Something went wrong
     // No HTTP response: DNS, connection refused, CORS, offline, or ERR_NETWORK
     if (!error.response) {
       return {
-        message: 'Cannot reach the KKR server. Please check your network or server status and try again.',
+        message: 'Cannot reach the Business ERP server. Please check your network or server status and try again.',
         isNetworkError: true,
         isAuthError: false,
         isServerError: false,

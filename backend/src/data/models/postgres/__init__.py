@@ -1,6 +1,7 @@
 from .attendance_log import *  # noqa: F401,F403
 from .audit_log import *  # noqa: F401,F403
 from .bill import *  # noqa: F401,F403
+from .bill_payment import *  # noqa: F401,F403
 from .client import *  # noqa: F401,F403
 from .enums import *  # noqa: F401,F403
 from .expense_log import *  # noqa: F401,F403
@@ -21,8 +22,10 @@ from .project_file_folder import *  # noqa: F401,F403
 from .project_milestone import *  # noqa: F401,F403
 from .project_shareholder import *  # noqa: F401,F403
 from .project_supervisor import *  # noqa: F401,F403
+from .purchase_bill import *  # noqa: F401,F403
 from .shareholder_payment import *  # noqa: F401,F403
 from .shareholder_payment_schedule import *  # noqa: F401,F403
+from .stock_movement import *  # noqa: F401,F403
 from .user import *  # noqa: F401,F403
 from .vendor_master import *  # noqa: F401,F403
 from .vendor_transaction import *  # noqa: F401,F403

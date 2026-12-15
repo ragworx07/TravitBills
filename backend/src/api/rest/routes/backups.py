@@ -5,9 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from src.api.rest.dependencies import get_current_user, get_db, require_roles
+from src.api.rest.dependencies import get_current_user, get_db, require_permission
 from src.config import config
-from src.core.permissions import ADMIN_ROLES
 from src.core.services.audit_service import log_action
 from src.core.services.backup_service import backup_service
 from src.core.services.storage_service import storage_service
@@ -38,7 +37,7 @@ class BackupConfigPayload(BaseModel):
 @router.get("/config")
 async def get_backup_config(
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*ADMIN_ROLES)),
+    user: User = Depends(require_permission("backup_manage")),
 ):
     current_cfg = backup_service.get_config(db)
     last_status = backup_service.get_last_status(db)
@@ -56,7 +55,7 @@ async def get_backup_config(
 async def update_backup_config(
     payload: BackupConfigPayload,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*ADMIN_ROLES)),
+    user: User = Depends(require_permission("backup_manage")),
 ):
     updated = backup_service.update_config(db, payload.model_dump(exclude_unset=True))
     log_action(db, user, "update", "backup_config", 0, details="Updated automated backup settings")
@@ -70,7 +69,7 @@ async def update_backup_config(
 async def export_local_backup(
     payload: BackupOptionsPayload,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*ADMIN_ROLES)),
+    user: User = Depends(require_permission("backup_manage")),
 ):
     try:
         filename, zip_bytes = backup_service.create_backup_archive(
@@ -100,7 +99,7 @@ async def export_local_backup(
 async def export_gdrive_backup(
     payload: BackupOptionsPayload,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*ADMIN_ROLES)),
+    user: User = Depends(require_permission("backup_manage")),
 ):
     if not storage_service.has_gdrive_storage:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Google Drive is not connected or configured.")
@@ -126,7 +125,7 @@ async def export_gdrive_backup(
 @router.get("/history")
 async def get_backup_history(
     custom_folder_id: str | None = None,
-    user: User = Depends(require_roles(*ADMIN_ROLES)),
+    user: User = Depends(require_permission("backup_manage")),
 ):
     if not storage_service.has_gdrive_storage:
         return {"backups": []}
@@ -139,7 +138,7 @@ async def get_backup_history(
 async def delete_backup(
     file_id: str,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*ADMIN_ROLES)),
+    user: User = Depends(require_permission("backup_manage")),
 ):
     if not storage_service.has_gdrive_storage:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Google Drive is not connected.")
@@ -155,7 +154,7 @@ async def delete_backup(
 @router.get("/download/{file_id}")
 async def download_backup_file(
     file_id: str,
-    user: User = Depends(require_roles(*ADMIN_ROLES)),
+    user: User = Depends(require_permission("backup_manage")),
 ):
     if not storage_service.has_gdrive_storage:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Google Drive is not connected.")

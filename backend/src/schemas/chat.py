@@ -5,16 +5,17 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 ChatIntent = Literal[
-    "material_usage_report",
-    "project_summary",
+    "sales_summary",
     "pending_payments",
-    "labour_attendance",
     "inventory_stock",
-    "site_expenses",
-    "office_expenses",
+    "low_stock_alerts",
+    "purchase_report",
+    "supplier_summary",
     "customer_details",
     "invoice_reports",
-    "vendor_summary",
+    "gst_summary",
+    "profit_loss",
+    "business_expenses",
     "navigation_guidance",
     "workflow_help",
     "general_inquiry",
@@ -25,7 +26,7 @@ ChatIntent = Literal[
 
 ChatResponseType = Literal["table", "chart", "card", "text", "summary", "clarification"]
 DateRangeValue = Literal["today", "this_week", "this_month", "last_month", "this_year", "all_time", "custom"]
-GroupByValue = Literal["auto", "date", "month", "material", "vendor", "supplier"]
+GroupByValue = Literal["auto", "date", "month", "product", "customer", "supplier"]
 
 
 class AIChatAction(BaseModel):
@@ -84,8 +85,6 @@ class SQLPlan(BaseModel):
             return value.strip() or None
         return value
 
-    # Models routinely emit "" or a stray label for the enum-like fields. Coerce instead
-    # of failing the whole plan over a cosmetic field.
     @field_validator("action", mode="before")
     @classmethod
     def clean_action(cls, value: Any) -> Any:
@@ -125,13 +124,10 @@ class SQLPlan(BaseModel):
 
 class ChatIntentExtraction(BaseModel):
     intent: ChatIntent = "help"
-    project_name: str | None = None
-    material_name: str | None = None
     customer_name: str | None = None
-    expense_category: str | None = None
-    labour_type: str | None = None
-    vendor_name: str | None = None
+    product_name: str | None = None
     supplier_name: str | None = None
+    expense_category: str | None = None
     target_action: str | None = None
     group_by: GroupByValue = "auto"
     date_range: DateRangeValue = "all_time"
@@ -141,13 +137,10 @@ class ChatIntentExtraction(BaseModel):
     limit: int = Field(default=50, ge=1, le=200)
 
     @field_validator(
-        "project_name",
-        "material_name",
         "customer_name",
-        "expense_category",
-        "labour_type",
-        "vendor_name",
+        "product_name",
         "supplier_name",
+        "expense_category",
         "target_action",
         "start_date",
         "end_date",
@@ -218,4 +211,3 @@ class AIChatHealthResponse(BaseModel):
     groq_configured: bool
     model: str
     checks: list[AIChatHealthCheckItem]
-

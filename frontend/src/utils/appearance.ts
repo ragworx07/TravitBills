@@ -36,17 +36,17 @@ export type AppearancePreferences = {
   sidebarCollapsed: boolean;
 };
 
-export const APPEARANCE_STORAGE_KEY = 'cido_appearance_v1';
+export const APPEARANCE_STORAGE_KEY = 'kkr_appearance_v2';
 export const LEGACY_FONT_SIZE_STORAGE_KEY = 'cido_app_font_size';
 
 export const defaultAppearance: AppearancePreferences = {
-  theme: 'sandstone',
+  theme: 'azure',
   accent: 'theme',
-  fontFamily: 'manrope',
+  fontFamily: 'inter',
   fontSize: 'medium',
   zoom: 100,
   density: 'cozy',
-  corners: 'rounded',
+  corners: 'soft',
   reduceMotion: false,
   highContrast: false,
   sidebarCollapsed: false,
@@ -67,7 +67,7 @@ export const themeOptions: Array<{
   {
     value: 'sandstone',
     label: 'Sandstone',
-    description: 'The original warm KKR palette.',
+    description: 'The original warm sandstone palette.',
     mode: 'light',
     swatch: { bg: '#f3ece1', panel: '#fbf8f3', accent: '#b4653d', ink: '#1b1b18' },
   },
@@ -101,10 +101,10 @@ export const themeOptions: Array<{
   },
   {
     value: 'azure',
-    label: 'Azure Sky',
-    description: 'Bright and corporate, blue forward.',
+    label: 'Cobalt Enterprise',
+    description: 'Deep navy sidebar, ice-slate canvas & cobalt blue.',
     mode: 'light',
-    swatch: { bg: '#e8eff9', panel: '#fbfdff', accent: '#1d4ed8', ink: '#141d2e' },
+    swatch: { bg: '#f3f6fb', panel: '#ffffff', accent: '#155eef', ink: '#0f172a' },
   },
   {
     value: 'midnight',

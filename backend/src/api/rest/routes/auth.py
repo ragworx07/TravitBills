@@ -1,8 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
-from src.api.rest.dependencies import get_auth_service, get_current_user, get_db, require_roles
-from src.core.permissions import ADMIN_ROLES
+from src.api.rest.dependencies import get_auth_service, get_current_user, get_db, require_permission
 from src.data.models.postgres.user import User
 from src.core.services.audit_service import log_action, role_label
 from src.core.services.auth_service import AuthService
@@ -53,7 +52,7 @@ async def signup(
 async def create_user(
     payload: UserCreate,
     service: AuthService = Depends(get_auth_service),
-    actor: User = Depends(require_roles(*ADMIN_ROLES)),
+    actor: User = Depends(require_permission("user_manage")),
     db: Session = Depends(get_db),
 ):
     created = await service.register_user(payload)
@@ -71,7 +70,7 @@ async def create_user(
 @router.get("/pending-users", response_model=list[UserResponse])
 async def list_pending_users(
     service: AuthService = Depends(get_auth_service),
-    _: User = Depends(require_roles(*ADMIN_ROLES)),
+    _: User = Depends(require_permission("user_manage")),
 ):
     return await service.list_pending_users()
 
@@ -80,7 +79,7 @@ async def list_pending_users(
 async def list_users(
     role: str | None = None,
     service: AuthService = Depends(get_auth_service),
-    _: User = Depends(require_roles(*ADMIN_ROLES)),
+    _: User = Depends(require_permission("user_manage")),
 ):
     return await service.list_users(role)
 
@@ -90,7 +89,7 @@ async def assign_user_role(
     user_id: int,
     payload: RoleAssignmentRequest,
     service: AuthService = Depends(get_auth_service),
-    actor: User = Depends(require_roles(*ADMIN_ROLES)),
+    actor: User = Depends(require_permission("role_manage")),
     db: Session = Depends(get_db),
 ):
     existing = service.repo.get_by_id(user_id)
@@ -112,7 +111,7 @@ async def reset_user_password(
     user_id: int,
     payload: PasswordResetRequest,
     service: AuthService = Depends(get_auth_service),
-    actor: User = Depends(require_roles(*ADMIN_ROLES)),
+    actor: User = Depends(require_permission("user_manage")),
     db: Session = Depends(get_db),
 ):
     updated = await service.reset_password(user_id, payload)
@@ -124,7 +123,7 @@ async def reset_user_password(
 async def revoke_user_access(
     user_id: int,
     service: AuthService = Depends(get_auth_service),
-    owner: User = Depends(require_roles(*ADMIN_ROLES)),
+    owner: User = Depends(require_permission("user_manage")),
     db: Session = Depends(get_db),
 ):
     if owner.id == user_id:
@@ -138,7 +137,7 @@ async def revoke_user_access(
 async def restore_user_access(
     user_id: int,
     service: AuthService = Depends(get_auth_service),
-    actor: User = Depends(require_roles(*ADMIN_ROLES)),
+    actor: User = Depends(require_permission("user_manage")),
     db: Session = Depends(get_db),
 ):
     updated = await service.set_access(user_id, True)
@@ -149,7 +148,7 @@ async def delete_user(
     user_id: int,
     delete_logs: bool = Query(False),
     service: AuthService = Depends(get_auth_service),
-    current_user: User = Depends(require_roles(*ADMIN_ROLES)),
+    current_user: User = Depends(require_permission("user_manage")),
     db: Session = Depends(get_db),
 ):
     target = service.repo.get_by_id(user_id)

@@ -146,9 +146,35 @@ function ThemeSwatch({ swatch }: { swatch: { bg: string; panel: string; accent: 
   );
 }
 
-export function SettingsPage() {
+export function SettingsPage({ mode = 'preferences' }: { mode?: 'preferences' | 'updates' | 'backups' }) {
   const { appearance, setPreference, stepZoom, resetAppearance, isDefault } = useAppearance();
   const [activeTab, setActiveTab] = useState<TabId>('appearance');
+
+  if (mode === 'updates') {
+    return (
+      <div className="min-w-0 space-y-5">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-widest text-clay">Section 4 · Settings / Updates</p>
+          <h1 className="font-display text-2xl font-bold text-graphite sm:text-3xl">Application Updates</h1>
+          <p className="text-sm text-muted">Check application version and desktop updater status.</p>
+        </div>
+        <AppUpdateSection />
+      </div>
+    );
+  }
+
+  if (mode === 'backups') {
+    return (
+      <div className="min-w-0 space-y-5">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-widest text-clay">Section 4 · Settings / Data Backup</p>
+          <h1 className="font-display text-2xl font-bold text-graphite sm:text-3xl">Data Backup</h1>
+          <p className="text-sm text-muted">Configure Google Drive / Local ZIP archives, run manual backups, and view history.</p>
+        </div>
+        <BackupSettingsSection />
+      </div>
+    );
+  }
 
   const lightThemes = themeOptions.filter((option) => option.mode === 'light');
   const darkThemes = themeOptions.filter((option) => option.mode === 'dark');
@@ -157,8 +183,8 @@ export function SettingsPage() {
     <div className="min-w-0 space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm font-bold uppercase tracking-[0.2em] text-clay">Administration & Preferences</p>
-          <h1 className="mt-1 font-display text-3xl text-graphite">Company & ERP Settings</h1>
+          <p className="text-xs font-bold uppercase tracking-widest text-clay">Section 4 · Settings / Preferences</p>
+          <h1 className="font-display text-2xl font-bold text-graphite sm:text-3xl">Preferences & Appearance</h1>
         </div>
         <button
           type="button"
@@ -172,7 +198,7 @@ export function SettingsPage() {
       </div>
 
       <div className="flex min-w-0 flex-wrap gap-2">
-        {tabs.map((tab) => {
+        {tabs.filter((t) => t.id !== 'backup' && t.id !== 'updates').map((tab) => {
           const Icon = tab.icon;
           const active = tab.id === activeTab;
           return (
@@ -448,27 +474,27 @@ export function SettingsPage() {
       {activeTab === 'updates' ? <AppUpdateSection /> : null}
 
       {activeTab !== 'backup' && activeTab !== 'updates' ? (
-        <SectionCard title="Preview">
+        <SectionCard title="Theme Preview">
         <div className="space-y-4">
           <div>
-            <h3 className="font-display text-2xl text-graphite">Site expenses summary</h3>
+            <h3 className="font-display text-2xl text-graphite">Invoice & Ledger Sample Preview</h3>
             <p className="mt-1 text-base font-semibold text-slate">
-              Cards, tables, badges and fields all follow the theme you picked above.
+              Cards, tables, badges and fields follow the theme, font, and contrast preferences above.
             </p>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-3">
-              <p className="text-xs font-black uppercase tracking-wider text-emerald-700">Received</p>
-              <p className="mt-1 font-display text-xl text-emerald-900">₹ 12,40,000</p>
+              <p className="text-xs font-black uppercase tracking-wider text-emerald-700">Collected</p>
+              <p className="mt-1 font-display text-xl text-emerald-900">Sample Metric</p>
             </div>
             <div className="rounded-2xl border border-rose-100 bg-rose-50 p-3">
-              <p className="text-xs font-black uppercase tracking-wider text-rose-700">Outstanding</p>
-              <p className="mt-1 font-display text-xl text-rose-900">₹ 3,15,000</p>
+              <p className="text-xs font-black uppercase tracking-wider text-rose-700">Payables</p>
+              <p className="mt-1 font-display text-xl text-rose-900">Sample Metric</p>
             </div>
             <div className="rounded-2xl border border-amber-100 bg-amber-50 p-3">
-              <p className="text-xs font-black uppercase tracking-wider text-amber-700">Pending</p>
-              <p className="mt-1 font-display text-xl text-amber-900">₹ 87,500</p>
+              <p className="text-xs font-black uppercase tracking-wider text-amber-700">Low Stock</p>
+              <p className="mt-1 font-display text-xl text-amber-900">Sample Alert</p>
             </div>
           </div>
 
@@ -476,17 +502,17 @@ export function SettingsPage() {
             <table className="w-full min-w-[24rem] text-left">
               <thead className="bg-mist">
                 <tr>
-                  <th className="px-3 py-2 text-xs font-black uppercase tracking-wider text-slate">Project</th>
+                  <th className="px-3 py-2 text-xs font-black uppercase tracking-wider text-slate">Sample Document</th>
                   <th className="px-3 py-2 text-xs font-black uppercase tracking-wider text-slate">Status</th>
                   <th className="px-3 py-2 text-right text-xs font-black uppercase tracking-wider text-slate">
-                    Amount
+                    Classification
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
                 {[
-                  { project: 'Lakeview Villa', status: 'Approved', tone: 'bg-emerald-50 text-emerald-800', amount: '₹ 2,45,000' },
-                  { project: 'Anna Nagar Duplex', status: 'Pending', tone: 'bg-amber-50 text-amber-800', amount: '₹ 87,500' },
+                  { project: 'Sample GST Invoice', status: 'Paid', tone: 'bg-emerald-50 text-emerald-800', amount: 'GST Tax' },
+                  { project: 'Sample Purchase Bill', status: 'Open', tone: 'bg-amber-50 text-amber-800', amount: 'Stock In' },
                 ].map((row) => (
                   <tr key={row.project} className="hover:bg-slate-50">
                     <td className="px-3 py-2 font-bold text-graphite">{row.project}</td>

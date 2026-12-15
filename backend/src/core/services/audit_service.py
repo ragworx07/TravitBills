@@ -2,46 +2,63 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from src.data.models.postgres.attendance_log import AttendanceLog
 from src.data.models.postgres.audit_log import AuditLog
 from src.data.models.postgres.bill import Bill
+from src.data.models.postgres.bill_payment import BillPayment
 from src.data.models.postgres.client import Client
-from src.data.models.postgres.expense_log import ExpenseLog
-from src.data.models.postgres.expense_master import ExpenseMaster
-from src.data.models.postgres.labor_log import LaborLog
-from src.data.models.postgres.labour_incharge_limit import LabourInchargeLimit
-from src.data.models.postgres.material_log import MaterialLog
 from src.data.models.postgres.material_master import MaterialMaster
 from src.data.models.postgres.office_expense import OfficeExpense
-from src.data.models.postgres.office_settlement import OfficeSettlement
-from src.data.models.postgres.payment_log import PaymentLog
-from src.data.models.postgres.project import Project
-from src.data.models.postgres.project_file import ProjectFile
-from src.data.models.postgres.project_file_folder import ProjectFileFolder
-from src.data.models.postgres.project_milestone import ProjectMilestone
-from src.data.models.postgres.project_shareholder import ProjectShareholder
-from src.data.models.postgres.shareholder_payment import ShareholderPayment
-from src.data.models.postgres.shareholder_payment_schedule import ShareholderPaymentSchedule
-from src.data.models.postgres.site_expense import SiteExpense
-from src.data.models.postgres.site_settlement import SiteSettlement
+from src.data.models.postgres.purchase_bill import PurchaseBill, PurchaseBillPayment
+from src.data.models.postgres.stock_movement import StockMovement
 from src.data.models.postgres.user import User
 from src.data.models.postgres.vendor_master import VendorMaster
-from src.data.models.postgres.vendor_transaction import VendorTransaction
-from src.data.models.postgres.work_report import WorkReport
-from src.data.models.postgres.worker import Worker
 
 MAX_DETAILS_LENGTH = 500
 
 PERMISSION_LABELS = {
-    "tab_gst_invoices": "GST Invoices / Bill Invoice",
-    "gst_invoice_manage": "Create / Edit Bill Invoices",
-    "gst_invoice_export": "Export GST Invoices",
-    "client_gst_billing": "New GST Billing",
-    "tab_vendors": "Vendors Master",
-    "labour_incharge_detail": "Labour Incharge Details",
-    "labour_incharge_limit": "Labour Incharge Limits",
-    "client_government_charges": "Government Charges",
-    "vendor_transaction_manage": "Manage Vendor Transactions",
+    "tab_billing": "Billing Section",
+    "tab_all_bills": "All Bills Register",
+    "tab_inventory": "Inventory Dashboard",
+    "tab_products": "Products Master",
+    "tab_suppliers": "Suppliers Master",
+    "tab_purchase_bills": "Purchase Bills",
+    "tab_stock": "Stock Management",
+    "tab_finance": "Finance Dashboard",
+    "tab_profit_loss": "Profit & Loss",
+    "tab_gst": "GST Filing Details",
+    "tab_analytics": "Finance Analytics",
+    "tab_reports": "Reports Hub",
+    "tab_settings": "Settings",
+    "tab_org_settings": "Organization Settings",
+    "bill_create": "Create Sales Invoices",
+    "bill_edit": "Edit Sales Invoices",
+    "bill_cancel": "Cancel Sales Invoices",
+    "bill_price_override": "Override Selling Price on Bill",
+    "bill_discount_apply": "Apply Bill Discounts",
+    "bill_print": "Print Invoices",
+    "bill_payment_record": "Record Customer Payments",
+    "customer_manage": "Add / Edit Customers",
+    "customer_delete": "Delete Customers",
+    "product_manage": "Add / Edit Products",
+    "product_toggle_active": "Activate / Deactivate Products",
+    "supplier_manage": "Manage Suppliers",
+    "purchase_create": "Create Purchase Bills",
+    "purchase_cancel": "Cancel Purchase Bills",
+    "purchase_payment_record": "Record Supplier Payments",
+    "stock_adjust": "Adjust Inventory Stock",
+    "finance_dashboard_view": "View Finance Dashboard",
+    "expense_manage": "Manage Business Expenses",
+    "expense_delete": "Delete Business Expenses",
+    "pl_view": "View Profit & Loss",
+    "gst_reports_view": "View GST Reports",
+    "reports_export": "Export Reports",
+    "settings_general_edit": "Edit General Settings",
+    "org_details_edit": "Edit Organization Details",
+    "user_manage": "Manage Users",
+    "role_manage": "Manage Roles & Permissions",
+    "audit_view": "View Audit Logs",
+    "backup_manage": "Manage Backups",
+    "ai_query_use": "Use AI Assistant",
 }
 
 ROLE_PERMISSIONS_RECORD_ID = 1
@@ -60,7 +77,7 @@ def log_action(db: Session, user: User, action: str, table_name: str, record_id:
     if not text and record_id:
         context = resolve_audit_context(db, [(table_name, int(record_id))]).get((table_name, int(record_id)))
         if context:
-            text = _clip_details(_join(context.project_name, context.subject))
+            text = _clip_details(_join(context.context_label, context.subject))
     db.add(
         AuditLog(
             user_id=user.id,
@@ -107,16 +124,8 @@ def summarize_permission_changes(old: dict, new: dict) -> str | None:
 
 @dataclass
 class AuditContext:
-    project_name: str | None = None
+    context_label: str | None = None
     subject: str | None = None
-
-
-def _label(value: object) -> str:
-    if value is None:
-        return ""
-    if hasattr(value, "value"):
-        value = value.value
-    return str(value).replace("_", " ").strip()
 
 
 def _money(value: object) -> str:
@@ -137,190 +146,48 @@ def _load_map(db: Session, model, ids: set[int]) -> dict[int, object]:
     return {row.id: row for row in db.query(model).filter(model.id.in_(ids)).all()}
 
 
-def _project_names(db: Session, ids: set[int]) -> dict[int, str]:
-    if not ids:
-        return {}
-    return {
-        row.id: row.project_name
-        for row in db.query(Project.id, Project.project_name).filter(Project.id.in_(ids)).all()
-    }
-
-
 def resolve_audit_context(db: Session, records: list[tuple[str, int]]) -> dict[tuple[str, int], AuditContext]:
     grouped: dict[str, set[int]] = {}
     for table_name, record_id in records:
         if table_name and record_id:
             grouped.setdefault(table_name, set()).add(int(record_id))
 
-    projects = _load_map(db, Project, grouped.get("projects", set()) | grouped.get("government_charges", set()))
-    materials = _load_map(db, MaterialLog, grouped.get("material_logs", set()))
-    labor = _load_map(db, LaborLog, grouped.get("labor_logs", set()))
-    expenses = _load_map(db, ExpenseLog, grouped.get("expense_logs", set()))
-    payments = _load_map(db, PaymentLog, grouped.get("payment_logs", set()))
-    vendor_txns = _load_map(db, VendorTransaction, grouped.get("vendor_transactions", set()))
-    limits = _load_map(db, LabourInchargeLimit, grouped.get("labour_incharge_limits", set()))
-    files = _load_map(db, ProjectFile, grouped.get("project_files", set()))
-    folders = _load_map(db, ProjectFileFolder, grouped.get("project_file_folders", set()))
-    milestones = _load_map(db, ProjectMilestone, grouped.get("project_milestones", set()) | grouped.get("milestones", set()))
-    shareholders = _load_map(
-        db,
-        ProjectShareholder,
-        grouped.get("project_shareholders", set()) | grouped.get("shareholder_payment_schedules", set()),
-    )
-    shareholder_payments = _load_map(db, ShareholderPayment, grouped.get("shareholder_payments", set()))
-    schedules = _load_map(db, ShareholderPaymentSchedule, grouped.get("shareholder_payment_schedules", set()))
     bills = _load_map(db, Bill, grouped.get("bills", set()))
+    bill_payments = _load_map(db, BillPayment, grouped.get("bill_payments", set()))
+    purchase_bills = _load_map(db, PurchaseBill, grouped.get("purchase_bills", set()))
+    purchase_payments = _load_map(db, PurchaseBillPayment, grouped.get("purchase_bill_payments", set()))
     clients = _load_map(db, Client, grouped.get("clients", set()))
-    workers = _load_map(db, Worker, grouped.get("workers", set()))
-    vendors = _load_map(db, VendorMaster, grouped.get("vendor_master", set()))
-    material_master = _load_map(db, MaterialMaster, grouped.get("material_master", set()))
-    expense_master = _load_map(db, ExpenseMaster, grouped.get("expense_master", set()))
-    site_expenses = _load_map(db, SiteExpense, grouped.get("site_expenses", set()))
-    office_expenses = _load_map(db, OfficeExpense, grouped.get("office_expenses", set()))
-    site_settlements = _load_map(db, SiteSettlement, grouped.get("site_settlements", set()))
-    office_settlements = _load_map(db, OfficeSettlement, grouped.get("office_settlements", set()))
-    attendance = _load_map(db, AttendanceLog, grouped.get("attendance_logs", set()))
-    reports = _load_map(db, WorkReport, grouped.get("work_reports", set()))
+    suppliers = _load_map(db, VendorMaster, grouped.get("vendor_master", set()))
+    products = _load_map(db, MaterialMaster, grouped.get("material_master", set()))
+    movements = _load_map(db, StockMovement, grouped.get("stock_movements", set()))
+    expenses = _load_map(db, OfficeExpense, grouped.get("office_expenses", set()))
     users = _load_map(db, User, grouped.get("users", set()))
-
-    extra_project_ids: set[int] = set()
-    extra_vendor_ids: set[int] = set()
-    extra_shareholder_ids: set[int] = set()
-    extra_worker_ids: set[int] = set()
-    for row in [
-        *materials.values(),
-        *labor.values(),
-        *expenses.values(),
-        *payments.values(),
-        *vendor_txns.values(),
-        *limits.values(),
-        *files.values(),
-        *folders.values(),
-        *milestones.values(),
-        *shareholders.values(),
-        *shareholder_payments.values(),
-        *schedules.values(),
-        *bills.values(),
-        *site_expenses.values(),
-        *attendance.values(),
-        *reports.values(),
-    ]:
-        project_id = getattr(row, "project_id", None)
-        if project_id:
-            extra_project_ids.add(int(project_id))
-        vendor_id = getattr(row, "vendor_id", None)
-        if vendor_id:
-            extra_vendor_ids.add(int(vendor_id))
-        shareholder_id = getattr(row, "shareholder_id", None)
-        if shareholder_id:
-            extra_shareholder_ids.add(int(shareholder_id))
-        worker_id = getattr(row, "worker_id", None)
-        if worker_id:
-            extra_worker_ids.add(int(worker_id))
-
-    project_names = _project_names(db, extra_project_ids)
-    for project in projects.values():
-        project_names[project.id] = project.project_name
-    vendor_names = {
-        row.id: row.name
-        for row in db.query(VendorMaster.id, VendorMaster.name).filter(VendorMaster.id.in_(extra_vendor_ids)).all()
-    } if extra_vendor_ids else {}
-    for vendor in vendors.values():
-        vendor_names[vendor.id] = vendor.name
-    shareholder_names = {
-        row.id: row.name
-        for row in db.query(ProjectShareholder.id, ProjectShareholder.name)
-        .filter(ProjectShareholder.id.in_(extra_shareholder_ids))
-        .all()
-    } if extra_shareholder_ids else {}
-    for shareholder in shareholders.values():
-        shareholder_names[shareholder.id] = shareholder.name
-    worker_names = {
-        row.id: row.name
-        for row in db.query(Worker.id, Worker.name).filter(Worker.id.in_(extra_worker_ids)).all()
-    } if extra_worker_ids else {}
-    for worker in workers.values():
-        worker_names[worker.id] = worker.name
-
-    def project_of(row: object, fallback: str | None = None) -> str | None:
-        project_id = getattr(row, "project_id", None)
-        if project_id and int(project_id) in project_names:
-            return project_names[int(project_id)]
-        custom = getattr(row, "custom_project_name", None)
-        return str(custom).strip() if custom else fallback
 
     resolved: dict[tuple[str, int], AuditContext] = {}
 
-    def put(table_name: str, record_id: int, project_name: str | None, subject: str | None) -> None:
-        resolved[(table_name, record_id)] = AuditContext(project_name=project_name or None, subject=subject or None)
+    def put(table_name: str, record_id: int, label: str | None, subject: str | None) -> None:
+        resolved[(table_name, record_id)] = AuditContext(context_label=label, subject=subject)
 
-    for record_id, row in projects.items():
-        put("projects", record_id, row.project_name, _join(row.project_name, row.location))
-        put("government_charges", record_id, row.project_name, "Government charges")
-
-    for record_id, row in materials.items():
-        put("material_logs", record_id, project_of(row), _join(row.material_name, f"{row.quantity} {row.unit}".strip(), row.supplier))
-    for record_id, row in labor.items():
-        vendor = vendor_names.get(row.vendor_id) if row.vendor_id else None
-        put("labor_logs", record_id, project_of(row), _join(row.labour_type, vendor, f"{row.labour_count} workers"))
-    for record_id, row in expenses.items():
-        put("expense_logs", record_id, project_of(row), _join(row.category, row.description, _money(row.amount)))
-    for record_id, row in payments.items():
-        put("payment_logs", record_id, project_of(row), _join(_label(row.payment_type), _money(row.amount), _label(row.status)))
-    for record_id, row in vendor_txns.items():
-        vendor = vendor_names.get(row.vendor_id, "")
-        put("vendor_transactions", record_id, project_of(row), _join(vendor, _money(row.amount), row.payment_mode))
-    for record_id, row in limits.items():
-        vendor = vendor_names.get(row.vendor_id, "")
-        put("labour_incharge_limits", record_id, project_of(row), _join(vendor, "limit", _money(row.limit_amount)))
-    for record_id, row in files.items():
-        put("project_files", record_id, project_of(row), row.original_filename)
-    for record_id, row in folders.items():
-        put("project_file_folders", record_id, project_of(row), row.name)
-    for record_id, row in milestones.items():
-        put("project_milestones", record_id, project_of(row), row.title)
-        put("milestones", record_id, project_of(row), row.title)
-    for record_id, row in shareholders.items():
-        put("project_shareholders", record_id, project_of(row), row.name)
-        if ("shareholder_payment_schedules", record_id) not in resolved:
-            put("shareholder_payment_schedules", record_id, project_of(row), _join(row.name, "payment schedule"))
-    for record_id, row in schedules.items():
-        if ("shareholder_payment_schedules", record_id) in resolved:
-            continue
-        name = shareholder_names.get(row.shareholder_id, "")
-        put("shareholder_payment_schedules", record_id, project_of(row), _join(name, f"installment {row.installment_no}", _money(row.amount)))
-    for record_id, row in shareholder_payments.items():
-        name = shareholder_names.get(row.shareholder_id, "")
-        put("shareholder_payments", record_id, project_of(row), _join(name, _label(row.purpose), _money(row.amount)))
-    for record_id, row in bills.items():
-        put("bills", record_id, project_of(row), _join(row.bill_number, row.client_name, _money(row.total_amount)))
-    for record_id, row in clients.items():
-        put("clients", record_id, None, _join(row.name, row.company_name))
-    for record_id, row in workers.items():
-        put("workers", record_id, None, _join(row.name, row.role))
-    for record_id, row in vendors.items():
-        kind = "Labour incharge" if row.party_type == "labour_incharge" else "Vendor"
-        put("vendor_master", record_id, None, _join(kind, row.name, row.work_field))
-    for record_id, row in material_master.items():
-        put("material_master", record_id, None, _join(row.name, row.unit))
-    for record_id, row in expense_master.items():
-        put("expense_master", record_id, None, row.name)
-    for record_id, row in site_expenses.items():
-        put("site_expenses", record_id, project_of(row, "Site"), _join(row.item_name or row.category, _money(row.amount)))
-    for record_id, row in office_expenses.items():
-        put("office_expenses", record_id, "Office", _join(row.item_name or row.category, _money(row.amount)))
-    for record_id, row in site_settlements.items():
-        put("site_settlements", record_id, "Site", _join("Settlement", _money(row.amount)))
-    for record_id, row in office_settlements.items():
-        put("office_settlements", record_id, "Office", _join("Settlement", _money(row.amount)))
-    for record_id, row in attendance.items():
-        worker = worker_names.get(row.worker_id, "")
-        put("attendance_logs", record_id, project_of(row), _join(worker, _label(row.status), str(row.date)))
-    for record_id, row in reports.items():
-        snippet = (row.work_done or "").strip().replace("\n", " ")
-        put("work_reports", record_id, project_of(row), snippet[:120])
-    for record_id, row in users.items():
-        put("users", record_id, None, _join(row.name, row.email))
+    for rid, row in bills.items():
+        put("bills", rid, "Billing", _join(row.bill_number, row.client_name, _money(row.total_amount)))
+    for rid, row in bill_payments.items():
+        put("bill_payments", rid, "Billing", _join(f"Bill #{row.bill_id}", _money(row.amount), row.payment_mode))
+    for rid, row in purchase_bills.items():
+        put("purchase_bills", rid, "Inventory", _join(row.bill_number, row.supplier_name, _money(row.total_amount)))
+    for rid, row in purchase_payments.items():
+        put("purchase_bill_payments", rid, "Inventory", _join(f"PB #{row.purchase_bill_id}", _money(row.amount)))
+    for rid, row in clients.items():
+        put("clients", rid, "Customers", _join(row.company_name or row.name, row.phone))
+    for rid, row in suppliers.items():
+        put("vendor_master", rid, "Suppliers", _join(row.company_name or row.name, row.phone))
+    for rid, row in products.items():
+        put("material_master", rid, "Products", _join(row.name, row.sku, row.unit))
+    for rid, row in movements.items():
+        put("stock_movements", rid, "Stock", _join(row.movement_type, f"{row.quantity_change:+g}", row.reference_no))
+    for rid, row in expenses.items():
+        put("office_expenses", rid, "Expenses", _join(row.item_name or row.category, _money(row.amount)))
+    for rid, row in users.items():
+        put("users", rid, "Organization", _join(row.name, row.email))
 
     return resolved
 

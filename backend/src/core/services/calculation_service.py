@@ -1,278 +1,245 @@
-from collections import defaultdict
-from decimal import Decimal
-from typing import Any, Iterable
+from __future__ import annotations
 
-from sqlalchemy import func
-from sqlalchemy.orm import Session
+from dataclasses import dataclass
+from decimal import Decimal, ROUND_HALF_UP
+from fastapi import HTTPException, status
 
-from src.data.models.postgres.enums import PaymentStatus, ProjectStatus
-from src.data.models.postgres.bill import Bill
-from src.data.models.postgres.expense_log import ExpenseLog
-from src.data.models.postgres.labor_log import LaborLog
-from src.data.models.postgres.material_log import MaterialLog
-from src.data.models.postgres.payment_log import PaymentLog
-from src.data.models.postgres.project import Project
-from src.data.models.postgres.project_shareholder import ProjectShareholder
-from src.data.models.postgres.shareholder_payment import ShareholderPayment
-from src.data.models.postgres.site_expense import SiteExpense
+TWO_DP = Decimal("0.01")
+THREE_DP = Decimal("0.001")
+HUNDRED = Decimal("100")
 
 
-def _to_float(value) -> float:
-    if value is None:
-        return 0.0
+def to_decimal(value: float | int | Decimal | str | None, default: str = "0") -> Decimal:
+    if value is None or value == "":
+        return Decimal(default)
     if isinstance(value, Decimal):
-        return float(value)
-    return float(value)
+        return value
+    return Decimal(str(value))
 
 
-def calculate_material_cost(db: Session, project_id: int) -> float:
-    total = db.query(
-        func.sum(MaterialLog.quantity * MaterialLog.unit_cost * (1 + func.coalesce(MaterialLog.gst_percent, 0) / 100) + MaterialLog.transport_cost)
-    ).filter(MaterialLog.project_id == project_id, MaterialLog.deleted_at == None).scalar()
-    return _to_float(total)
+def q2(value: Decimal) -> Decimal:
+    return value.quantize(TWO_DP, rounding=ROUND_HALF_UP)
 
 
-def calculate_labour_cost(db: Session, project_id: int) -> float:
-    rows = db.query(LaborLog).filter(LaborLog.project_id == project_id, LaborLog.deleted_at == None).all()
-    total = 0.0
-    for row in rows:
-        if row.total_wage is not None:
-            total += _to_float(row.total_wage)
-        else:
-            total += _to_float(row.labour_count) * _to_float(row.wage_per_head) + _to_float(row.overtime_cost)
-    return round(total, 2)
+def q3(value: Decimal) -> Decimal:
+    return value.quantize(THREE_DP, rounding=ROUND_HALF_UP)
 
 
-def calculate_site_expenses(db: Session, project_id: int) -> float:
-    total = (
-        db.query(func.sum(SiteExpense.amount))
-        .filter(SiteExpense.project_id == project_id, SiteExpense.allocation == "project")
-        .scalar()
-    )
-    return _to_float(total)
+@dataclass
+class ComputedLine:
+    product_id: int | None
+    description: str
+    hsn_code: str
+    unit: str
+    quantity: Decimal
+    unit_price: Decimal
+    discount_percent: Decimal
+    discount_amount: Decimal
+    taxable_amount: Decimal
+    tax_rate: Decimal
+    cgst_rate: Decimal
+    sgst_rate: Decimal
+    igst_rate: Decimal
+    cgst_amount: Decimal
+    sgst_amount: Decimal
+    igst_amount: Decimal
 
 
-def calculate_other_expenses(db: Session, project_id: int) -> float:
-    total = db.query(func.sum(ExpenseLog.amount)).filter(ExpenseLog.project_id == project_id, ExpenseLog.deleted_at == None).scalar()
-    return round(_to_float(total) + calculate_site_expenses(db, project_id), 2)
+@dataclass
+class ComputedDocument:
+    lines: list[ComputedLine]
+    subtotal: Decimal
+    item_discount_total: Decimal
+    invoice_discount_amount: Decimal
+    total_discount_amount: Decimal
+    cgst_amount: Decimal
+    sgst_amount: Decimal
+    igst_amount: Decimal
+    tax_amount: Decimal
+    round_off: Decimal
+    total_amount: Decimal
 
 
-def calculate_total_cost(db: Session, project_id: int) -> float:
-    return round(
-        calculate_material_cost(db, project_id)
-        + calculate_labour_cost(db, project_id)
-        + calculate_other_expenses(db, project_id),
-        2,
-    )
+def calculate_document_totals(
+    *,
+    raw_items: list[dict],
+    is_gst: bool,
+    supply_type: str,
+    invoice_discount_amount: float | Decimal = 0,
+    round_off: float | Decimal = 0,
+    auto_round: bool = False,
+) -> ComputedDocument:
+    """Authoritative Decimal-safe calculation for Sales Invoices and Purchase Bills.
 
-
-def calculate_shareholder_construction_received(db: Session, project_id: int, shareholder_id: int | None = None) -> float:
-    payment_query = db.query(ShareholderPayment).filter(
-        ShareholderPayment.project_id == project_id,
-        ShareholderPayment.deleted_at == None,
-    )
-    bill_query = db.query(Bill).filter(Bill.project_id == project_id, Bill.deleted_at == None)
-    if shareholder_id:
-        payment_query = payment_query.filter(ShareholderPayment.shareholder_id == shareholder_id)
-        bill_query = bill_query.filter(Bill.shareholder_id == shareholder_id)
-    construction, _, _, _ = shareholder_charge_paid_maps(payment_query.all(), bill_query.all())
-    if shareholder_id:
-        return round(_to_float(construction.get(shareholder_id, 0.0)), 2)
-    return round(sum(construction.values()), 2)
-
-
-def calculate_total_received(db: Session, project_id: int) -> float:
-    payment_total = (
-        db.query(func.sum(PaymentLog.amount))
-        .filter(PaymentLog.project_id == project_id, PaymentLog.status == PaymentStatus.RECEIVED, PaymentLog.deleted_at == None)
-        .scalar()
-    )
-    return round(_to_float(payment_total) + calculate_shareholder_construction_received(db, project_id), 2)
-
-
-def calculate_project_budget(project: Project | None) -> float:
-    """Total Project Budget = Total Area (Sq Ft) × Project Rate per Sq Ft."""
-    if not project:
-        return 0.0
-    sqft = _to_float(project.construction_sqft)
-    rate = _to_float(project.construction_rate_per_sqft)
-    return round(sqft * rate, 2)
-
-
-def calculate_project_total_amount(db: Session, project_id: int) -> float:
-    """Project budget used across statements/dashboard (area × project rate)."""
-    project = db.get(Project, project_id)
-    budget = calculate_project_budget(project)
-    if budget > 0:
-        return budget
-    # Legacy fallback when rate/area are not configured yet.
-    total = db.query(func.sum(ProjectShareholder.due_amount)).filter(
-        ProjectShareholder.project_id == project_id,
-        ProjectShareholder.deleted_at == None,
-    ).scalar()
-    return round(_to_float(total), 2)
-
-
-def apply_project_budget_fields(project: Project) -> float:
-    """Persist Total Project Budget onto estimated_cost when area/rate change."""
-    budget = calculate_project_budget(project)
-    project.estimated_cost = budget
-    return budget
-
-
-
-def calculate_outstanding(db: Session, project_id: int) -> float:
-    total_amount = calculate_project_total_amount(db, project_id)
-    return round(total_amount - calculate_total_received(db, project_id), 2)
-
-
-def calculate_profit(db: Session, project_id: int) -> float:
-    project = db.get(Project, project_id)
-    if not project:
-        return 0.0
-    if project.status != ProjectStatus.COMPLETED:
-        return 0.0
-    return round(calculate_project_total_amount(db, project_id) - calculate_total_cost(db, project_id), 2)
-
-
-def calculate_profit_percentage(db: Session, project_id: int) -> float:
-    project = db.get(Project, project_id)
-    total_amount = calculate_project_total_amount(db, project_id)
-    if total_amount <= 0 or not project or project.status != ProjectStatus.COMPLETED:
-        return 0.0
-    return round((calculate_profit(db, project_id) / total_amount) * 100, 2)
-
-
-GST_INVOICE_PAYMENT_PREFIX = "Payment for Bill"
-PAYMENT_PURPOSES = ("construction", "gst", "registration", "legal", "gst_invoice")
-
-
-def normalize_payment_purpose(value: str | None) -> str:
-    raw = str(value or "construction").strip().lower()
-    if raw in PAYMENT_PURPOSES:
-        return raw
-    return "construction"
-
-
-def is_gst_invoice_linked_payment(notes: str | None, purpose: str | None = None) -> bool:
-    if normalize_payment_purpose(purpose) == "gst_invoice":
-        return True
-    return str(notes or "").lstrip().startswith(GST_INVOICE_PAYMENT_PREFIX)
-
-
-def split_invoice_paid(
-    subtotal: Any,
-    tax_amount: Any,
-    paid_amount: Any,
-    total_amount: Any,
-    discount_amount: Any = 0,
-) -> tuple[float, float]:
-    """Allocate invoice collections between taxable value and GST."""
-    paid = max(_to_float(paid_amount), 0.0)
-    sub = max(_to_float(subtotal), 0.0)
-    tax = max(_to_float(tax_amount), 0.0)
-    disc = max(_to_float(discount_amount), 0.0)
-    tot = max(_to_float(total_amount), 0.0)
-    if tot > 0:
-        paid = min(paid, tot)
-    taxable_base = max(sub - disc, 0.0)
-    base = taxable_base + tax
-    if paid <= 0:
-        return 0.0, 0.0
-    if base <= 0:
-        return round(paid, 2), 0.0
-    taxable_paid = paid * (taxable_base / base)
-    gst_paid = paid * (tax / base)
-    return round(taxable_paid, 2), round(gst_paid, 2)
-
-
-NEW_CLIENT_GST_PERCENT = 5.0
-NEW_CLIENT_REG_UPTO_50L = 5_000_000.0
-NEW_CLIENT_REG_UPTO_3CR = 30_000_000.0
-NEW_CLIENT_REG_UPTO_50L_PERCENT = 6.0
-NEW_CLIENT_REG_UPTO_3CR_PERCENT = 7.0
-NEW_CLIENT_REG_ABOVE_3CR_PERCENT = 9.0
-
-
-def calculate_gst_payable(composite_value: Any, land_factor: Any, saleable_area: Any, gst_percent: Any) -> float:
-    return round(
-        _to_float(composite_value) * _to_float(land_factor) * _to_float(saleable_area) * (_to_float(gst_percent) / 100.0),
-        2,
-    )
-
-
-def calculate_registration_payable(construction_cost: Any, saleable_area: Any, registration_percent: Any) -> float:
-    return round(
-        _to_float(construction_cost) * _to_float(saleable_area) * (_to_float(registration_percent) / 100.0),
-        2,
-    )
-
-
-def calculate_percent_of_amount(amount: Any, percent: Any) -> float:
-    return round(_to_float(amount) * (_to_float(percent) / 100.0), 2)
-
-
-def resolve_gst_percent(charges: Any, is_existing_shareholder: bool) -> float:
-    if is_existing_shareholder:
-        return _to_float(getattr(charges, "gst_percent", 5))
-    return _to_float(getattr(charges, "new_gst_percent", NEW_CLIENT_GST_PERCENT))
-
-
-def resolve_new_client_registration_percent(charges: Any, payable_amount: Any) -> float:
-    amount = _to_float(payable_amount)
-    if amount <= NEW_CLIENT_REG_UPTO_50L:
-        return _to_float(getattr(charges, "new_reg_upto_50l_percent", NEW_CLIENT_REG_UPTO_50L_PERCENT))
-    if amount <= NEW_CLIENT_REG_UPTO_3CR:
-        return _to_float(getattr(charges, "new_reg_upto_3cr_percent", NEW_CLIENT_REG_UPTO_3CR_PERCENT))
-    return _to_float(getattr(charges, "new_reg_above_3cr_percent", NEW_CLIENT_REG_ABOVE_3CR_PERCENT))
-
-
-def resolve_registration_percent(charges: Any, is_existing_shareholder: bool, payable_amount: Any = 0) -> float:
-    if is_existing_shareholder:
-        return _to_float(getattr(charges, "registration_value_percent", 4))
-    return resolve_new_client_registration_percent(charges, payable_amount)
-
-
-def shareholder_charge_paid_maps(
-    payments: Iterable[Any],
-    bills: Iterable[Any],
-) -> tuple[dict[int, float], dict[int, float], dict[int, float], dict[int, float]]:
-    """Construction paid includes GST-invoice taxable collections, not the GST itself."""
-    construction: dict[int, float] = defaultdict(float)
-    gst: dict[int, float] = defaultdict(float)
-    registration: dict[int, float] = defaultdict(float)
-    legal: dict[int, float] = defaultdict(float)
-
-    for bill in bills:
-        shareholder_id = getattr(bill, "shareholder_id", None)
-        if not shareholder_id:
-            continue
-        taxable_paid, gst_paid = split_invoice_paid(
-            getattr(bill, "subtotal", 0),
-            getattr(bill, "tax_amount", 0),
-            getattr(bill, "paid_amount", 0),
-            getattr(bill, "total_amount", 0),
-            getattr(bill, "discount_amount", 0),
+    Item-level discounts reduce each line's taxable value first; invoice-level
+    discount is allocated proportionally across lines so GST is computed strictly
+    on the net discounted taxable value without negative totals.
+    """
+    if not raw_items:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="At least one line item is required",
         )
-        construction[int(shareholder_id)] += 0 if getattr(bill, "gst_only", False) else taxable_paid
-        gst[int(shareholder_id)] += gst_paid
 
-    for payment in payments:
-        shareholder_id = getattr(payment, "shareholder_id", None)
-        if not shareholder_id:
-            continue
-        purpose = normalize_payment_purpose(getattr(payment, "purpose", None))
-        if is_gst_invoice_linked_payment(getattr(payment, "notes", None), purpose):
-            continue
-        amount = _to_float(getattr(payment, "amount", 0))
-        key = int(shareholder_id)
-        if purpose == "gst":
-            gst[key] += amount
-        elif purpose == "registration":
-            registration[key] += amount
-        elif purpose == "legal":
-            legal[key] += amount
+    inv_disc = q2(to_decimal(invoice_discount_amount))
+    if inv_disc < Decimal("0"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invoice discount cannot be negative")
+
+    raw_sup = (supply_type or "intra_state").strip().lower().replace("-", "_")
+    if raw_sup in {"interstate", "inter_state"}:
+        normalized_supply = "inter_state"
+    else:
+        normalized_supply = "intra_state"
+
+    pre_lines: list[dict] = []
+    item_disc_total = Decimal("0")
+    net_after_item_disc_total = Decimal("0")
+
+    for raw in raw_items:
+        qty = q3(to_decimal(raw.get("quantity"), "1"))
+        price = q2(to_decimal(raw.get("unit_price", raw.get("rate", raw.get("purchase_price"))), "0"))
+        if qty <= Decimal("0"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Item quantity must be greater than 0")
+        if price < Decimal("0"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unit price cannot be negative")
+
+        line_gross = q2(qty * price)
+        disc_pct = q2(to_decimal(raw.get("discount_percent"), "0"))
+        disc_amt = q2(to_decimal(raw.get("discount_amount"), "0"))
+        if disc_pct < Decimal("0") or disc_pct > HUNDRED:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Item discount % must be between 0 and 100")
+        if disc_amt < Decimal("0"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Item discount amount cannot be negative")
+
+        if disc_pct > Decimal("0") and disc_amt == Decimal("0"):
+            disc_amt = q2((line_gross * disc_pct) / HUNDRED)
+        if disc_amt > line_gross:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Discount on '{raw.get('description', 'item')}' exceeds line subtotal",
+            )
+
+        line_after_item_disc = q2(line_gross - disc_amt)
+        raw_tax_rate = q2(to_decimal(raw.get("tax_rate"), "0"))
+        if raw_tax_rate == Decimal("0"):
+            raw_tax_rate = q2(
+                to_decimal(raw.get("igst_rate"), "0")
+                if normalized_supply == "inter_state"
+                else to_decimal(raw.get("cgst_rate"), "0") + to_decimal(raw.get("sgst_rate"), "0")
+            )
+        if raw_tax_rate < Decimal("0") or raw_tax_rate > HUNDRED:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tax rate must be between 0 and 100")
+
+        effective_tax_rate = raw_tax_rate if is_gst else Decimal("0")
+        item_disc_total += disc_amt
+        net_after_item_disc_total += line_after_item_disc
+        pre_lines.append(
+            {
+                "product_id": raw.get("product_id"),
+                "description": str(raw.get("description") or "").strip(),
+                "hsn_code": str(raw.get("hsn_code") or "").strip(),
+                "unit": str(raw.get("unit") or "pcs").strip() or "pcs",
+                "quantity": qty,
+                "unit_price": price,
+                "discount_percent": disc_pct,
+                "discount_amount": disc_amt,
+                "line_after_item_disc": line_after_item_disc,
+                "tax_rate": effective_tax_rate,
+            }
+        )
+
+    if inv_disc > net_after_item_disc_total:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invoice-level discount cannot exceed subtotal after item discounts",
+        )
+
+    # Allocate invoice-level discount proportionally across lines
+    allocated_disc_sum = Decimal("0")
+    computed_lines: list[ComputedLine] = []
+    subtotal = Decimal("0")
+    cgst_total = Decimal("0")
+    sgst_total = Decimal("0")
+    igst_total = Decimal("0")
+
+    for idx, entry in enumerate(pre_lines):
+        base = entry["line_after_item_disc"]
+        if inv_disc == Decimal("0") or net_after_item_disc_total == Decimal("0"):
+            line_inv_disc = Decimal("0")
+        elif idx == len(pre_lines) - 1:
+            line_inv_disc = q2(inv_disc - allocated_disc_sum)
         else:
-            construction[key] += amount
+            line_inv_disc = q2((inv_disc * base) / net_after_item_disc_total)
+            allocated_disc_sum += line_inv_disc
 
-    return construction, gst, registration, legal
+        taxable = q2(max(base - line_inv_disc, Decimal("0")))
+        rate = entry["tax_rate"]
+
+        if not is_gst or rate == Decimal("0"):
+            cgst_r = sgst_r = igst_r = Decimal("0")
+            cgst_a = sgst_a = igst_a = Decimal("0")
+        elif normalized_supply == "inter_state":
+            cgst_r = sgst_r = Decimal("0")
+            igst_r = rate
+            cgst_a = sgst_a = Decimal("0")
+            igst_a = q2((taxable * igst_r) / HUNDRED)
+        else:
+            cgst_r = q2(rate / Decimal("2"))
+            sgst_r = q2(rate - cgst_r)
+            igst_r = Decimal("0")
+            cgst_a = q2((taxable * cgst_r) / HUNDRED)
+            sgst_a = q2((taxable * sgst_r) / HUNDRED)
+            igst_a = Decimal("0")
+
+        subtotal += taxable
+        cgst_total += cgst_a
+        sgst_total += sgst_a
+        igst_total += igst_a
+
+        computed_lines.append(
+            ComputedLine(
+                product_id=entry["product_id"],
+                description=entry["description"],
+                hsn_code=entry["hsn_code"],
+                unit=entry["unit"],
+                quantity=entry["quantity"],
+                unit_price=entry["unit_price"],
+                discount_percent=entry["discount_percent"],
+                discount_amount=entry["discount_amount"],
+                taxable_amount=taxable,
+                tax_rate=rate,
+                cgst_rate=cgst_r,
+                sgst_rate=sgst_r,
+                igst_rate=igst_r,
+                cgst_amount=cgst_a,
+                sgst_amount=sgst_a,
+                igst_amount=igst_a,
+            )
+        )
+
+    tax_total = q2(cgst_total + sgst_total + igst_total)
+    raw_total = q2(subtotal + tax_total)
+
+    if auto_round:
+        rounded_total = raw_total.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+        final_round_off = q2(rounded_total - raw_total)
+    else:
+        final_round_off = q2(to_decimal(round_off))
+
+    final_total = q2(raw_total + final_round_off)
+    if final_total < Decimal("0"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Final total cannot be negative")
+
+    return ComputedDocument(
+        lines=computed_lines,
+        subtotal=q2(subtotal),
+        item_discount_total=q2(item_disc_total),
+        invoice_discount_amount=q2(inv_disc),
+        total_discount_amount=q2(item_disc_total + inv_disc),
+        cgst_amount=q2(cgst_total),
+        sgst_amount=q2(sgst_total),
+        igst_amount=q2(igst_total),
+        tax_amount=tax_total,
+        round_off=final_round_off,
+        total_amount=final_total,
+    )

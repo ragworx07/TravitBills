@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import clsx from 'clsx';
 
-import kkrLogo from '../assets/kkr-logo.png';
+import { BUSINESS_ERP_LOGO_DATA_URI } from './BrandMark';
 
 interface BrickTile {
   id: string;
@@ -83,7 +83,7 @@ function getBrickTiles(): BrickTile[] {
 }
 
 function BrickConstructedLogo({
-  logoUrl = kkrLogo,
+  logoUrl = BUSINESS_ERP_LOGO_DATA_URI,
   compact = false,
 }: {
   logoUrl?: string;
@@ -160,7 +160,7 @@ export function BuildingLoader({
   sublabel,
   fullPage = false,
   compact = false,
-  logoUrl = kkrLogo,
+  logoUrl = BUSINESS_ERP_LOGO_DATA_URI,
 }: {
   label?: string;
   sublabel?: string;

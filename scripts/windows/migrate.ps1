@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-Write-Host "== KKR ERP: Running migrations =="
+Write-Host "== Business ERP: Running migrations =="
 
 if (-not (Test-Path "backend/alembic.ini")) {
   Write-Error "Run this script from repository root."

@@ -3,7 +3,7 @@ import { isValidElement, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowDownAZ, ArrowUpAZ, ArrowUpDown, Calendar, ChevronRight, Layers, Printer, Search, X } from 'lucide-react';
 
-import kkrLogo from '../assets/kkr-logo.png';
+import { BUSINESS_ERP_LOGO_DATA_URI } from './BrandMark';
 import { useAuditHover } from '../contexts/AuditHoverContext';
 import { api } from '../services/api';
 import { printHtmlDocument } from '../utils/fileActions';
@@ -417,7 +417,7 @@ export function DataTable({
         <body>
           <header class="print-header">
             <div class="print-brand">
-              <img class="print-logo" src="${kkrLogo}" alt="KKR Developers and Foundations" />
+              <img class="print-logo" src="${BUSINESS_ERP_LOGO_DATA_URI}" alt="Business ERP" />
               <div class="print-brand-copy">
                 <h1>${escapeHtml(title)}</h1>
                 <p class="subtitle">Filtered table printout with selected report context.</p>

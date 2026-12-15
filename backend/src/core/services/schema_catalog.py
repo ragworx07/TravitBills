@@ -1,7 +1,8 @@
 """Read-only catalog of the live database, handed to the SQL-writing LLM.
 
 The catalog is derived from SQLAlchemy metadata instead of a hand-written copy so
-it can never drift from the real tables. Sensitive tables and columns are withheld.
+it can never drift from the real tables. Sensitive and legacy historical tables
+and binary/storage columns are withheld.
 """
 
 from __future__ import annotations
@@ -15,83 +16,89 @@ from src.data.clients.base_class import metadata
 HIDDEN_TABLES = frozenset(
     {
         "alembic_version",
-        "notes",  # personal sticky notes, including attachment payloads
-        "system_settings",  # role permission configuration
+        "notes",
+        "system_settings",
+        # Legacy historical construction/project tables retained for DB safety only:
+        "attendance_logs",
+        "expense_logs",
+        "expense_master",
+        "labor_logs",
+        "labour_incharge_limits",
+        "material_logs",
+        "office_settlements",
+        "payment_logs",
+        "project_file_folders",
+        "project_files",
+        "project_milestones",
+        "project_shareholders",
+        "project_supervisors",
+        "projects",
+        "shareholder_payment_schedules",
+        "shareholder_payments",
+        "site_expenses",
+        "site_settlements",
+        "vendor_transactions",
+        "work_reports",
+        "workers",
     }
 )
 
 HIDDEN_COLUMNS = frozenset(
     {
         ("users", "password_hash"),
-        # Storage plumbing and blob payloads: never useful for analytics.
-        ("material_logs", "template_meta"),
-        ("workers", "wage_options"),
-        ("projects", "profile_image_url"),
-        ("project_files", "stored_filename"),
-        ("project_files", "storage_bucket"),
-        ("project_files", "storage_path"),
         ("bills", "seal_type"),
         ("bills", "signature_image"),
+        ("bills", "project_id"),
+        ("bills", "shareholder_id"),
+        ("bills", "custom_project_name"),
+        ("bills", "gst_only"),
+        ("material_master", "default_unit_cost"),
+        ("material_master", "has_bundle_conversion"),
+        ("material_master", "default_bundle_weight"),
+        ("vendor_master", "party_type"),
+        ("vendor_master", "work_field"),
+        ("office_expenses", "week_start"),
+        ("office_expenses", "closed_at"),
     }
 )
 
 TABLE_NOTES: dict[str, str] = {
-    "projects": "One row per construction project. Budget = construction_sqft * construction_rate_per_sqft. Existing-client government charges use composite/land-factor/area formulas. New-client GST and registration are a percent of due_amount. GST uses govt_new_gst_percent (default 5). Registration uses 6% up to 50 lakhs, 7% up to 3 crores, 9% above that.",
-    "clients": "Client/landowner master. A project belongs to at most one client.",
-    "project_shareholders": "JV shareholders (flat buyers) per project. due_amount is construction billed to them. new_area is new saleable area (sq.ft). legal_charges is the legal fee to collect from that client.",
-    "shareholder_payments": "Money collected from a shareholder. purpose is construction, gst, registration, legal, or gst_invoice.",
-    "shareholder_payment_schedules": "Planned construction installments per shareholder; due_date drives follow-ups.",
-    "payment_logs": "Client payment milestones. Only status='received' counts as collected.",
-    "bills": "GST tax invoices raised to shareholders. status is text: draft/partial/paid. gst_only means paid taxable value does not reduce construction.",
-    "bill_items": "Line items of a GST invoice.",
-    "material_logs": "Material purchases/consumption booked against a project.",
-    "material_master": "Approved material catalog with default rates. No live stock quantity is tracked.",
-    "labor_logs": "Daily labour entries per project (headcount, wage, overtime).",
-    "attendance_logs": "Per-worker daily attendance for a project.",
-    "workers": "Labour master with default daily wage.",
-    "expense_logs": "Project-level site expenses (has project_id).",
-    "site_expenses": "Weekly site petty-cash register. Each row is allocated to a project, to the office, or to neither.",
-    "site_settlements": "Cash handed over to settle the site petty-cash register.",
-    "office_expenses": "Weekly office/overhead register. Company-wide, NOT linked to a project.",
-    "office_settlements": "Cash handed over to settle the office register.",
-    "vendor_master": "Vendors and labour in-charges. party_type is 'material_vendor' or 'labour_incharge'.",
-    "labour_incharge_limits": "Per-project cap on labour that can be booked for a labour incharge. Remaining = limit_amount minus labour booked on labor_logs for that vendor on the project.",
-    "vendor_transactions": "Payments made to a vendor for a project.",
-    "project_milestones": "Project schedule milestones. status is text: pending/completed.",
-    "work_reports": "Daily site work reports.",
-    "project_files": "Uploaded project documents metadata.",
-    "project_file_folders": "Folder tree for project documents.",
-    "project_supervisors": "Join table assigning supervisor users to projects.",
-    "users": "Application logins. role drives access.",
-    "audit_logs": "Who changed which record and when.",
-    "expense_master": "Approved expense category catalog.",
+    "clients": "Customer master directory. Use name, company_name, phone, gst_number, state, opening_balance, active.",
+    "material_master": "Product & service inventory catalog. selling_price is sale rate, purchase_price is cost rate, tax_rate is GST %, hsn_code is HSN/SAC, current_stock is live available quantity, reorder_level is low-stock alert threshold.",
+    "vendor_master": "Supplier master directory. company_name/name, gst_number, state, payment_terms, credit_days, active.",
+    "bills": "Sales invoices & non-GST bills. doc_type is 'gst_tax_invoice', 'non_gst_bill', or 'credit_note'. is_gst boolean indicates taxable GST supply. status is 'unpaid', 'partial', 'paid', or 'cancelled'. Exclude status='cancelled' and cancelled_at IS NOT NULL when summing active sales.",
+    "bill_items": "Line items of a sales invoice (linked to bills.id and optionally material_master.id via product_id).",
+    "bill_payments": "Customer payments recorded against sales invoices (linked to bills.id and clients.id).",
+    "purchase_bills": "Supplier purchase bills. supplier_invoice_no is the supplier's bill reference. status is 'unpaid', 'partial', 'paid', or 'cancelled'. Exclude status='cancelled' when summing active purchases.",
+    "purchase_bill_items": "Line items of a purchase bill (linked to purchase_bills.id and material_master.id via product_id).",
+    "purchase_bill_payments": "Payments made to suppliers against purchase bills.",
+    "stock_movements": "Immutable inventory audit trail. movement_type: opening, purchase, sale, adjustment_in, adjustment_out, purchase_reversal, sale_reversal.",
+    "office_expenses": "General business operating expenses (rent, utilities, salaries, transport, etc.). gst_amount and is_gst_eligible track input GST when applicable.",
+    "users": "Application users. role drives permissions.",
+    "audit_logs": "Audit history of creates, updates, cancellations, and administrative actions.",
 }
 
 METRIC_GUIDE = """
-Derived metrics — always compute them exactly like this so answers match the app:
+Derived metrics — always compute them cleanly and accurately:
 
-- Material value of a material_logs row:
-  quantity * unit_cost * (1 + COALESCE(gst_percent, 0) / 100) + COALESCE(transport_cost, 0)
-- Labour cost of a labor_logs row:
-  CASE WHEN total_wage IS NOT NULL THEN total_wage
-       ELSE COALESCE(labour_count, 0) * COALESCE(wage_per_head, 0) + COALESCE(overtime_cost, 0) END
-- Project total cost = material value + labour cost + SUM(expense_logs.amount)
-  + SUM(site_expenses.amount WHERE allocation = 'project') for that project.
-- Project budget / total amount = projects.construction_sqft * projects.construction_rate_per_sqft.
-  When that is 0, fall back to SUM(project_shareholders.due_amount) for the project.
-- Project collected = SUM(payment_logs.amount WHERE status = 'received')
-  + construction paid from shareholder_payments (purpose construction) and the taxable share of paid GST invoices except when bills.gst_only is true.
-  Do not add gst / registration / legal / gst_invoice payment rows as construction collected, and do not count gst_invoice payments twice.
-- Project outstanding = project budget - project collected.
-- Profit is only meaningful for projects with status = 'completed' (budget - total cost).
-- GST payable for an existing shareholder = govt_composite_value_per_sqft * govt_land_factor * new_area * govt_gst_percent / 100.
-  For a new shareholder GST payable = due_amount * govt_new_gst_percent / 100 (default 5).
-- Registration payable for an existing shareholder = govt_construction_cost_per_sqft * new_area * govt_registration_value_percent / 100.
-  For a new shareholder registration payable = due_amount * slab%. Slab is 6% when due_amount <= 50 lakhs, 7% when due_amount <= 3 crores, else 9%.
-- GST paid comes from bills: paid_amount allocated to tax_amount. Construction paid uses shareholder_payments (purpose construction) plus the taxable share of paid GST invoices except when bills.gst_only is true; do not count gst_invoice payments twice.
-- site_expenses.allocation is one of 'project', 'office' or 'other'. Only rows with
-  allocation = 'project' have a project_id and count toward that project's cost;
-  'office' rows are shown in the Office tab and 'other' rows count nowhere.
+- Active Sales Revenue:
+  SUM(total_amount) (or SUM(subtotal) for pre-tax taxable sales) FROM bills WHERE deleted_at IS NULL AND status != 'cancelled' AND cancelled_at IS NULL.
+- Outstanding Receivables:
+  SUM(GREATEST(total_amount - paid_amount, 0)) FROM bills WHERE deleted_at IS NULL AND status != 'cancelled' AND cancelled_at IS NULL.
+- Active Purchases:
+  SUM(total_amount) FROM purchase_bills WHERE deleted_at IS NULL AND status != 'cancelled' AND cancelled_at IS NULL.
+- Outstanding Payables:
+  SUM(GREATEST(total_amount - paid_amount, 0)) FROM purchase_bills WHERE deleted_at IS NULL AND status != 'cancelled' AND cancelled_at IS NULL.
+- Output GST (Sales Tax Collected):
+  SUM(cgst_amount), SUM(sgst_amount), SUM(igst_amount), SUM(tax_amount) FROM bills WHERE is_gst = true AND deleted_at IS NULL AND status != 'cancelled' AND cancelled_at IS NULL.
+- Inventory Valuation (at cost):
+  SUM(GREATEST(current_stock, 0) * purchase_price) FROM material_master WHERE active = true AND item_type != 'service'.
+- Low Stock Items:
+  material_master WHERE active = true AND item_type != 'service' AND reorder_level > 0 AND current_stock <= reorder_level.
+- Out-of-Stock Items:
+  material_master WHERE active = true AND item_type != 'service' AND current_stock <= 0.
+- Operating Expenses:
+  SUM(amount) FROM office_expenses WHERE deleted_at IS NULL.
 """.strip()
 
 
@@ -105,7 +112,6 @@ class ColumnInfo:
 
     def render(self) -> str:
         parts = [self.name]
-        # An id column's type is never in question, so the label is dead weight there.
         if not (self.name == "id" or self.name.endswith("_id")):
             parts.append(self.type_label)
         if self.enum_values:
@@ -121,7 +127,7 @@ class TableInfo:
     columns: tuple[ColumnInfo, ...]
     note: str
     soft_delete_column: str | None
-    project_column: str | None
+    project_column: str | None = None
 
     @property
     def column_names(self) -> tuple[str, ...]:
@@ -169,7 +175,6 @@ def schema_tables() -> dict[str, TableInfo]:
         for column in table.columns:
             if (table.name, column.name) in HIDDEN_COLUMNS:
                 continue
-            # The server always pre-filters soft deletes, so the model never needs this.
             if column.name == "deleted_at":
                 continue
             references = None
@@ -185,13 +190,12 @@ def schema_tables() -> dict[str, TableInfo]:
                     primary_key=column.primary_key,
                 )
             )
-        project_column = "id" if table.name == "projects" else ("project_id" if "project_id" in raw_names else None)
         tables[table.name] = TableInfo(
             name=table.name,
             columns=tuple(columns),
             note=TABLE_NOTES.get(table.name, ""),
             soft_delete_column="deleted_at" if "deleted_at" in raw_names else None,
-            project_column=project_column,
+            project_column=None,
         )
     return tables
 

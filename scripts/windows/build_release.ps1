@@ -18,7 +18,7 @@ function Invoke-Native {
   }
 }
 
-Write-Host "== KKR ERP: Windows release build =="
+Write-Host "== Business ERP: Windows release build =="
 
 $root = Get-Location
 $backendDir = Join-Path $root "backend"

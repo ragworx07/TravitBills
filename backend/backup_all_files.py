@@ -9,10 +9,10 @@ from src.config import config
 from src.core.services.storage_service import storage_service
 
 def create_backup_zip():
-    print("=== KKR ERP: SUPABASE STORAGE FULL BACKUP SCRIPT ===")
+    print("=== BUSINESS ERP: SUPABASE STORAGE FULL BACKUP SCRIPT ===")
     engine = create_engine(config.DATABASE_URL)
     
-    output_zip_path = Path("/Users/raghavsomasundaram/Downloads/CIDO/KKR_ERP_Full_Backup.zip")
+    output_zip_path = Path("/Users/raghavsomasundaram/Downloads/CIDO/Business_ERP_Full_Backup.zip")
     temp_dir = Path("/Users/raghavsomasundaram/Downloads/CIDO/storage_backup_temp")
     temp_dir.mkdir(parents=True, exist_ok=True)
     

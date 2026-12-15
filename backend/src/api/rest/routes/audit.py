@@ -1,48 +1,37 @@
 from datetime import datetime
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from src.api.rest.dependencies import get_current_user, get_db
+from src.api.rest.dependencies import get_current_user, get_db, require_permission
 from src.core.services.audit_service import log_action, resolve_audit_context
 from src.data.models.postgres.audit_log import AuditLog
-from src.data.models.postgres.enums import UserRole
 from src.data.models.postgres.user import User
 
 router = APIRouter()
 
-
 TABLE_CATEGORY_MAP: dict[str, tuple[str, str]] = {
-    "projects": ("Projects", "Projects Tab"),
-    "material_logs": ("Materials", "Project > Materials"),
-    "labor_logs": ("Labour", "Project > Labour"),
-    "expense_logs": ("Expenses", "Project > Expenses"),
-    "payment_logs": ("Payments", "Project > Payments"),
-    "vendor_transactions": ("Vendor Payments", "Project > Vendor Payments"),
-    "labour_incharge_limits": ("Labour Incharge Limits", "Project > Transactions"),
-    "project_files": ("Project Files", "Project > Files"),
-    "project_file_folders": ("File Folders", "Project > Files"),
-    "site_expenses": ("Site Expenses", "Office > Site Expenses"),
-    "site_settlements": ("Site Settlements", "Office > Site Expenses"),
-    "office_expenses": ("Office Expenses", "Office > Office Expenses"),
-    "office_settlements": ("Office Settlements", "Office > Office Expenses"),
-    "clients": ("Clients", "Clients Tab"),
-    "shareholder_payments": ("Client Payments", "Clients > Payments & GST"),
-    "government_charges": ("Government Charges", "Clients > Government Charges"),
-    "bills": ("GST Invoices", "GST Invoices / Bill Invoice"),
-    "workers": ("Workers", "Workers Tab"),
-    "vendor_master": ("Vendors & Incharges", "Vendors Tab"),
-    "material_master": ("Material Master", "Materials Catalog"),
-    "expense_master": ("Expense Master", "Expenses Catalog"),
-    "milestones": ("Milestones", "Milestones Tab"),
-    "notes": ("Notes", "Notes Tab"),
-    "users": ("User Access", "User Access Page"),
-    "role_permissions": ("Role Permissions", "User Access > Permissions Toggle"),
-    "custom_user_roles": ("Custom Roles", "User Access > Custom Roles"),
+    "bills": ("Sales Invoices", "Billing > All Bills"),
+    "bill_payments": ("Customer Payments", "Billing > Payments"),
+    "clients": ("Customers", "Billing > Customers"),
+    "material_master": ("Products", "Inventory > Products"),
+    "vendor_master": ("Suppliers", "Inventory > Suppliers"),
+    "purchase_bills": ("Purchase Bills", "Inventory > Purchase Bills"),
+    "purchase_bill_payments": ("Supplier Payments", "Inventory > Purchase Bills"),
+    "stock_movements": ("Stock Movements", "Inventory > Stock Management"),
+    "office_expenses": ("Business Expenses", "Finance > Expenses"),
+    "organization_settings": ("Organization Details", "Settings > Organization"),
+    "general_settings": ("General Settings", "Settings > General"),
+    "users": ("Users", "Settings > Organization > Users"),
+    "role_permissions": ("Role Permissions", "Settings > Organization > Roles"),
+    "custom_user_roles": ("Custom Roles", "Settings > Organization > Roles"),
+    "backup_config": ("Backup Config", "Settings > Data Backup"),
+    "backup_local": ("Backup Export", "Settings > Data Backup"),
+    "backup_gdrive": ("Cloud Backup", "Settings > Data Backup"),
 }
 
-
-from typing import Any
 
 class AuditRecordRef(BaseModel):
     table_name: str = Field(default="", max_length=100)
@@ -117,8 +106,8 @@ async def get_audit_actors(
         key = f"{audit.table_name}:{audit.record_id}"
         if (audit.table_name, audit.record_id) not in requested or key in actors:
             continue
-        actor_name = user.name if user else "Deleted User"
-        actor_email = user.email if user else ""
+        actor_name = user.name if user else (audit.actor_name or "System")
+        actor_email = user.email if user else (audit.actor_email or "")
         actors[key] = {
             "initials": _initials(actor_name, actor_email),
             "name": actor_name,
@@ -139,13 +128,8 @@ async def get_audit_history(
     search: str | None = Query(None),
     limit: int = Query(500, le=1000),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    _: User = Depends(require_permission("audit_view")),
 ):
-    if current_user.role != UserRole.OWNER:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail="Only the owner can view user history audit logs."
-        )
-
     query = db.query(AuditLog, User).outerjoin(User, User.id == AuditLog.user_id)
 
     if user_id is not None and user_id > 0:
@@ -173,7 +157,7 @@ async def get_audit_history(
 
     fetch_limit = min(max(limit * 5, limit), 2000) if search and search.strip() else limit
     rows = query.order_by(AuditLog.timestamp.desc(), AuditLog.id.desc()).limit(fetch_limit).all()
-    contexts = resolve_audit_context(db, [(audit.table_name, audit.record_id) for audit, _user_obj in rows])
+    contexts = resolve_audit_context(db, [(audit.table_name, audit.record_id) for audit, _ in rows])
     needle = search.strip().lower() if search and search.strip() else ""
 
     result: list[AuditHistoryItem] = []
@@ -181,15 +165,15 @@ async def get_audit_history(
         cat_label, tab_label = TABLE_CATEGORY_MAP.get(
             audit.table_name, (audit.table_name.replace("_", " ").title(), audit.table_name)
         )
-        user_name = user_obj.name if user_obj else "Deleted User"
-        user_email = user_obj.email if user_obj else ""
+        user_name = user_obj.name if user_obj else (audit.actor_name or "Former User")
+        user_email = user_obj.email if user_obj else (audit.actor_email or "")
         user_role_str = (
             (user_obj.role.value if hasattr(user_obj.role, "value") else str(user_obj.role))
             if user_obj and user_obj.role
             else "Former User"
         )
         context = contexts.get((audit.table_name, audit.record_id))
-        project_name = context.project_name if context else None
+        context_label = context.context_label if context else None
         subject = context.subject if context else None
         if needle:
             blob = " ".join(
@@ -202,7 +186,7 @@ async def get_audit_history(
                     cat_label,
                     tab_label,
                     audit.details or "",
-                    project_name or "",
+                    context_label or "",
                     subject or "",
                 )
                 if part
@@ -222,7 +206,7 @@ async def get_audit_history(
                 category_label=cat_label,
                 tab_label=tab_label,
                 record_id=audit.record_id,
-                project_name=project_name,
+                project_name=context_label,
                 subject=subject,
                 details=audit.details,
                 timestamp=audit.timestamp.isoformat(),
@@ -240,7 +224,7 @@ class AuditEventPayload(BaseModel):
     details: str | None = None
 
 
-ALLOWED_CLIENT_EVENTS = {("export", "bills")}
+ALLOWED_CLIENT_EVENTS = {("export", "bills"), ("print", "bills"), ("export", "reports")}
 
 
 @router.post("/event", status_code=status.HTTP_204_NO_CONTENT)
@@ -256,4 +240,3 @@ async def record_audit_event(
     record_id = payload.record_id if payload.record_id and payload.record_id > 0 else 1
     log_action(db, user, action, table_name, record_id, details=payload.details)
     return None
-

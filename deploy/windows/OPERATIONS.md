@@ -1,4 +1,4 @@
-# KKR ERP Windows Operations
+# Business ERP Windows Operations
 
 ## Development commands
 
@@ -26,7 +26,7 @@ Output:
 ## Health and logs
 
 - API health: `http://127.0.0.1:8000/api/v1/health`
-- Installed backend logs: `%LOCALAPPDATA%\KKR ERP\logs`
+- Installed backend logs: `%LOCALAPPDATA%\Business ERP\logs`
 
 ## Supabase backup
 
@@ -39,7 +39,7 @@ Prefer Supabase managed backups. For an additional manual backup with PostgreSQL
 Restore is destructive and requires explicit confirmation:
 
 ```powershell
-./scripts/windows/restore_db.ps1 -BackupFile "backups/kkr_supabase_YYYYMMDD_HHMMSS.backup"
+./scripts/windows/restore_db.ps1 -BackupFile "backups/business_erp_supabase_YYYYMMDD_HHMMSS.backup"
 ```
 
 ## Credential rotation

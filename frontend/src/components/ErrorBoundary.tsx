@@ -1,6 +1,6 @@
 import React, { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertOctagon, RefreshCw, LogIn, Home } from 'lucide-react';
-import kkrLogo from '../assets/kkr-logo.png';
+import { BrandMark } from './BrandMark';
 import { clearAuthSession } from '../services/authSession';
 
 interface Props {
@@ -59,7 +59,7 @@ export class ErrorBoundary extends Component<Props, State> {
             </div>
 
             <div className="mb-2 flex items-center justify-center gap-2">
-              <img src={kkrLogo} alt="KKR Logo" className="h-7 w-7 object-contain" />
+              <BrandMark className="h-7 w-7" />
               <h2 className="text-xl font-black text-graphite">Something went wrong</h2>
             </div>
 

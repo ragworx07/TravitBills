@@ -26,7 +26,7 @@ if (-not (Test-Path $BackupDir)) {
 }
 
 $timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
-$outFile = Join-Path $BackupDir "kkr_supabase_$timestamp.backup"
+$outFile = Join-Path $BackupDir "business_erp_supabase_$timestamp.backup"
 
 & pg_dump --dbname=$PgDatabaseUrl -F c -f $outFile
 if ($LASTEXITCODE -ne 0) {

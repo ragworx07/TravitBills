@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-Write-Host "== KKR ERP: Stopping app =="
+Write-Host "== Business ERP: Stopping app =="
 
 $stateFile = Join-Path (Get-Location) ".run/windows-run-state.json"
 if (-not (Test-Path $stateFile)) {

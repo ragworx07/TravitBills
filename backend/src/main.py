@@ -24,7 +24,6 @@ from src.core.exceptions.exceptions import (
 )
 import asyncio
 from src.core.services.backup_service import backup_scheduler_worker
-from src.core.services.demo_seed_service import seed_demo_data_on_startup
 from src.data.clients.session import SessionLocal, engine, init_db
 
 
@@ -32,7 +31,6 @@ from src.data.clients.session import SessionLocal, engine, init_db
 async def lifespan(app: FastAPI):
     Path(config.LOCAL_STORAGE_DIR).mkdir(parents=True, exist_ok=True)
     init_db()
-    seed_demo_data_on_startup(SessionLocal)
     scheduler_task = asyncio.create_task(backup_scheduler_worker(SessionLocal))
     yield
     scheduler_task.cancel()
@@ -45,6 +43,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
+app.add_middleware(BearerAuthMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.CORS_ORIGINS_LIST,
@@ -53,7 +52,6 @@ app.add_middleware(
     allow_methods=config.CORS_ALLOW_METHODS_LIST,
     allow_headers=config.CORS_ALLOW_HEADERS_LIST,
 )
-app.add_middleware(BearerAuthMiddleware)
 
 app.add_exception_handler(AppException, app_exception_handler)
 app.add_exception_handler(AuthException, app_exception_handler)

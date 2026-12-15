@@ -1,28 +1,58 @@
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from src.api.rest.dependencies import get_current_user, require_roles
-from src.core.permissions import CLIENT_ROLES
+from src.api.rest.dependencies import get_current_user, require_permission, user_has_permission
 from src.core.services.audit_service import log_action
+from src.core.services.calculation_service import calculate_document_totals, q2, to_decimal
+from src.core.services.inventory_service import apply_stock_movement, reverse_stock_movements_for_reference
 from src.data.clients.session import get_db
 from src.data.models.postgres.bill import Bill, BillItem
-from src.data.models.postgres.project import Project
-from src.data.models.postgres.project_shareholder import ProjectShareholder
-from src.data.models.postgres.shareholder_payment import ShareholderPayment
+from src.data.models.postgres.bill_payment import BillPayment
+from src.data.models.postgres.client import Client
+from src.data.models.postgres.material_master import MaterialMaster
+from src.data.models.postgres.system_setting import SystemSetting
 from src.data.models.postgres.user import User
 from src.schemas.billing import (
+    BillCancelRequest,
     BillCreate,
+    BillPaymentResponse,
     BillRecordPaymentRequest,
     BillResponse,
     BillUpdate,
     NextBillNumberResponse,
+    PagedBillsResponse,
 )
-from src.schemas.jv_client import JVShareholderPaymentResponse
 from src.utils.crud import get_or_404
 
 router = APIRouter()
+
+VALID_DOC_TYPES = {"gst_tax_invoice", "non_gst_bill", "credit_note"}
+
+
+def _normalize_doc_type(value: str | None, is_gst: bool = True) -> tuple[str, bool]:
+    raw = (value or "gst_tax_invoice").strip().lower()
+    if raw in {"tax_invoice", "gst_invoice"}:
+        raw = "gst_tax_invoice"
+    if raw not in VALID_DOC_TYPES:
+        raise HTTPException(status_code=400, detail=f"Invalid bill type '{raw}'")
+    if raw == "non_gst_bill":
+        return "non_gst_bill", False
+    if raw == "gst_tax_invoice":
+        return "gst_tax_invoice", True
+    return raw, bool(is_gst)
+
+
+def _get_prefix(db: Session, doc_type: str) -> str:
+    setting = db.query(SystemSetting).filter(SystemSetting.key == "general_settings").first()
+    cfg = setting.value if setting and isinstance(setting.value, dict) else {}
+    if doc_type == "non_gst_bill":
+        return str(cfg.get("non_gst_prefix") or "BILL").strip().upper()
+    if doc_type == "credit_note":
+        return str(cfg.get("credit_note_prefix") or "CN").strip().upper()
+    return str(cfg.get("invoice_prefix") or "INV").strip().upper()
 
 
 def _bill_number_exists(db: Session, bill_number: str, exclude_id: int | None = None) -> bool:
@@ -32,155 +62,407 @@ def _bill_number_exists(db: Session, bill_number: str, exclude_id: int | None = 
     return query.first() is not None
 
 
-def _generate_bill_number(db: Session) -> str:
+def _generate_bill_number(db: Session, doc_type: str = "gst_tax_invoice") -> str:
     year = datetime.now().year
-    count = db.query(func.count(Bill.id)).scalar() or 0
-    sequence = int(count) + 1
+    prefix = _get_prefix(db, doc_type)
+    count = int(db.query(func.count(Bill.id)).filter(Bill.doc_type == doc_type).scalar() or 0) + 1
     while True:
-        candidate = f"INV-{year}-{sequence:04d}"
+        candidate = f"{prefix}-{year}-{count:04d}"
         if not _bill_number_exists(db, candidate):
             return candidate
-        sequence += 1
+        count += 1
 
 
-def _resolve_bill_number(db: Session, requested: str | None, exclude_id: int | None = None) -> str:
+def _resolve_bill_number(db: Session, requested: str | None, doc_type: str, exclude_id: int | None = None) -> str:
     custom = (requested or "").strip()
     if not custom:
-        return _generate_bill_number(db)
+        return _generate_bill_number(db, doc_type)
     if _bill_number_exists(db, custom, exclude_id=exclude_id):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This invoice number is already in use",
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This invoice number is already in use")
     return custom
 
 
-def _build_bill_response(bill: Bill) -> BillResponse:
-    sub = float(bill.subtotal or 0)
-    tax = float(bill.tax_amount or 0)
-    disc = float(bill.discount_amount or 0)
-    tot = float(bill.total_amount or (sub + tax - disc))
-    paid = float(bill.paid_amount or 0)
-    bal = max(tot - paid, 0.0)
+def _hydrate_customer_details(db: Session, payload: BillCreate | BillUpdate) -> dict:
+    client_name = (payload.client_name or "").strip()
+    company_name = payload.company_name
+    party_gstin = payload.party_gstin
+    place_of_supply = payload.place_of_supply
+    billing_address = payload.billing_address
+    billing_city = payload.billing_city
+    billing_pincode = payload.billing_pincode
 
-    if paid >= tot and tot > 0:
+    if payload.client_id:
+        client = get_or_404(db, Client, payload.client_id)
+        if not client_name:
+            client_name = client.company_name or client.name
+        if not company_name:
+            company_name = client.company_name
+        if not party_gstin:
+            party_gstin = client.gst_number
+        if not place_of_supply:
+            place_of_supply = client.state
+        if not billing_address:
+            billing_address = client.address_line1
+        if not billing_city:
+            billing_city = client.city
+        if not billing_pincode:
+            billing_pincode = client.pincode
+
+    if not client_name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Customer name is required")
+
+    raw_sup = (payload.supply_type or "intra_state").strip().lower().replace("-", "_")
+    supply_type = "inter_state" if raw_sup in {"interstate", "inter_state"} else "intra_state"
+
+    return {
+        "client_name": client_name,
+        "company_name": company_name,
+        "party_gstin": party_gstin,
+        "place_of_supply": place_of_supply,
+        "supply_type": supply_type,
+        "billing_address": billing_address,
+        "billing_city": billing_city,
+        "billing_pincode": billing_pincode,
+    }
+
+
+def _enforce_item_permissions(db: Session, user: User, payload: BillCreate | BillUpdate) -> None:
+    has_discount = to_decimal(payload.invoice_discount_amount or payload.discount_amount) > Decimal("0") or any(
+        to_decimal(item.discount_percent) > Decimal("0") or to_decimal(item.discount_amount) > Decimal("0")
+        for item in payload.items
+    )
+    if has_discount and not user_has_permission(db, user, "bill_discount_apply"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Permission 'bill_discount_apply' is required to apply discounts",
+        )
+
+    for item in payload.items:
+        if item.product_id:
+            product = db.get(MaterialMaster, item.product_id)
+            if product:
+                catalog_price = q2(to_decimal(product.selling_price))
+                entered_price = q2(to_decimal(item.rate))
+                if abs(entered_price - catalog_price) > Decimal("0.01") and not user_has_permission(db, user, "bill_price_override"):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=f"Permission 'bill_price_override' is required to change unit price for '{product.name}'",
+                    )
+
+
+def _build_bill_response(bill: Bill) -> BillResponse:
+    tot = q2(to_decimal(bill.total_amount))
+    paid = q2(to_decimal(bill.paid_amount))
+    bal = max(tot - paid, Decimal("0"))
+    if bill.cancelled_at is not None or bill.status == "cancelled":
+        stat = "cancelled"
+    elif paid >= tot and tot > Decimal("0"):
         stat = "paid"
-    elif paid > 0:
+    elif paid > Decimal("0"):
         stat = "partial"
     else:
         stat = "unpaid"
 
     res = BillResponse.model_validate(bill)
-    res.subtotal = sub
-    res.tax_amount = tax
-    res.discount_amount = disc
-    res.total_amount = tot
-    res.paid_amount = paid
-    res.balance_amount = round(bal, 2)
+    res.balance_amount = float(q2(bal))
     res.status = stat
-    res.project_name = bill.project.project_name if bill.project else (bill.custom_project_name or None)
-    res.custom_project_name = bill.custom_project_name
     return res
+
+
+def _apply_bill_filters(
+    query,
+    *,
+    search: str | None = None,
+    doc_type: str | None = None,
+    is_gst: bool | None = None,
+    client_id: int | None = None,
+    status_filter: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    min_amount: float | None = None,
+    max_amount: float | None = None,
+):
+    query = query.filter(Bill.deleted_at == None)
+    if doc_type and doc_type != "all":
+        normalized, _ = _normalize_doc_type(doc_type)
+        query = query.filter(Bill.doc_type == normalized)
+    if is_gst is not None:
+        query = query.filter(Bill.is_gst == is_gst)
+    if client_id is not None:
+        query = query.filter(Bill.client_id == client_id)
+    if status_filter and status_filter != "all":
+        query = query.filter(Bill.status == status_filter)
+    if date_from:
+        query = query.filter(Bill.bill_date >= date_from)
+    if date_to:
+        query = query.filter(Bill.bill_date <= date_to)
+    if min_amount is not None:
+        query = query.filter(Bill.total_amount >= min_amount)
+    if max_amount is not None:
+        query = query.filter(Bill.total_amount <= max_amount)
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        query = query.filter(
+            or_(
+                Bill.bill_number.ilike(term),
+                Bill.client_name.ilike(term),
+                Bill.company_name.ilike(term),
+                Bill.party_gstin.ilike(term),
+                Bill.reference_no.ilike(term),
+            )
+        )
+    return query
 
 
 @router.get("/bills", response_model=list[BillResponse])
 async def list_bills(
-    project_id: int | None = None,
-    shareholder_id: int | None = None,
+    search: str | None = None,
+    doc_type: str | None = None,
+    is_gst: bool | None = None,
+    client_id: int | None = None,
     status_filter: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    min_amount: float | None = None,
+    max_amount: float | None = None,
+    sort_by: str = "bill_date",
+    sort_dir: str = "desc",
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
-    query = db.query(Bill).filter(Bill.deleted_at == None).order_by(Bill.bill_date.desc(), Bill.id.desc())
-    if project_id is not None:
-        query = query.filter(Bill.project_id == project_id)
-    if shareholder_id is not None:
-        query = query.filter(Bill.shareholder_id == shareholder_id)
+    query = _apply_bill_filters(
+        db.query(Bill),
+        search=search,
+        doc_type=doc_type,
+        is_gst=is_gst,
+        client_id=client_id,
+        status_filter=status_filter,
+        date_from=date_from,
+        date_to=date_to,
+        min_amount=min_amount,
+        max_amount=max_amount,
+    )
+    sort_col = {
+        "bill_number": Bill.bill_number,
+        "client_name": Bill.client_name,
+        "total_amount": Bill.total_amount,
+        "status": Bill.status,
+        "bill_date": Bill.bill_date,
+    }.get(sort_by, Bill.bill_date)
+    order = sort_col.asc() if sort_dir.lower() == "asc" else sort_col.desc()
+    bills = query.order_by(order, Bill.id.desc()).all()
+    return [_build_bill_response(b) for b in bills]
 
-    bills = query.all()
-    results = [_build_bill_response(b) for b in bills]
 
-    if status_filter and status_filter != "all":
-        results = [b for b in results if b.status == status_filter]
-
-    return results
+@router.get("/bills/paged", response_model=PagedBillsResponse)
+async def list_bills_paged(
+    search: str | None = None,
+    doc_type: str | None = None,
+    is_gst: bool | None = None,
+    client_id: int | None = None,
+    status_filter: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    min_amount: float | None = None,
+    max_amount: float | None = None,
+    sort_by: str = "bill_date",
+    sort_dir: str = "desc",
+    page: int = 1,
+    page_size: int = 20,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    page = max(page, 1)
+    page_size = min(max(page_size, 1), 100)
+    query = _apply_bill_filters(
+        db.query(Bill),
+        search=search,
+        doc_type=doc_type,
+        is_gst=is_gst,
+        client_id=client_id,
+        status_filter=status_filter,
+        date_from=date_from,
+        date_to=date_to,
+        min_amount=min_amount,
+        max_amount=max_amount,
+    )
+    total = int(query.count())
+    sort_col = {
+        "bill_number": Bill.bill_number,
+        "client_name": Bill.client_name,
+        "total_amount": Bill.total_amount,
+        "status": Bill.status,
+        "bill_date": Bill.bill_date,
+    }.get(sort_by, Bill.bill_date)
+    order = sort_col.asc() if sort_dir.lower() == "asc" else sort_col.desc()
+    rows = query.order_by(order, Bill.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    return PagedBillsResponse(
+        items=[_build_bill_response(b) for b in rows],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.get("/bills/next-number", response_model=NextBillNumberResponse)
 async def get_next_bill_number(
+    doc_type: str = "gst_tax_invoice",
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
-    return NextBillNumberResponse(bill_number=_generate_bill_number(db))
+    normalized, _ = _normalize_doc_type(doc_type)
+    return NextBillNumberResponse(bill_number=_generate_bill_number(db, normalized))
 
 
 @router.post("/bills", response_model=BillResponse, status_code=status.HTTP_201_CREATED)
 async def create_bill(
     payload: BillCreate,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*CLIENT_ROLES)),
+    user: User = Depends(require_permission("bill_create")),
 ):
-    if payload.project_id:
-        get_or_404(db, Project, payload.project_id)
-        if payload.shareholder_id:
-            sh = get_or_404(db, ProjectShareholder, payload.shareholder_id)
-            if sh.project_id != payload.project_id:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Client does not belong to this project")
-    elif not payload.custom_project_name and not payload.client_name:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Project name or client name is required")
+    doc_type, is_gst = _normalize_doc_type(payload.doc_type, payload.is_gst)
+    _enforce_item_permissions(db, user, payload)
+    hydrated = _hydrate_customer_details(db, payload)
+    bill_num = _resolve_bill_number(db, payload.bill_number, doc_type)
 
-    bill_num = _resolve_bill_number(db, payload.bill_number)
+    inv_disc = payload.invoice_discount_amount if payload.invoice_discount_amount else payload.discount_amount
+    calc = calculate_document_totals(
+        raw_items=[
+            {
+                "product_id": i.product_id,
+                "description": i.description,
+                "hsn_code": i.hsn_code,
+                "unit": i.unit,
+                "quantity": i.quantity,
+                "unit_price": i.rate,
+                "discount_percent": i.discount_percent,
+                "discount_amount": i.discount_amount,
+                "tax_rate": i.tax_rate,
+                "cgst_rate": i.cgst_rate,
+                "sgst_rate": i.sgst_rate,
+                "igst_rate": i.igst_rate,
+            }
+            for i in payload.items
+        ],
+        is_gst=is_gst,
+        supply_type=hydrated["supply_type"],
+        invoice_discount_amount=inv_disc,
+        round_off=payload.round_off,
+        auto_round=payload.auto_round,
+    )
+
+    initial_paid = q2(to_decimal(payload.initial_paid_amount))
+    if initial_paid > calc.total_amount:
+        raise HTTPException(status_code=400, detail="Paid amount cannot exceed invoice total")
+
+    init_status = (
+        "paid"
+        if initial_paid >= calc.total_amount and calc.total_amount > Decimal("0")
+        else ("partial" if initial_paid > Decimal("0") else "unpaid")
+    )
+
     bill = Bill(
         bill_number=bill_num,
-        project_id=payload.project_id if payload.project_id else None,
-        custom_project_name=payload.custom_project_name.strip() if payload.custom_project_name else None,
-        shareholder_id=payload.shareholder_id if payload.project_id else None,
+        doc_type=doc_type,
+        is_gst=is_gst,
+        client_id=payload.client_id,
         bill_date=payload.bill_date,
-        due_date=payload.due_date,
-        client_name=payload.client_name,
-        company_name=payload.company_name,
-        billing_address=payload.billing_address,
-        billing_city=payload.billing_city,
-        billing_pincode=payload.billing_pincode,
+        due_date=payload.due_date or payload.bill_date,
+        client_name=hydrated["client_name"],
+        company_name=hydrated["company_name"],
+        party_gstin=hydrated["party_gstin"],
+        place_of_supply=hydrated["place_of_supply"],
+        supply_type=hydrated["supply_type"],
+        billing_address=hydrated["billing_address"],
+        billing_city=hydrated["billing_city"],
+        billing_pincode=hydrated["billing_pincode"],
         seal_type=payload.seal_type,
-        subtotal=payload.subtotal,
-        cgst_amount=payload.cgst_amount,
-        sgst_amount=payload.sgst_amount,
-        tax_amount=payload.tax_amount,
-        discount_amount=payload.discount_amount,
-        total_amount=payload.total_amount,
+        subtotal=float(calc.subtotal),
+        item_discount_total=float(calc.item_discount_total),
+        invoice_discount_amount=float(calc.invoice_discount_amount),
+        discount_amount=float(calc.total_discount_amount),
+        cgst_amount=float(calc.cgst_amount),
+        sgst_amount=float(calc.sgst_amount),
+        igst_amount=float(calc.igst_amount),
+        tax_amount=float(calc.tax_amount),
+        round_off=float(calc.round_off),
+        total_amount=float(calc.total_amount),
+        paid_amount=float(initial_paid),
+        status=init_status,
+        payment_mode=payload.payment_mode,
+        reference_no=payload.reference_no,
+        terms_and_conditions=payload.terms_and_conditions,
         notes=payload.notes,
         signature_image=payload.signature_image,
-        gst_only=bool(payload.gst_only),
+        stock_posted=True,
     )
     db.add(bill)
     db.flush()
 
-    for item in payload.items:
-        bi = BillItem(
-            bill_id=bill.id,
-            description=item.description,
-            hsn_code=item.hsn_code or "995411",
-            cgst_rate=item.cgst_rate,
-            sgst_rate=item.sgst_rate,
-            cgst_amount=item.cgst_amount,
-            sgst_amount=item.sgst_amount,
-            quantity=item.quantity,
-            rate=item.rate,
-            amount=item.amount,
+    for line in calc.lines:
+        db.add(
+            BillItem(
+                bill_id=bill.id,
+                product_id=line.product_id,
+                description=line.description,
+                hsn_code=line.hsn_code,
+                unit=line.unit,
+                quantity=float(line.quantity),
+                rate=float(line.unit_price),
+                discount_percent=float(line.discount_percent),
+                discount_amount=float(line.discount_amount),
+                tax_rate=float(line.tax_rate),
+                cgst_rate=float(line.cgst_rate),
+                sgst_rate=float(line.sgst_rate),
+                igst_rate=float(line.igst_rate),
+                cgst_amount=float(line.cgst_amount),
+                sgst_amount=float(line.sgst_amount),
+                igst_amount=float(line.igst_amount),
+                amount=float(line.taxable_amount),
+            )
         )
-        db.add(bi)
+        if line.product_id:
+            if doc_type == "credit_note":
+                mov_type, delta = "sale_return", line.quantity
+            else:
+                mov_type, delta = "sale", -line.quantity
+            apply_stock_movement(
+                db,
+                product_id=line.product_id,
+                movement_type=mov_type,
+                quantity_change=delta,
+                unit_cost=line.unit_price,
+                movement_date=bill.bill_date,
+                reference_type="bill",
+                reference_id=bill.id,
+                reference_no=bill.bill_number,
+                notes=f"{doc_type} · {bill.client_name}",
+                created_by_id=user.id,
+            )
+
+    if initial_paid > Decimal("0"):
+        db.add(
+            BillPayment(
+                bill_id=bill.id,
+                client_id=bill.client_id,
+                payment_date=bill.bill_date,
+                amount=float(initial_paid),
+                payment_mode=payload.payment_mode or "Cash",
+                reference_no=payload.reference_no,
+                notes=f"Initial payment on {bill.bill_number}",
+                created_by_id=user.id,
+            )
+        )
 
     db.commit()
     db.refresh(bill)
-    gst_note = " · GST only" if bill.gst_only else ""
     log_action(
         db,
         user,
         "create",
         "bills",
         bill.id,
-        details=f"Created invoice {bill.bill_number} for {bill.client_name or 'client'} · ₹{float(bill.total_amount or 0):,.2f}{gst_note}",
+        details=f"Created {doc_type} {bill.bill_number} for {bill.client_name} · ₹{float(bill.total_amount):,.2f}",
     )
     return _build_bill_response(bill)
 
@@ -196,140 +478,296 @@ async def update_bill(
     bill_id: int,
     payload: BillUpdate,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*CLIENT_ROLES)),
+    user: User = Depends(require_permission("bill_edit")),
 ):
     bill = get_or_404(db, Bill, bill_id)
     if bill.deleted_at is not None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Bill not found")
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if bill.cancelled_at is not None:
+        raise HTTPException(status_code=400, detail="Cancelled invoices cannot be edited")
 
-    if payload.project_id:
-        get_or_404(db, Project, payload.project_id)
-        if payload.shareholder_id:
-            sh = get_or_404(db, ProjectShareholder, payload.shareholder_id)
-            if sh.project_id != payload.project_id:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Client does not belong to this project")
-    elif not payload.custom_project_name and not payload.client_name:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Project name or client name is required")
+    doc_type, is_gst = _normalize_doc_type(payload.doc_type, payload.is_gst)
+    _enforce_item_permissions(db, user, payload)
+    hydrated = _hydrate_customer_details(db, payload)
 
-    if payload.bill_number is not None:
-        custom_number = payload.bill_number.strip()
-        if custom_number:
-            bill.bill_number = _resolve_bill_number(db, custom_number, exclude_id=bill.id)
+    if payload.bill_number is not None and payload.bill_number.strip():
+        bill.bill_number = _resolve_bill_number(db, payload.bill_number, doc_type, exclude_id=bill.id)
 
-    bill.project_id = payload.project_id if payload.project_id else None
-    bill.custom_project_name = payload.custom_project_name.strip() if payload.custom_project_name else None
-    bill.shareholder_id = payload.shareholder_id if payload.project_id else None
+    reverse_stock_movements_for_reference(
+        db,
+        reference_type="bill",
+        reference_id=bill.id,
+        reversal_movement_type="sale_cancel",
+        reference_no=bill.bill_number,
+        movement_date=payload.bill_date,
+        notes=f"Reversed stock before editing {bill.bill_number}",
+        created_by_id=user.id,
+    )
+
+    inv_disc = payload.invoice_discount_amount if payload.invoice_discount_amount else payload.discount_amount
+    calc = calculate_document_totals(
+        raw_items=[
+            {
+                "product_id": i.product_id,
+                "description": i.description,
+                "hsn_code": i.hsn_code,
+                "unit": i.unit,
+                "quantity": i.quantity,
+                "unit_price": i.rate,
+                "discount_percent": i.discount_percent,
+                "discount_amount": i.discount_amount,
+                "tax_rate": i.tax_rate,
+                "cgst_rate": i.cgst_rate,
+                "sgst_rate": i.sgst_rate,
+                "igst_rate": i.igst_rate,
+            }
+            for i in payload.items
+        ],
+        is_gst=is_gst,
+        supply_type=hydrated["supply_type"],
+        invoice_discount_amount=inv_disc,
+        round_off=payload.round_off,
+        auto_round=payload.auto_round,
+    )
+
+    paid = q2(to_decimal(bill.paid_amount))
+    if paid > calc.total_amount:
+        raise HTTPException(status_code=400, detail="Invoice total cannot be reduced below already-recorded payments")
+
+    bill.doc_type = doc_type
+    bill.is_gst = is_gst
+    bill.client_id = payload.client_id
     bill.bill_date = payload.bill_date
-    bill.due_date = payload.due_date
-    bill.client_name = payload.client_name
-    bill.company_name = payload.company_name
-    bill.billing_address = payload.billing_address
-    bill.billing_city = payload.billing_city
-    bill.billing_pincode = payload.billing_pincode
-    bill.seal_type = payload.seal_type
-    bill.subtotal = payload.subtotal
-    bill.cgst_amount = payload.cgst_amount
-    bill.sgst_amount = payload.sgst_amount
-    bill.tax_amount = payload.tax_amount
-    bill.discount_amount = payload.discount_amount
-    bill.total_amount = payload.total_amount
+    bill.due_date = payload.due_date or payload.bill_date
+    bill.client_name = hydrated["client_name"]
+    bill.company_name = hydrated["company_name"]
+    bill.party_gstin = hydrated["party_gstin"]
+    bill.place_of_supply = hydrated["place_of_supply"]
+    bill.supply_type = hydrated["supply_type"]
+    bill.billing_address = hydrated["billing_address"]
+    bill.billing_city = hydrated["billing_city"]
+    bill.billing_pincode = hydrated["billing_pincode"]
+    bill.subtotal = float(calc.subtotal)
+    bill.item_discount_total = float(calc.item_discount_total)
+    bill.invoice_discount_amount = float(calc.invoice_discount_amount)
+    bill.discount_amount = float(calc.total_discount_amount)
+    bill.cgst_amount = float(calc.cgst_amount)
+    bill.sgst_amount = float(calc.sgst_amount)
+    bill.igst_amount = float(calc.igst_amount)
+    bill.tax_amount = float(calc.tax_amount)
+    bill.round_off = float(calc.round_off)
+    bill.total_amount = float(calc.total_amount)
+    bill.status = "paid" if paid >= calc.total_amount and calc.total_amount > 0 else ("partial" if paid > 0 else "unpaid")
+    bill.payment_mode = payload.payment_mode
+    bill.reference_no = payload.reference_no
+    bill.terms_and_conditions = payload.terms_and_conditions
     bill.notes = payload.notes
     bill.signature_image = payload.signature_image
-    bill.gst_only = bool(payload.gst_only)
+    bill.stock_posted = True
 
-    # Replace bill items
     db.query(BillItem).filter(BillItem.bill_id == bill.id).delete()
-    for item in payload.items:
-        bi = BillItem(
-            bill_id=bill.id,
-            description=item.description,
-            hsn_code=item.hsn_code or "995411",
-            cgst_rate=item.cgst_rate,
-            sgst_rate=item.sgst_rate,
-            cgst_amount=item.cgst_amount,
-            sgst_amount=item.sgst_amount,
-            quantity=item.quantity,
-            rate=item.rate,
-            amount=item.amount,
+    for line in calc.lines:
+        db.add(
+            BillItem(
+                bill_id=bill.id,
+                product_id=line.product_id,
+                description=line.description,
+                hsn_code=line.hsn_code,
+                unit=line.unit,
+                quantity=float(line.quantity),
+                rate=float(line.unit_price),
+                discount_percent=float(line.discount_percent),
+                discount_amount=float(line.discount_amount),
+                tax_rate=float(line.tax_rate),
+                cgst_rate=float(line.cgst_rate),
+                sgst_rate=float(line.sgst_rate),
+                igst_rate=float(line.igst_rate),
+                cgst_amount=float(line.cgst_amount),
+                sgst_amount=float(line.sgst_amount),
+                igst_amount=float(line.igst_amount),
+                amount=float(line.taxable_amount),
+            )
         )
-        db.add(bi)
+        if line.product_id:
+            mov_type, delta = ("sale_return", line.quantity) if doc_type == "credit_note" else ("sale", -line.quantity)
+            apply_stock_movement(
+                db,
+                product_id=line.product_id,
+                movement_type=mov_type,
+                quantity_change=delta,
+                unit_cost=line.unit_price,
+                movement_date=bill.bill_date,
+                reference_type="bill",
+                reference_id=bill.id,
+                reference_no=bill.bill_number,
+                notes=f"Updated {doc_type} · {bill.client_name}",
+                created_by_id=user.id,
+            )
 
     db.commit()
     db.refresh(bill)
-    gst_note = " · GST only" if bill.gst_only else ""
     log_action(
         db,
         user,
         "update",
         "bills",
         bill.id,
-        details=f"Updated invoice {bill.bill_number} for {bill.client_name or 'client'} · ₹{float(bill.total_amount or 0):,.2f}{gst_note}",
+        details=f"Updated {bill.bill_number} · ₹{float(bill.total_amount):,.2f}",
     )
     return _build_bill_response(bill)
 
 
-@router.delete("/bills/{bill_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_bill(
+@router.post("/bills/{bill_id}/cancel", response_model=BillResponse)
+async def cancel_bill(
     bill_id: int,
+    payload: BillCancelRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*CLIENT_ROLES)),
+    user: User = Depends(require_permission("bill_cancel")),
 ):
     bill = get_or_404(db, Bill, bill_id)
-    bill.deleted_at = datetime.utcnow()
+    if bill.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if bill.cancelled_at is not None:
+        raise HTTPException(status_code=400, detail="Invoice is already cancelled")
+
+    if bill.stock_posted:
+        reverse_stock_movements_for_reference(
+            db,
+            reference_type="bill",
+            reference_id=bill.id,
+            reversal_movement_type="sale_cancel",
+            reference_no=bill.bill_number,
+            notes=f"Cancelled invoice {bill.bill_number}: {payload.reason}",
+            created_by_id=user.id,
+        )
+
+    bill.cancelled_at = datetime.utcnow()
+    bill.cancel_reason = payload.reason
+    bill.status = "cancelled"
     db.add(bill)
     db.commit()
-    log_action(db, user, "delete", "bills", bill_id, details=f"Deleted invoice {bill.bill_number}")
+    db.refresh(bill)
+    log_action(
+        db,
+        user,
+        "update",
+        "bills",
+        bill.id,
+        details=f"Cancelled invoice {bill.bill_number} ({payload.reason})",
+    )
+    return _build_bill_response(bill)
 
 
-@router.post("/bills/{bill_id}/record-payment", response_model=JVShareholderPaymentResponse)
+@router.post("/bills/{bill_id}/record-payment", response_model=BillPaymentResponse)
 async def record_bill_payment(
     bill_id: int,
     payload: BillRecordPaymentRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(*CLIENT_ROLES)),
+    user: User = Depends(require_permission("bill_payment_record")),
 ):
     bill = get_or_404(db, Bill, bill_id)
-    if bill.deleted_at is not None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Bill not found")
+    if bill.deleted_at is not None or bill.cancelled_at is not None:
+        raise HTTPException(status_code=400, detail="Cannot record payment on a cancelled or deleted invoice")
 
-    # Update paid amount on bill
-    bill.paid_amount = float(bill.paid_amount or 0) + payload.amount
-    tot = float(bill.total_amount or 0)
-    if bill.paid_amount >= tot and tot > 0:
-        bill.status = "paid"
-    else:
-        bill.status = "partial"
+    tot = q2(to_decimal(bill.total_amount))
+    paid = q2(to_decimal(bill.paid_amount))
+    new_amt = q2(to_decimal(payload.amount))
+    if paid + new_amt > tot:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Payment exceeds remaining balance (₹{float(max(tot - paid, Decimal('0'))):,.2f})",
+        )
+
+    bill.paid_amount = float(paid + new_amt)
+    bill.status = "paid" if paid + new_amt >= tot and tot > 0 else "partial"
     db.add(bill)
 
-    payment_notes = f"Payment for Bill {bill.bill_number}"
-    if payload.notes:
-        payment_notes += f" - {payload.notes}"
-
-    if bill.project_id and bill.shareholder_id:
-        payment = ShareholderPayment(
-            project_id=bill.project_id,
-            shareholder_id=bill.shareholder_id,
-            payment_date=payload.payment_date,
-            amount=payload.amount,
-            payment_mode=payload.payment_mode,
-            purpose="gst_invoice",
-            notes=payment_notes,
-        )
-        db.add(payment)
-        db.commit()
-        db.refresh(payment)
-        log_action(db, user, "create", "shareholder_payments", payment.id, details=f"Recorded GST invoice payment for {bill.bill_number} · ₹{float(payload.amount or 0):,.2f}")
-        log_action(db, user, "update", "bills", bill.id, details=f"Collected payment on invoice {bill.bill_number} · ₹{float(payload.amount or 0):,.2f}")
-        return payment
-
-    db.commit()
-    log_action(db, user, "update", "bills", bill.id, details=f"Collected payment on invoice {bill.bill_number} · ₹{float(payload.amount or 0):,.2f}")
-    return JVShareholderPaymentResponse(
-        id=bill.id,
-        project_id=bill.project_id or 0,
-        shareholder_id=bill.shareholder_id or 0,
+    bp = BillPayment(
+        bill_id=bill.id,
+        client_id=bill.client_id,
         payment_date=payload.payment_date,
-        amount=payload.amount,
+        amount=float(new_amt),
         payment_mode=payload.payment_mode,
-        notes=payment_notes,
+        reference_no=payload.reference_no,
+        notes=payload.notes or f"Payment for {bill.bill_number}",
+        created_by_id=user.id,
     )
+    db.add(bp)
+    db.commit()
+    db.refresh(bp)
+    log_action(
+        db,
+        user,
+        "update",
+        "bills",
+        bill.id,
+        details=f"Recorded payment ₹{float(new_amt):,.2f} on {bill.bill_number}",
+    )
+    return BillPaymentResponse(
+        id=bp.id,
+        bill_id=bp.bill_id,
+        bill_number=bill.bill_number,
+        client_id=bp.client_id,
+        party_name=bill.client_name,
+        payment_date=bp.payment_date,
+        amount=float(bp.amount),
+        payment_mode=bp.payment_mode,
+        reference_no=bp.reference_no,
+        notes=bp.notes,
+        created_at=bp.created_at,
+    )
+
+
+@router.get("/payments", response_model=list[BillPaymentResponse])
+async def list_bill_payments(
+    client_id: int | None = None,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    query = (
+        db.query(BillPayment, Bill)
+        .join(Bill, Bill.id == BillPayment.bill_id)
+        .filter(BillPayment.deleted_at == None, Bill.deleted_at == None)
+    )
+    if client_id is not None:
+        query = query.filter(BillPayment.client_id == client_id)
+    rows = query.order_by(BillPayment.payment_date.desc(), BillPayment.id.desc()).all()
+    return [
+        BillPaymentResponse(
+            id=p.id,
+            bill_id=p.bill_id,
+            bill_number=b.bill_number,
+            client_id=p.client_id,
+            party_name=b.client_name,
+            payment_date=p.payment_date,
+            amount=float(p.amount),
+            payment_mode=p.payment_mode,
+            reference_no=p.reference_no,
+            notes=p.notes,
+            created_at=p.created_at,
+        )
+        for p, b in rows
+    ]
+
+
+@router.delete("/payments/{payment_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def reverse_bill_payment(
+    payment_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("bill_payment_record")),
+):
+    bp = get_or_404(db, BillPayment, payment_id)
+    if bp.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    bill = db.get(Bill, bp.bill_id)
+    if bill:
+        new_paid = max(q2(to_decimal(bill.paid_amount)) - q2(to_decimal(bp.amount)), Decimal("0"))
+        tot = q2(to_decimal(bill.total_amount))
+        bill.paid_amount = float(new_paid)
+        if bill.cancelled_at is None:
+            bill.status = "paid" if new_paid >= tot and tot > 0 else ("partial" if new_paid > 0 else "unpaid")
+        db.add(bill)
+    bp.deleted_at = datetime.utcnow()
+    db.add(bp)
+    db.commit()
+    log_action(db, user, "delete", "bill_payments", payment_id, details=f"Reversed payment ₹{float(bp.amount):,.2f}")

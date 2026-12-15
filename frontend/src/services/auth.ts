@@ -21,6 +21,11 @@ export async function getUsers(role?: UserRole) {
   return response.data;
 }
 
+export async function getPendingUsers() {
+  const response = await http.get<User[]>('/auth/pending-users');
+  return response.data;
+}
+
 export async function createUser(payload: SignupPayload & { role: UserRole }) {
   const response = await http.post<User>('/auth/users', payload);
   return response.data;

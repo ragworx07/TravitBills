@@ -1,0 +1,314 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Save, Upload } from 'lucide-react';
+import { useEffect, useState, type ChangeEvent } from 'react';
+
+import { SectionCard } from '../components/SectionCard';
+import { useAuth } from '../contexts/AuthContext';
+import { useNotify } from '../contexts/NotificationContext';
+import { api } from '../services/api';
+import type { OrganizationSettings } from '../types/api';
+import { hasPermission } from '../utils/access';
+import { getApiErrorMessage } from '../utils/errors';
+
+const EMPTY_ORG: OrganizationSettings = {
+  company_name: '',
+  trade_name: '',
+  gstin: '',
+  pan: '',
+  state: 'Tamil Nadu',
+  state_code: '33',
+  address_line1: '',
+  address_line2: '',
+  city: '',
+  pincode: '',
+  phone: '',
+  email: '',
+  website: '',
+  bank_name: '',
+  bank_account_no: '',
+  bank_ifsc: '',
+  bank_branch: '',
+  upi_id: '',
+  default_terms: '',
+  signature_image: '',
+};
+
+export function OrganizationDetailsPage() {
+  const { user } = useAuth();
+  const notify = useNotify();
+  const queryClient = useQueryClient();
+  const canEdit = hasPermission(user?.role, 'org_details_edit');
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['org-settings'],
+    queryFn: api.getOrganizationSettings,
+  });
+
+  const [form, setForm] = useState<OrganizationSettings>(EMPTY_ORG);
+
+  useEffect(() => {
+    if (data) setForm({ ...EMPTY_ORG, ...data });
+  }, [data]);
+
+  const saveMutation = useMutation({
+    mutationFn: () => api.updateOrganizationSettings(form),
+    onSuccess: (updated) => {
+      setForm({ ...EMPTY_ORG, ...updated });
+      notify.success('Organization profile saved.');
+      void queryClient.invalidateQueries({ queryKey: ['org-settings'] });
+    },
+    onError: (err) => notify.error(getApiErrorMessage(err, 'Could not update organization details')),
+  });
+
+  function handleSignatureUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 600_000) {
+      notify.warning('Signature image should be under 600 KB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setForm((prev) => ({ ...prev, signature_image: String(reader.result || '') }));
+    };
+    reader.readAsDataURL(file);
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <p className="text-xs font-bold uppercase tracking-widest text-clay">Settings / Organization</p>
+        <h1 className="font-display text-2xl font-bold text-graphite sm:text-3xl">Organization Details</h1>
+        <p className="text-sm text-muted">
+          Business identity, GSTIN/PAN, address, bank account, UPI, and default terms printed on invoices.
+        </p>
+      </div>
+
+      <SectionCard title="Business Identity & Statutory Registration">
+        {isLoading ? (
+          <p className="py-8 text-sm text-muted">Loading organization profile...</p>
+        ) : (
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-graphite">Legal Business Name *</label>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={form.company_name}
+                  onChange={(e) => setForm({ ...form, company_name: e.target.value })}
+                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-graphite">Trade Name</label>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={form.trade_name || ''}
+                  onChange={(e) => setForm({ ...form, trade_name: e.target.value })}
+                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-graphite">GSTIN</label>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={form.gstin || ''}
+                  onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
+                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm uppercase disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-graphite">PAN</label>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={form.pan || ''}
+                  onChange={(e) => setForm({ ...form, pan: e.target.value.toUpperCase() })}
+                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm uppercase disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-graphite">State</label>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={form.state}
+                  onChange={(e) => setForm({ ...form, state: e.target.value })}
+                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-graphite">GST State Code</label>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={form.state_code}
+                  onChange={(e) => setForm({ ...form, state_code: e.target.value })}
+                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-bold text-graphite">Address Line 1</label>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={form.address_line1}
+                  onChange={(e) => setForm({ ...form, address_line1: e.target.value })}
+                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-graphite">City</label>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={form.city}
+                  onChange={(e) => setForm({ ...form, city: e.target.value })}
+                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-graphite">Pincode</label>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={form.pincode}
+                  onChange={(e) => setForm({ ...form, pincode: e.target.value })}
+                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-graphite">Phone</label>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  value={form.phone}
+                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-graphite">Email</label>
+                <input
+                  type="email"
+                  disabled={!canEdit}
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                />
+              </div>
+            </div>
+
+            <div className="border-t border-line pt-4">
+              <h3 className="mb-3 text-sm font-extrabold text-graphite">Bank & UPI Details</h3>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-graphite">Bank Name</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={form.bank_name || ''}
+                    onChange={(e) => setForm({ ...form, bank_name: e.target.value })}
+                    className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-graphite">Account Number</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={form.bank_account_no || ''}
+                    onChange={(e) => setForm({ ...form, bank_account_no: e.target.value })}
+                    className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-graphite">IFSC Code</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={form.bank_ifsc || ''}
+                    onChange={(e) => setForm({ ...form, bank_ifsc: e.target.value.toUpperCase() })}
+                    className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm uppercase disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-graphite">Branch</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={form.bank_branch || ''}
+                    onChange={(e) => setForm({ ...form, bank_branch: e.target.value })}
+                    className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-graphite">UPI ID</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={form.upi_id || ''}
+                    onChange={(e) => setForm({ ...form, upi_id: e.target.value })}
+                    className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 border-t border-line pt-4 lg:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-graphite">Default Terms & Conditions</label>
+                <textarea
+                  rows={3}
+                  disabled={!canEdit}
+                  value={form.default_terms}
+                  onChange={(e) => setForm({ ...form, default_terms: e.target.value })}
+                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-graphite">Authorized Signatory Image</label>
+                <div className="flex items-center gap-4">
+                  {form.signature_image ? (
+                    <img
+                      src={form.signature_image}
+                      alt="Signature"
+                      className="h-14 rounded-lg border border-line bg-white p-1 object-contain"
+                    />
+                  ) : (
+                    <span className="text-xs text-muted">No signature uploaded</span>
+                  )}
+                  {canEdit && (
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-2 text-xs font-bold text-graphite hover:bg-sand/40">
+                      <Upload className="h-3.5 w-3.5" />
+                      Upload PNG/JPG
+                      <input type="file" accept="image/*" onChange={handleSignatureUpload} className="hidden" />
+                    </label>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {canEdit && (
+              <div className="flex justify-end pt-2">
+                <button
+                  type="button"
+                  disabled={saveMutation.isPending || !form.company_name.trim()}
+                  onClick={() => saveMutation.mutate()}
+                  className="inline-flex items-center gap-2 rounded-xl bg-clay px-5 py-2.5 text-sm font-bold text-white hover:bg-graphite transition disabled:opacity-50"
+                >
+                  <Save className="h-4 w-4" />
+                  {saveMutation.isPending ? 'Saving...' : 'Save Organization Details'}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </SectionCard>
+    </div>
+  );
+}

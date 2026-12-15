@@ -29,27 +29,27 @@ function loadHistory(): ChatMessage[] {
 
 const CATEGORIZED_PROMPTS = [
   {
-    category: 'Charts & Trends',
+    category: 'Sales & Collections',
     icon: '📊',
     prompts: [
-      'Chart total material spend per project',
-      'Graph monthly labour cost for this year',
-      'Top 5 materials by spend as a pie chart',
+      'Show total sales, collections, and outstanding receivables this month',
+      'Show monthly sales vs purchases for the last 6 months',
+      'List top customers by billed revenue',
     ],
   },
   {
-    category: 'Money & Vendors',
-    icon: '💰',
+    category: 'Inventory & GST',
+    icon: '📦',
     prompts: [
-      'Compare total cost against collections for every project',
-      'Which vendor payments are pending?',
-      'Show outstanding balance per shareholder',
+      'Which products are low on stock or out of stock?',
+      'Show unpaid purchase bills and supplier balances',
+      'Break down CGST, SGST, and IGST collected this month',
     ],
   },
   {
-    category: 'Navigation & Logging',
+    category: 'Navigation & Help',
     icon: '🧭',
-    prompts: ['Where should I enter project materials?', 'How do I log worker labour and wages?'],
+    prompts: ['Where do I create a new GST or Non-GST bill?', 'How do I record a purchase bill and update stock?'],
   },
 ];
 
@@ -128,7 +128,7 @@ export function AIChat() {
         {
           id: createId(),
           role: 'assistant',
-          content: 'I could not complete that request safely. Please try asking with a project name or selecting one of the suggested prompts.',
+          content: 'I could not complete that request safely. Try rephrasing with a date range or pick one of the suggested prompts.',
         },
       ]);
     } finally {
@@ -257,18 +257,18 @@ export function AIChat() {
                   {[
                     {
                       icon: '📈',
-                      title: 'Charts On Demand',
-                      prompt: 'Chart total material spend per project',
+                      title: 'Sales & Purchases',
+                      prompt: 'Show monthly sales vs purchases for the last 6 months',
                     },
                     {
-                      icon: '💰',
-                      title: 'Money Questions',
-                      prompt: 'Compare total cost against collections for every project',
+                      icon: '🧾',
+                      title: 'GST & Receivables',
+                      prompt: 'Break down CGST, SGST, and IGST collected this month',
                     },
                     {
-                      icon: '🧭',
-                      title: 'Direct Navigation',
-                      prompt: 'Where should I enter project materials?',
+                      icon: '📦',
+                      title: 'Inventory Alerts',
+                      prompt: 'Which products are low on stock or out of stock?',
                     },
                   ].map((card) => (
                     <div
@@ -332,7 +332,7 @@ export function AIChat() {
               <input
                 value={question}
                 onChange={(event) => setQuestion(event.target.value)}
-                placeholder="Ask anything... (e.g. 'Where should I enter project materials?')"
+                placeholder="Ask anything... (e.g. 'Which products are low on stock?')"
                 className="w-full rounded-2xl border border-slate-200 bg-white px-5 py-3.5 text-sm sm:text-base font-medium shadow-sm outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
                 disabled={isLoading}
               />

@@ -103,7 +103,7 @@ export function AppUpdateSection() {
 
         {desktop ? (
           <p className="text-sm font-semibold text-slate">
-            Check GitHub for a newer KKR ERP release, then install it from here. The app restarts after the update finishes.
+            Check GitHub for a newer Business ERP release, then install it from here. The app restarts after the update finishes.
           </p>
         ) : (
           <p className="text-sm font-semibold text-slate">

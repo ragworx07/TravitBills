@@ -1,6 +1,6 @@
-# KKR ERP
+# Business ERP
 
-Construction operations desktop application with a React/Vite frontend, a bundled FastAPI backend, Tauri 2, and Supabase PostgreSQL/Storage.
+Business operations desktop and web application with a React/Vite frontend, a bundled FastAPI backend, Tauri 2, and Supabase PostgreSQL/Storage.
 
 ## Architecture
 

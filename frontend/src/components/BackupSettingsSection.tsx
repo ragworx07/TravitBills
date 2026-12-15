@@ -146,7 +146,7 @@ export function BackupSettingsSection() {
       const link = document.createElement('a');
       link.href = url;
       const dateStr = new Date().toISOString().slice(0, 10);
-      link.download = `KKR_ERP_Full_Backup_${dateStr}.zip`;
+      link.download = `Business_ERP_Full_Backup_${dateStr}.zip`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -529,14 +529,14 @@ export function BackupSettingsSection() {
                 Google Drive Destination Folder ID (Optional)
               </label>
               <span className="text-xs font-semibold text-slate">
-                Default: <code className="bg-steel/30 px-1.5 py-0.5 rounded text-[11px]">{defaultFolderId || 'KKR ERP Files/Backups'}</code>
+                Default: <code className="bg-steel/30 px-1.5 py-0.5 rounded text-[11px]">{defaultFolderId || 'Business ERP Files/Backups'}</code>
               </span>
             </div>
             <div className="relative">
               <Folder className="absolute left-3.5 top-3 h-4 w-4 text-slate" />
               <input
                 type="text"
-                placeholder="Leave blank to use default KKR ERP Files/Backups folder"
+                placeholder="Leave blank to use default Business ERP Files/Backups folder"
                 value={config.gdrive_folder_id}
                 onChange={(e) => setConfig({ ...config, gdrive_folder_id: e.target.value.trim() })}
                 className="w-full rounded-xl border border-steel/60 bg-[var(--panel-bg)] pl-10 pr-4 py-2.5 text-sm font-semibold text-graphite transition focus:border-clay focus:outline-none"

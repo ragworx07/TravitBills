@@ -157,7 +157,6 @@ class AIService:
         self,
         question: str,
         history: list[ChatMessage] | None = None,
-        available_projects: list[str] | None = None,
     ) -> ChatIntentExtraction:
         cleaned_question = question.strip()
         if not self.api_key:
@@ -165,8 +164,6 @@ class AIService:
             return self._fallback_extract(cleaned_question)
 
         today_context = self._today_context()
-        if available_projects:
-            today_context["available_projects"] = ", ".join(available_projects)
 
         messages: list[dict[str, str]] = [
             {"role": "system", "content": CHAT_INTENT_SYSTEM_PROMPT},
@@ -235,25 +232,33 @@ class AIService:
         if any(phrase in lowered for phrase in [
             "where should i", "where do i", "how to enter", "how do i add",
             "how to log", "navigate to", "open", "where is", "where are",
-            "how to record", "where can i enter", "where to enter",
+            "how to record", "where can i enter", "where to enter", "how to create",
         ]):
             target = "general"
-            if any(k in lowered for k in ["material", "product", "item", "steel", "cement", "sand"]):
-                target = "materials"
-            elif any(k in lowered for k in ["labour", "labor", "worker", "wage", "attendance", "mason"]):
-                target = "labour"
-            elif any(k in lowered for k in ["expense", "petty", "approval"]):
-                target = "expenses"
-            elif any(k in lowered for k in ["file", "document", "drawing", "upload", "photo"]):
-                target = "files"
-            elif any(k in lowered for k in ["vendor", "supplier"]):
-                target = "vendors"
-            elif any(k in lowered for k in ["client", "shareholder", "jv"]):
-                target = "clients"
-            elif any(k in lowered for k in ["payment", "bill"]):
-                target = "payments"
-            elif any(k in lowered for k in ["project"]):
-                target = "projects"
+            if any(k in lowered for k in ["product", "sku", "hsn", "item", "barcode"]):
+                target = "products"
+            elif any(k in lowered for k in ["stock", "adjust", "reorder"]):
+                target = "stock"
+            elif any(k in lowered for k in ["purchase bill", "purchase invoice", "buy"]):
+                target = "purchase_bills"
+            elif any(k in lowered for k in ["supplier", "vendor"]):
+                target = "suppliers"
+            elif any(k in lowered for k in ["profit", "loss", "p&l"]):
+                target = "profit_loss"
+            elif any(k in lowered for k in ["gst", "cgst", "sgst", "igst", "filing"]):
+                target = "gst"
+            elif any(k in lowered for k in ["analytics", "chart", "trend"]):
+                target = "analytics"
+            elif any(k in lowered for k in ["report"]):
+                target = "reports"
+            elif any(k in lowered for k in ["expense", "overhead"]):
+                target = "finance"
+            elif any(k in lowered for k in ["all bills", "bill list", "invoice list"]):
+                target = "all_bills"
+            elif any(k in lowered for k in ["bill", "invoice", "customer", "receipt"]):
+                target = "billing"
+            elif any(k in lowered for k in ["backup", "role", "user", "audit", "setting"]):
+                target = "settings"
 
             return ChatIntentExtraction(
                 intent="navigation_guidance",
@@ -262,45 +267,40 @@ class AIService:
             )
 
         intent = "help"
-        if any(word in lowered for word in ["material", "cement", "steel", "jelly", "sand", "usage", "product"]):
-            intent = "material_usage_report"
-        if any(word in lowered for word in ["labour", "labor", "worker", "wage", "ot"]):
-            intent = "labour_attendance"
-        if any(word in lowered for word in ["site expense", "petty cash", "approval", "document cost"]):
-            intent = "site_expenses"
-        if any(word in lowered for word in ["office expense", "office rent", "electricity", "overhead"]):
-            intent = "office_expenses"
-        if any(word in lowered for word in ["vendor", "supplier directory", "vendor balance"]):
-            intent = "vendor_summary"
-        if any(word in lowered for word in ["payment", "pending", "due", "outstanding"]):
-            intent = "pending_payments"
-        if any(word in lowered for word in ["shareholder", "customer", "client", "flat owner"]):
-            intent = "customer_details"
-        if any(word in lowered for word in ["invoice", "bill", "receipt"]):
-            intent = "invoice_reports"
-        if any(word in lowered for word in ["stock", "inventory", "master", "rate"]):
+        if any(word in lowered for word in ["low stock", "out of stock", "reorder"]):
+            intent = "low_stock_alerts"
+        elif any(word in lowered for word in ["stock", "inventory", "product", "sku"]):
             intent = "inventory_stock"
-        if any(word in lowered for word in ["project summary", "summary", "overall", "dashboard"]):
-            intent = "project_summary"
+        elif any(word in lowered for word in ["purchase", "bought"]):
+            intent = "purchase_report"
+        elif any(word in lowered for word in ["supplier", "vendor", "payable"]):
+            intent = "supplier_summary"
+        elif any(word in lowered for word in ["gst", "cgst", "sgst", "igst", "tax"]):
+            intent = "gst_summary"
+        elif any(word in lowered for word in ["profit", "loss", "p&l", "cogs", "margin"]):
+            intent = "profit_loss"
+        elif any(word in lowered for word in ["expense", "rent", "electricity", "overhead"]):
+            intent = "business_expenses"
+        elif any(word in lowered for word in ["pending", "due", "outstanding", "receivable", "unpaid"]):
+            intent = "pending_payments"
+        elif any(word in lowered for word in ["customer", "client", "buyer"]):
+            intent = "customer_details"
+        elif any(word in lowered for word in ["invoice", "bill", "receipt"]):
+            intent = "invoice_reports"
+        elif any(word in lowered for word in ["sale", "revenue", "turnover", "dashboard", "summary"]):
+            intent = "sales_summary"
 
         return ChatIntentExtraction(
             intent=intent,
-            project_name=self._extract_after_keyword(question, ["project", "for", "in", "of"]),
-            material_name=self._extract_known_material(lowered),
+            customer_name=self._extract_after_keyword(question, ["customer", "client", "for"]),
+            product_name=self._extract_after_keyword(question, ["product", "item", "sku"]),
+            supplier_name=self._extract_after_keyword(question, ["supplier", "vendor", "from"]),
             expense_category=self._extract_after_keyword(question, ["expense", "category"]),
-            labour_type=self._extract_after_keyword(question, ["labour", "labor", "worker"]),
-            supplier_name=self._extract_after_keyword(question, ["supplier", "from"]),
             group_by=group_by,
             date_range=date_range,
             output_type=output_type,
             limit=50,
         )
-
-    def _extract_known_material(self, lowered: str) -> str | None:
-        for name in ["cement", "steel", "jelly", "sand", "brick", "m sand", "paint"]:
-            if name in lowered:
-                return name
-        return None
 
     def _extract_after_keyword(self, question: str, keywords: list[str]) -> str | None:
         for keyword in keywords:

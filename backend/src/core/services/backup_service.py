@@ -96,7 +96,7 @@ class BackupService:
         db_export: dict[str, list[dict[str, Any]]] = {}
         sql_buffer = StringIO()
         sql_buffer.write("-- ========================================================\n")
-        sql_buffer.write(f"-- KKR ERP DATABASE DUMP\n")
+        sql_buffer.write(f"-- BUSINESS ERP DATABASE DUMP\n")
         sql_buffer.write(f"-- Generated: {datetime.now(timezone.utc).isoformat()}\n")
         sql_buffer.write("-- ========================================================\n\n")
 
@@ -137,13 +137,17 @@ class BackupService:
 
     def _export_financials_csv(self, db_export: dict[str, list[dict[str, Any]]]) -> dict[str, str]:
         financial_tables = [
-            "expense_logs",
-            "payment_logs",
-            "vendor_transactions",
+            "bills",
+            "bill_items",
+            "bill_payments",
+            "purchase_bills",
+            "purchase_bill_items",
+            "purchase_bill_payments",
+            "stock_movements",
             "office_expenses",
-            "site_expenses",
-            "material_logs",
-            "shareholder_payments",
+            "clients",
+            "vendor_master",
+            "material_master",
         ]
         csv_files: dict[str, str] = {}
         for tbl in financial_tables:
@@ -230,7 +234,7 @@ class BackupService:
         creator_name: str = "Administrator",
     ) -> tuple[str, bytes]:
         timestamp_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        archive_name = f"KKR_ERP_Backup_{timestamp_str}.zip"
+        archive_name = f"Business_ERP_Backup_{timestamp_str}.zip"
         
         buffer = BytesIO()
         db_export: dict[str, list[dict[str, Any]]] = {}
@@ -257,7 +261,7 @@ class BackupService:
             # Backup Metadata
             total_records = sum(len(rows) for rows in db_export.values()) if db_export else 0
             metadata = {
-                "system": "KKR ERP",
+                "system": "Business ERP",
                 "archive_filename": archive_name,
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "creator": creator_name,
@@ -304,7 +308,7 @@ class BackupService:
         file_metadata = {
             "name": filename,
             "parents": [folder_id],
-            "description": f"KKR ERP Full System Backup ({len(zip_bytes)/(1024*1024):.2f} MB)",
+            "description": f"Business ERP Full System Backup ({len(zip_bytes)/(1024*1024):.2f} MB)",
         }
         media = MediaIoBaseUpload(BytesIO(zip_bytes), mimetype="application/zip", resumable=False)
         gdrive_file = storage_service.gdrive_service.files().create(
@@ -334,7 +338,7 @@ class BackupService:
         try:
             if max_backups <= 0:
                 return
-            query = f"'{folder_id}' in parents and name contains 'KKR_ERP_Backup_' and trashed = false"
+            query = f"'{folder_id}' in parents and (name contains 'Business_ERP_Backup_' or name contains 'KKR_ERP_Backup_') and trashed = false"
             results = storage_service.gdrive_service.files().list(
                 q=query, orderBy="createdTime desc", spaces="drive", fields="files(id, name, createdTime)"
             ).execute()
@@ -353,7 +357,7 @@ class BackupService:
     def list_gdrive_backups(self, custom_folder_id: str | None = None) -> list[dict[str, Any]]:
         try:
             folder_id = self._resolve_gdrive_backup_folder(custom_folder_id)
-            query = f"'{folder_id}' in parents and name contains 'KKR_ERP_Backup_' and trashed = false"
+            query = f"'{folder_id}' in parents and (name contains 'Business_ERP_Backup_' or name contains 'KKR_ERP_Backup_') and trashed = false"
             results = storage_service.gdrive_service.files().list(
                 q=query, orderBy="createdTime desc", spaces="drive", fields="files(id, name, size, createdTime, webViewLink)"
             ).execute()

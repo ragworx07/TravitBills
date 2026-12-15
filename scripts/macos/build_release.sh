@@ -6,7 +6,7 @@ if [ -f "$HOME/.cargo/env" ]; then
     . "$HOME/.cargo/env"
 fi
 
-echo "== KKR ERP: macOS release build =="
+echo "== Business ERP: macOS release build =="
 
 # Get absolute path to repository root
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -73,9 +73,9 @@ node "$ROOT_DIR/scripts/tauri_build.mjs" --bundles app
 
 # Find generated APP bundle
 TAURI_APP_DIR="$FRONTEND_DIR/src-tauri/target/release/bundle/macos"
-APP_PATH="$TAURI_APP_DIR/KKR ERP.app"
+APP_PATH="$TAURI_APP_DIR/Business ERP.app"
 if [ ! -d "$APP_PATH" ]; then
-    echo "Error: KKR ERP.app was not found in $TAURI_APP_DIR" >&2
+    echo "Error: Business ERP.app was not found in $TAURI_APP_DIR" >&2
     exit 1
 fi
 
@@ -96,7 +96,7 @@ mkdir -p "$LATEST_DIR"
 rm -f "$LATEST_DIR"/*
 
 # 4. Package the .app into a .dmg using hdiutil (bypassing AppleScript layout issues)
-echo "Packaging KKR ERP.app into DMG..."
+echo "Packaging Business ERP.app into DMG..."
 TEMP_DMG_DIR="$DIST_ROOT/temp_dmg"
 rm -rf "$TEMP_DMG_DIR"
 mkdir -p "$TEMP_DMG_DIR"
@@ -106,10 +106,10 @@ cp -R "$APP_PATH" "$TEMP_DMG_DIR/"
 ln -s /Applications "$TEMP_DMG_DIR/Applications"
 
 # Create the DMG image
-DMG_NAME="KKR_ERP_${VERSION}_aarch64.dmg"
-LATEST_DMG_NAME="KKR_ERP_latest_aarch64.dmg"
+DMG_NAME="Business_ERP_${VERSION}_aarch64.dmg"
+LATEST_DMG_NAME="Business_ERP_latest_aarch64.dmg"
 
-hdiutil create -fs HFS+ -volname "KKR ERP" -srcfolder "$TEMP_DMG_DIR" -ov "$RELEASE_DIR/$DMG_NAME"
+hdiutil create -fs HFS+ -volname "Business ERP" -srcfolder "$TEMP_DMG_DIR" -ov "$RELEASE_DIR/$DMG_NAME"
 cp "$RELEASE_DIR/$DMG_NAME" "$LATEST_DIR/$LATEST_DMG_NAME"
 
 # Clean up temp folder
@@ -153,7 +153,7 @@ shasum -a 256 "$LATEST_DMG_NAME" > "SHA256SUMS.txt"
 # Copy installation instructions
 mkdir -p "$ROOT_DIR/deploy/macos"
 cat << 'EOF' > "$ROOT_DIR/deploy/macos/INSTALL.md"
-# KKR ERP macOS Build and Install
+# Business ERP macOS Build and Install
 
 ## Builder prerequisites
 
@@ -174,14 +174,14 @@ Installers and checksums are written to `dist/macos/latest/`.
 
 ## Install
 
-Mount the generated `.dmg` disk image and drag the **KKR ERP** application to your `Applications` folder.
+Mount the generated `.dmg` disk image and drag the **Business ERP** application to your `Applications` folder.
 
 If macOS displays a warning that the app is unsigned or cannot be opened, you can right-click on the app in Finder and select "Open", or remove the quarantine attribute in the terminal:
 ```bash
-xattr -d com.apple.quarantine /Applications/KKR\ ERP.app
+xattr -d com.apple.quarantine /Applications/Business\ ERP.app
 ```
 
-The app starts its bundled FastAPI backend automatically. Backend logs are stored under `$HOME/Library/Caches/KKR ERP/logs` or temporary folders.
+The app starts its bundled FastAPI backend automatically. Backend logs are stored under `$HOME/Library/Caches/Business ERP/logs` or temporary folders.
 
 ## Security
 
