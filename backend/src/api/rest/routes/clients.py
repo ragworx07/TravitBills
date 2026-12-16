@@ -2,7 +2,7 @@ from datetime import date, datetime
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
-from src.api.rest.dependencies import get_current_user, require_permission
+from src.api.rest.dependencies import get_current_user, require_any_permission, require_permission
 from src.core.services.audit_service import log_action
 from src.core.services.calculation_service import q2, to_decimal
 from src.data.clients.session import get_db
@@ -26,7 +26,9 @@ router = APIRouter()
 async def list_clients(
     include_inactive: bool = False,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(
+        require_any_permission("tab_billing", "tab_all_bills", "bill_create", "customer_manage", "finance_dashboard_view")
+    ),
 ):
     query = db.query(Client).filter(Client.deleted_at == None)
     if not include_inactive:
@@ -37,7 +39,9 @@ async def list_clients(
 @router.get("/ledger-summary", response_model=list[ClientLedgerSummaryItem])
 async def list_client_ledger_summary(
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(
+        require_any_permission("tab_billing", "tab_all_bills", "customer_manage", "finance_dashboard_view")
+    ),
 ):
     clients = (
         db.query(Client)
@@ -56,7 +60,13 @@ async def list_client_ledger_summary(
     )
     payments = (
         db.query(BillPayment)
-        .filter(BillPayment.deleted_at == None, BillPayment.client_id != None)
+        .join(Bill, Bill.id == BillPayment.bill_id)
+        .filter(
+            BillPayment.deleted_at == None,
+            BillPayment.client_id != None,
+            Bill.deleted_at == None,
+            Bill.cancelled_at == None,
+        )
         .all()
     )
     today = date.today()
@@ -115,7 +125,9 @@ async def list_client_ledger_summary(
 async def get_client_statement(
     client_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(
+        require_any_permission("tab_billing", "tab_all_bills", "customer_manage", "finance_dashboard_view")
+    ),
 ):
     client = get_or_404(db, Client, client_id)
     bills = (
@@ -130,7 +142,13 @@ async def get_client_statement(
     )
     payments = (
         db.query(BillPayment)
-        .filter(BillPayment.deleted_at == None, BillPayment.client_id == client_id)
+        .join(Bill, Bill.id == BillPayment.bill_id)
+        .filter(
+            BillPayment.deleted_at == None,
+            BillPayment.client_id == client_id,
+            Bill.deleted_at == None,
+            Bill.cancelled_at == None,
+        )
         .order_by(BillPayment.payment_date.asc(), BillPayment.id.asc())
         .all()
     )

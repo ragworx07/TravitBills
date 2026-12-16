@@ -2,12 +2,22 @@ from datetime import date, datetime
 from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
-from src.api.rest.dependencies import get_current_user, require_permission, user_has_permission
+from src.api.rest.dependencies import (
+    get_current_user,
+    get_role_permissions_map,
+    require_any_permission,
+    require_permission,
+    user_has_permission,
+)
 from src.core.services.audit_service import log_action
 from src.core.services.calculation_service import calculate_document_totals, q2, to_decimal
-from src.core.services.inventory_service import apply_stock_movement, reverse_stock_movements_for_reference
+from src.core.services.inventory_service import (
+    allow_negative_stock,
+    apply_stock_movement,
+    reverse_stock_movements_for_reference,
+)
 from src.data.clients.session import get_db
 from src.data.models.postgres.bill import Bill, BillItem
 from src.data.models.postgres.bill_payment import BillPayment
@@ -127,27 +137,37 @@ def _hydrate_customer_details(db: Session, payload: BillCreate | BillUpdate) -> 
 
 
 def _enforce_item_permissions(db: Session, user: User, payload: BillCreate | BillUpdate) -> None:
+    perms_map = get_role_permissions_map(db)
     has_discount = to_decimal(payload.invoice_discount_amount or payload.discount_amount) > Decimal("0") or any(
         to_decimal(item.discount_percent) > Decimal("0") or to_decimal(item.discount_amount) > Decimal("0")
         for item in payload.items
     )
-    if has_discount and not user_has_permission(db, user, "bill_discount_apply"):
+    if has_discount and not user_has_permission(db, user, "bill_discount_apply", role_permissions_map=perms_map):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Permission 'bill_discount_apply' is required to apply discounts",
         )
 
+    product_ids = {item.product_id for item in payload.items if item.product_id}
+    products_by_id = (
+        {
+            p.id: p
+            for p in db.query(MaterialMaster).filter(MaterialMaster.id.in_(product_ids)).all()
+        }
+        if product_ids
+        else {}
+    )
+    can_override = user_has_permission(db, user, "bill_price_override", role_permissions_map=perms_map)
     for item in payload.items:
-        if item.product_id:
-            product = db.get(MaterialMaster, item.product_id)
-            if product:
-                catalog_price = q2(to_decimal(product.selling_price))
-                entered_price = q2(to_decimal(item.rate))
-                if abs(entered_price - catalog_price) > Decimal("0.01") and not user_has_permission(db, user, "bill_price_override"):
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail=f"Permission 'bill_price_override' is required to change unit price for '{product.name}'",
-                    )
+        if item.product_id and item.product_id in products_by_id:
+            product = products_by_id[item.product_id]
+            catalog_price = q2(to_decimal(product.selling_price))
+            entered_price = q2(to_decimal(item.rate))
+            if abs(entered_price - catalog_price) > Decimal("0.01") and not can_override:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Permission 'bill_price_override' is required to change unit price for '{product.name}'",
+                )
 
 
 def _build_bill_response(bill: Bill) -> BillResponse:
@@ -228,10 +248,10 @@ async def list_bills(
     sort_by: str = "bill_date",
     sort_dir: str = "desc",
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_any_permission("tab_all_bills", "tab_billing", "tab_finance", "bill_create", "reports_export")),
 ):
     query = _apply_bill_filters(
-        db.query(Bill),
+        db.query(Bill).options(selectinload(Bill.items)),
         search=search,
         doc_type=doc_type,
         is_gst=is_gst,
@@ -270,11 +290,11 @@ async def list_bills_paged(
     page: int = 1,
     page_size: int = 20,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_any_permission("tab_all_bills", "tab_billing", "tab_finance", "bill_create", "reports_export")),
 ):
     page = max(page, 1)
     page_size = min(max(page_size, 1), 100)
-    query = _apply_bill_filters(
+    filter_query = _apply_bill_filters(
         db.query(Bill),
         search=search,
         doc_type=doc_type,
@@ -286,7 +306,7 @@ async def list_bills_paged(
         min_amount=min_amount,
         max_amount=max_amount,
     )
-    total = int(query.count())
+    total = int(filter_query.count())
     sort_col = {
         "bill_number": Bill.bill_number,
         "client_name": Bill.client_name,
@@ -295,7 +315,7 @@ async def list_bills_paged(
         "bill_date": Bill.bill_date,
     }.get(sort_by, Bill.bill_date)
     order = sort_col.asc() if sort_dir.lower() == "asc" else sort_col.desc()
-    rows = query.order_by(order, Bill.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    rows = filter_query.options(selectinload(Bill.items)).order_by(order, Bill.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
     return PagedBillsResponse(
         items=[_build_bill_response(b) for b in rows],
         total=total,
@@ -399,6 +419,7 @@ async def create_bill(
     db.add(bill)
     db.flush()
 
+    allow_neg = allow_negative_stock(db)
     for line in calc.lines:
         db.add(
             BillItem(
@@ -438,6 +459,7 @@ async def create_bill(
                 reference_no=bill.bill_number,
                 notes=f"{doc_type} · {bill.client_name}",
                 created_by_id=user.id,
+                allow_neg=allow_neg,
             )
 
     if initial_paid > Decimal("0"):
@@ -468,8 +490,14 @@ async def create_bill(
 
 
 @router.get("/bills/{bill_id}", response_model=BillResponse)
-async def get_bill(bill_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    bill = get_or_404(db, Bill, bill_id)
+async def get_bill(
+    bill_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_any_permission("tab_all_bills", "tab_billing", "tab_finance", "bill_create", "bill_print")),
+):
+    bill = db.query(Bill).options(selectinload(Bill.items)).filter(Bill.id == bill_id).first()
+    if not bill:
+        raise HTTPException(status_code=404, detail="Invoice not found")
     return _build_bill_response(bill)
 
 
@@ -480,8 +508,8 @@ async def update_bill(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("bill_edit")),
 ):
-    bill = get_or_404(db, Bill, bill_id)
-    if bill.deleted_at is not None:
+    bill = db.query(Bill).filter(Bill.id == bill_id).with_for_update().first()
+    if not bill or bill.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Invoice not found")
     if bill.cancelled_at is not None:
         raise HTTPException(status_code=400, detail="Cancelled invoices cannot be edited")
@@ -489,20 +517,6 @@ async def update_bill(
     doc_type, is_gst = _normalize_doc_type(payload.doc_type, payload.is_gst)
     _enforce_item_permissions(db, user, payload)
     hydrated = _hydrate_customer_details(db, payload)
-
-    if payload.bill_number is not None and payload.bill_number.strip():
-        bill.bill_number = _resolve_bill_number(db, payload.bill_number, doc_type, exclude_id=bill.id)
-
-    reverse_stock_movements_for_reference(
-        db,
-        reference_type="bill",
-        reference_id=bill.id,
-        reversal_movement_type="sale_cancel",
-        reference_no=bill.bill_number,
-        movement_date=payload.bill_date,
-        notes=f"Reversed stock before editing {bill.bill_number}",
-        created_by_id=user.id,
-    )
 
     inv_disc = payload.invoice_discount_amount if payload.invoice_discount_amount else payload.discount_amount
     calc = calculate_document_totals(
@@ -533,6 +547,20 @@ async def update_bill(
     paid = q2(to_decimal(bill.paid_amount))
     if paid > calc.total_amount:
         raise HTTPException(status_code=400, detail="Invoice total cannot be reduced below already-recorded payments")
+
+    if payload.bill_number is not None and payload.bill_number.strip():
+        bill.bill_number = _resolve_bill_number(db, payload.bill_number, doc_type, exclude_id=bill.id)
+
+    reverse_stock_movements_for_reference(
+        db,
+        reference_type="bill",
+        reference_id=bill.id,
+        reversal_movement_type="sale_cancel",
+        reference_no=bill.bill_number,
+        movement_date=payload.bill_date,
+        notes=f"Reversed stock before editing {bill.bill_number}",
+        created_by_id=user.id,
+    )
 
     bill.doc_type = doc_type
     bill.is_gst = is_gst
@@ -565,6 +593,7 @@ async def update_bill(
     bill.signature_image = payload.signature_image
     bill.stock_posted = True
 
+    allow_neg = allow_negative_stock(db)
     db.query(BillItem).filter(BillItem.bill_id == bill.id).delete()
     for line in calc.lines:
         db.add(
@@ -602,6 +631,7 @@ async def update_bill(
                 reference_no=bill.bill_number,
                 notes=f"Updated {doc_type} · {bill.client_name}",
                 created_by_id=user.id,
+                allow_neg=allow_neg,
             )
 
     db.commit()
@@ -624,8 +654,8 @@ async def cancel_bill(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("bill_cancel")),
 ):
-    bill = get_or_404(db, Bill, bill_id)
-    if bill.deleted_at is not None:
+    bill = db.query(Bill).filter(Bill.id == bill_id).with_for_update().first()
+    if not bill or bill.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Invoice not found")
     if bill.cancelled_at is not None:
         raise HTTPException(status_code=400, detail="Invoice is already cancelled")
@@ -665,9 +695,13 @@ async def record_bill_payment(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("bill_payment_record")),
 ):
-    bill = get_or_404(db, Bill, bill_id)
+    bill = db.query(Bill).filter(Bill.id == bill_id).with_for_update().first()
+    if not bill:
+        raise HTTPException(status_code=404, detail="Invoice not found")
     if bill.deleted_at is not None or bill.cancelled_at is not None:
         raise HTTPException(status_code=400, detail="Cannot record payment on a cancelled or deleted invoice")
+    if bill.doc_type == "credit_note":
+        raise HTTPException(status_code=400, detail="Cannot record customer collection against a credit note")
 
     tot = q2(to_decimal(bill.total_amount))
     paid = q2(to_decimal(bill.paid_amount))
@@ -722,12 +756,12 @@ async def record_bill_payment(
 async def list_bill_payments(
     client_id: int | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_any_permission("tab_all_bills", "tab_billing", "tab_finance", "bill_payment_record")),
 ):
     query = (
         db.query(BillPayment, Bill)
         .join(Bill, Bill.id == BillPayment.bill_id)
-        .filter(BillPayment.deleted_at == None, Bill.deleted_at == None)
+        .filter(BillPayment.deleted_at == None, Bill.deleted_at == None, Bill.cancelled_at == None)
     )
     if client_id is not None:
         query = query.filter(BillPayment.client_id == client_id)
@@ -756,10 +790,10 @@ async def reverse_bill_payment(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("bill_payment_record")),
 ):
-    bp = get_or_404(db, BillPayment, payment_id)
-    if bp.deleted_at is not None:
+    bp = db.query(BillPayment).filter(BillPayment.id == payment_id).with_for_update().first()
+    if not bp or bp.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Payment not found")
-    bill = db.get(Bill, bp.bill_id)
+    bill = db.query(Bill).filter(Bill.id == bp.bill_id).with_for_update().first()
     if bill:
         new_paid = max(q2(to_decimal(bill.paid_amount)) - q2(to_decimal(bp.amount)), Decimal("0"))
         tot = q2(to_decimal(bill.total_amount))

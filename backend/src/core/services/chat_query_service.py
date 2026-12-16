@@ -5,7 +5,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from src.api.rest.dependencies import user_has_permission
+from src.api.rest.dependencies import get_role_permissions_map, user_has_permission
 from src.core.permissions import is_admin_role
 from src.core.services.ai_service import AIService
 from src.core.services.db_query_service import DBQueryService
@@ -44,28 +44,19 @@ def blocked_tables_for_user(db: Session, user: User) -> set[str]:
     if is_admin_role(user.role):
         return set()
 
+    perms_map = get_role_permissions_map(db)
+    has = lambda key: user_has_permission(db, user, key, role_permissions_map=perms_map)
+
     blocked: set[str] = set()
-    if not user_has_permission(db, user, "user_manage"):
+    if not has("user_manage"):
         blocked.add("users")
-    if not user_has_permission(db, user, "audit_view"):
+    if not has("audit_view"):
         blocked.add("audit_logs")
-    if not (
-        user_has_permission(db, user, "finance_dashboard_view")
-        or user_has_permission(db, user, "pl_view")
-        or user_has_permission(db, user, "expense_manage")
-    ):
+    if not (has("finance_dashboard_view") or has("pl_view") or has("expense_manage")):
         blocked.add("office_expenses")
-    if not (
-        user_has_permission(db, user, "tab_purchase_bills")
-        or user_has_permission(db, user, "purchase_create")
-        or user_has_permission(db, user, "finance_dashboard_view")
-    ):
+    if not (has("tab_purchase_bills") or has("purchase_create") or has("finance_dashboard_view")):
         blocked.update({"purchase_bills", "purchase_bill_items", "purchase_bill_payments"})
-    if not (
-        user_has_permission(db, user, "tab_all_bills")
-        or user_has_permission(db, user, "bill_create")
-        or user_has_permission(db, user, "finance_dashboard_view")
-    ):
+    if not (has("tab_all_bills") or has("bill_create") or has("finance_dashboard_view")):
         blocked.update({"bills", "bill_items", "bill_payments"})
     return blocked
 

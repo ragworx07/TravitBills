@@ -3,7 +3,7 @@ from typing import List
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
-from src.api.rest.dependencies import get_current_user, get_db, require_permission
+from src.api.rest.dependencies import get_db, require_any_permission, require_permission
 from src.core.services.audit_service import log_action
 from src.core.services.calculation_service import q2, to_decimal
 from src.data.models.postgres.purchase_bill import PurchaseBill, PurchaseBillPayment
@@ -24,7 +24,9 @@ router = APIRouter()
 def list_suppliers(
     include_inactive: bool = False,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(
+        require_any_permission("tab_suppliers", "supplier_manage", "tab_purchase_bills", "purchase_create", "tab_inventory")
+    ),
 ):
     query = db.query(VendorMaster)
     if not include_inactive:
@@ -36,7 +38,9 @@ def list_suppliers(
 def list_supplier_ledger_summary(
     include_inactive: bool = False,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(
+        require_any_permission("tab_suppliers", "supplier_manage", "tab_purchase_bills", "purchase_create", "finance_dashboard_view")
+    ),
 ):
     query = db.query(VendorMaster)
     if not include_inactive:
@@ -48,7 +52,16 @@ def list_supplier_ledger_summary(
         .filter(PurchaseBill.deleted_at == None, PurchaseBill.cancelled_at == None)
         .all()
     )
-    payments = db.query(PurchaseBillPayment).filter(PurchaseBillPayment.deleted_at == None).all()
+    payments = (
+        db.query(PurchaseBillPayment)
+        .join(PurchaseBill, PurchaseBill.id == PurchaseBillPayment.purchase_bill_id)
+        .filter(
+            PurchaseBillPayment.deleted_at == None,
+            PurchaseBill.deleted_at == None,
+            PurchaseBill.cancelled_at == None,
+        )
+        .all()
+    )
 
     items: list[SupplierLedgerSummaryItem] = []
     for s in suppliers:

@@ -1,4 +1,5 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Bot, Building2, ChevronRight, RefreshCw, Send, Sparkles, Trash2, User as UserIcon } from 'lucide-react';
 
 import { api } from '../../services/api';
@@ -54,6 +55,7 @@ const CATEGORIZED_PROMPTS = [
 ];
 
 export function AIChat() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [question, setQuestion] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>(() => loadHistory());
   const [samplePrompts, setSamplePrompts] = useState<string[]>([]);
@@ -77,6 +79,14 @@ export function AIChat() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
+  useEffect(() => {
+    const initialQ = searchParams.get('q')?.trim();
+    if (initialQ) {
+      setSearchParams({}, { replace: true });
+      void sendQuestion(initialQ);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);

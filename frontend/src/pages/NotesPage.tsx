@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 
 import { useAuth } from '../contexts/AuthContext';
+import { isSafeRasterImageUri, sanitizeHtml } from '../utils/sanitize';
 import { api } from '../services/api';
 import { getApiErrorMessage } from '../utils/errors';
 
@@ -185,7 +186,7 @@ function textToDocumentHtml(value: string) {
 function normalizeDocumentHtml(value: string) {
   const trimmed = value.trim();
   if (!trimmed) return '<p><br></p>';
-  if (trimmed.includes('<') && trimmed.includes('>')) return trimmed;
+  if (trimmed.includes('<') && trimmed.includes('>')) return sanitizeHtml(trimmed);
   return textToDocumentHtml(trimmed);
 }
 
@@ -251,14 +252,14 @@ function getTagRecommendations(draft: NoteDraft) {
 function createAttachmentFrameHtml(attachment: NoteAttachment) {
   const title = escapeHtml(attachment.name);
   const size = escapeHtml(formatAttachmentSize(attachment.size));
-  if (attachment.type.startsWith('image/')) {
-    return `<figure class="note-inline-attachment note-inline-attachment-image" contenteditable="false" data-attachment-id="${escapeHtml(attachment.id)}" data-attachment-name="${title}" data-attachment-type="${escapeHtml(attachment.type)}"><button type="button" class="note-inline-attachment-remove" data-attachment-remove="${escapeHtml(attachment.id)}" aria-label="Remove ${title}">×</button><img src="${attachment.dataUrl}" alt="${title}" class="note-inline-attachment-image-surface" data-inline-image="true" draggable="false" /><figcaption class="note-inline-attachment-caption" contenteditable="false"><span>${title}</span><span>${size}</span></figcaption></figure><p><br></p>`;
+  if (attachment.type.startsWith('image/') && isSafeRasterImageUri(attachment.dataUrl)) {
+    return `<figure class="note-inline-attachment note-inline-attachment-image" contenteditable="false" data-attachment-id="${escapeHtml(attachment.id)}" data-attachment-name="${title}" data-attachment-type="${escapeHtml(attachment.type)}"><button type="button" class="note-inline-attachment-remove" data-attachment-remove="${escapeHtml(attachment.id)}" aria-label="Remove ${title}">×</button><img src="${escapeHtml(attachment.dataUrl)}" alt="${title}" class="note-inline-attachment-image-surface" data-inline-image="true" draggable="false" /><figcaption class="note-inline-attachment-caption" contenteditable="false"><span>${title}</span><span>${size}</span></figcaption></figure><p><br></p>`;
   }
   return `<figure class="note-inline-attachment note-inline-attachment-file" contenteditable="false" data-attachment-id="${escapeHtml(attachment.id)}" data-attachment-name="${title}" data-attachment-type="${escapeHtml(attachment.type)}"><button type="button" class="note-inline-attachment-remove" data-attachment-remove="${escapeHtml(attachment.id)}" aria-label="Remove ${title}">×</button><div class="note-inline-attachment-file-row" contenteditable="false"><span class="note-inline-attachment-icon">📎</span><div class="note-inline-attachment-meta"><span class="note-inline-attachment-name">${title}</span><span class="note-inline-attachment-size">${size}</span></div></div></figure><p><br></p>`;
 }
 
 function getNoteBodyHtml(details: string, attachments: NoteAttachment[]) {
-  const normalized = stripAttachmentFramesFromHtml(details);
+  const normalized = sanitizeHtml(stripAttachmentFramesFromHtml(details));
   if (attachments.length === 0) return normalized;
   return `${normalized}${attachments.map(createAttachmentFrameHtml).join('')}`;
 }
@@ -269,7 +270,8 @@ function removeAttachmentFrameHtml(details: string, attachmentId: string) {
   }
   const parser = new DOMParser();
   const documentRoot = parser.parseFromString(`<div id="note-root">${normalizeDocumentHtml(details)}</div>`, 'text/html');
-  const frame = documentRoot.querySelector(`[data-attachment-id="${attachmentId}"]`);
+  const escapedId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(attachmentId) : attachmentId.replace(/"/g, '\\"');
+  const frame = documentRoot.querySelector(`[data-attachment-id="${escapedId}"]`);
   frame?.remove();
   const nextHtml = documentRoot.querySelector('#note-root')?.innerHTML?.trim() ?? '';
   return nextHtml || '<p><br></p>';
@@ -335,7 +337,7 @@ async function readTauriClipboardImageFile() {
 }
 
 function sanitizeClipboardHtml(value: string) {
-  return value.replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '').trim();
+  return sanitizeHtml(value).trim();
 }
 
 function plainTextToClipboardHtml(value: string) {
@@ -712,16 +714,14 @@ export function NotesPage() {
       return;
     }
 
-    if (!isTauriRuntime()) {
-      return;
-    }
-
     event.preventDefault();
 
-    const clipboardImage = await readTauriClipboardImageFile();
-    if (clipboardImage) {
-      await addFiles([clipboardImage], target);
-      return;
+    if (isTauriRuntime()) {
+      const clipboardImage = await readTauriClipboardImageFile();
+      if (clipboardImage) {
+        await addFiles([clipboardImage], target);
+        return;
+      }
     }
 
     const htmlToInsert = clipboardHtml || (clipboardText ? plainTextToClipboardHtml(clipboardText) : '');

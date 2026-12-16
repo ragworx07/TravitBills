@@ -1,12 +1,16 @@
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
-from src.api.rest.dependencies import get_current_user, get_db, require_permission
+from src.api.rest.dependencies import get_db, require_any_permission, require_permission
 from src.core.services.audit_service import log_action
 from src.core.services.calculation_service import calculate_document_totals, q2, to_decimal
-from src.core.services.inventory_service import apply_stock_movement, reverse_stock_movements_for_reference
+from src.core.services.inventory_service import (
+    allow_negative_stock,
+    apply_stock_movement,
+    reverse_stock_movements_for_reference,
+)
 from src.data.models.postgres.purchase_bill import PurchaseBill, PurchaseBillItem, PurchaseBillPayment
 from src.data.models.postgres.system_setting import SystemSetting
 from src.data.models.postgres.user import User
@@ -57,9 +61,9 @@ async def list_purchase_bills(
     supplier_id: int | None = None,
     status_filter: str | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_any_permission("tab_purchase_bills", "purchase_create", "tab_inventory", "tab_finance", "finance_dashboard_view")),
 ):
-    query = db.query(PurchaseBill).filter(PurchaseBill.deleted_at == None)
+    query = db.query(PurchaseBill).options(selectinload(PurchaseBill.items)).filter(PurchaseBill.deleted_at == None)
     if supplier_id is not None:
         query = query.filter(PurchaseBill.supplier_id == supplier_id)
     if status_filter and status_filter != "all":
@@ -72,12 +76,12 @@ async def list_purchase_bills(
 async def list_purchase_payments(
     supplier_id: int | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_any_permission("tab_purchase_bills", "purchase_create", "purchase_payment_record", "tab_finance")),
 ):
     query = (
         db.query(PurchaseBillPayment, PurchaseBill)
         .join(PurchaseBill, PurchaseBill.id == PurchaseBillPayment.purchase_bill_id)
-        .filter(PurchaseBillPayment.deleted_at == None, PurchaseBill.deleted_at == None)
+        .filter(PurchaseBillPayment.deleted_at == None, PurchaseBill.deleted_at == None, PurchaseBill.cancelled_at == None)
     )
     if supplier_id is not None:
         query = query.filter(PurchaseBillPayment.supplier_id == supplier_id)
@@ -188,6 +192,7 @@ async def create_purchase_bill(
     db.add(pb)
     db.flush()
 
+    allow_neg = allow_negative_stock(db)
     for line in calc.lines:
         db.add(
             PurchaseBillItem(
@@ -223,6 +228,7 @@ async def create_purchase_bill(
                 reference_no=pb.bill_number,
                 notes=f"Purchase from {pb.supplier_name}" + (f" (Inv: {supplier_inv})" if supplier_inv else ""),
                 created_by_id=user.id,
+                allow_neg=allow_neg,
             )
 
     db.commit()
@@ -245,7 +251,9 @@ async def record_purchase_payment(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("purchase_payment_record")),
 ):
-    pb = get_or_404(db, PurchaseBill, bill_id)
+    pb = db.query(PurchaseBill).filter(PurchaseBill.id == bill_id).with_for_update().first()
+    if not pb:
+        raise HTTPException(status_code=404, detail="Purchase bill not found")
     if pb.deleted_at is not None or pb.cancelled_at is not None:
         raise HTTPException(status_code=400, detail="Cannot pay a cancelled or deleted purchase bill")
 
@@ -305,8 +313,8 @@ async def cancel_purchase_bill(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("purchase_cancel")),
 ):
-    pb = get_or_404(db, PurchaseBill, bill_id)
-    if pb.deleted_at is not None:
+    pb = db.query(PurchaseBill).filter(PurchaseBill.id == bill_id).with_for_update().first()
+    if not pb or pb.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Purchase bill not found")
     if pb.cancelled_at is not None:
         raise HTTPException(status_code=400, detail="Purchase bill is already cancelled")

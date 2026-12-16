@@ -434,10 +434,15 @@ class BackupService:
                         should_run = True
 
                 if should_run:
+                    import asyncio
                     logger.info("Executing automated scheduled backup...")
-                    self.backup_to_gdrive(db, creator_name="Automated Scheduler")
+                    await asyncio.to_thread(self._run_scheduled_backup_sync, db_session_factory)
         except Exception as e:
             logger.error(f"Error in backup scheduler tick: {e}")
+
+    def _run_scheduled_backup_sync(self, db_session_factory) -> None:
+        with db_session_factory() as db:
+            self.backup_to_gdrive(db, creator_name="Automated Scheduler")
 
 
 backup_service = BackupService()

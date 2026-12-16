@@ -31,7 +31,7 @@ function triggerBrowserDownload(blob: Blob, filename: string) {
 
 function openBlobInBrowser(blob: Blob) {
   const url = URL.createObjectURL(blob);
-  const opened = window.open(url, '_blank');
+  const opened = window.open(url, '_blank', 'noopener,noreferrer');
   if (opened) {
     window.setTimeout(() => URL.revokeObjectURL(url), objectUrlRevokeDelay);
     return true;

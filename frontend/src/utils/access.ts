@@ -251,7 +251,12 @@ export const routeRequiredPermissions: Array<{ match: string; anyOf: PermissionK
   { match: '/finance/analytics', anyOf: ['tab_analytics', 'tab_finance'] },
   { match: '/finance/reports', anyOf: ['tab_reports', 'reports_export'] },
   { match: '/finance', anyOf: ['tab_finance'] },
+  { match: '/settings/organization/users', anyOf: ['tab_org_settings', 'user_manage'] },
+  { match: '/settings/organization/roles', anyOf: ['tab_org_settings', 'role_manage'] },
+  { match: '/settings/organization/audit', anyOf: ['tab_org_settings', 'audit_view'] },
+  { match: '/settings/organization/details', anyOf: ['tab_org_settings', 'org_details_edit'] },
   { match: '/settings/organization', anyOf: ['tab_org_settings', 'user_manage', 'role_manage', 'audit_view', 'org_details_edit'] },
+  { match: '/settings/backups', anyOf: ['tab_settings', 'backup_manage'] },
   { match: '/settings', anyOf: ['tab_settings'] },
   { match: '/ai-search', anyOf: ['ai_query_use'] },
 ];
@@ -359,30 +364,33 @@ export function getAllRolePermissions(): RolePermissionsMap {
   }
 }
 
-let isFetchingSettings = false;
-export async function fetchAndSyncPermissionsSettings() {
-  if (typeof window === 'undefined' || isFetchingSettings) return;
+let inFlightSyncPromise: Promise<void> | null = null;
+export async function fetchAndSyncPermissionsSettings(): Promise<void> {
+  if (typeof window === 'undefined') return;
   if (!localStorage.getItem('cido_token')) return;
-  isFetchingSettings = true;
-  try {
-    const res = await api.getPermissionsSettings();
-    let updated = false;
-    if (res.role_permissions && Object.keys(res.role_permissions).length > 0) {
-      window.localStorage.setItem(ROLE_PERMISSIONS_STORAGE_KEY, JSON.stringify(res.role_permissions));
-      updated = true;
+  if (inFlightSyncPromise) return inFlightSyncPromise;
+  inFlightSyncPromise = (async () => {
+    try {
+      const res = await api.getPermissionsSettings();
+      let updated = false;
+      if (res.role_permissions && Object.keys(res.role_permissions).length > 0) {
+        window.localStorage.setItem(ROLE_PERMISSIONS_STORAGE_KEY, JSON.stringify(res.role_permissions));
+        updated = true;
+      }
+      if (Array.isArray(res.custom_user_roles)) {
+        window.localStorage.setItem(CUSTOM_ROLES_STORAGE_KEY, JSON.stringify(res.custom_user_roles));
+        updated = true;
+      }
+      if (updated) {
+        window.dispatchEvent(new Event('cido_permissions_updated'));
+      }
+    } catch {
+      // Non-fatal if user lacks read or offline
+    } finally {
+      inFlightSyncPromise = null;
     }
-    if (Array.isArray(res.custom_user_roles)) {
-      window.localStorage.setItem(CUSTOM_ROLES_STORAGE_KEY, JSON.stringify(res.custom_user_roles));
-      updated = true;
-    }
-    if (updated) {
-      window.dispatchEvent(new Event('cido_permissions_updated'));
-    }
-  } catch {
-    // Non-fatal if user lacks read or offline
-  } finally {
-    isFetchingSettings = false;
-  }
+  })();
+  return inFlightSyncPromise;
 }
 
 export function getRolePermissions(role?: UserRole | null): PermissionKey[] {

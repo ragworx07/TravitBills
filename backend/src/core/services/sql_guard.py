@@ -87,9 +87,111 @@ _FORBIDDEN_PATTERNS = (
 _LINE_COMMENT_RE = re.compile(r"--[^\n]*")
 _BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
 _STRING_LITERAL_RE = re.compile(r"'(?:''|[^'])*'")
-_FROM_JOIN_RE = re.compile(r"\b(?:from|join)\s+([a-zA-Z_][a-zA-Z0-9_$]*)", re.I)
 _CTE_RE = re.compile(r"(?:\bwith\b|,)\s*([a-zA-Z_][a-zA-Z0-9_$]*)\s+as\s*\(", re.I)
 _QUALIFIED_RE = re.compile(r"\b([a-zA-Z_][a-zA-Z0-9_$]*)\s*\.", re.I)
+_TOKEN_RE = re.compile(r'"(?:""|[^"])*"|[a-zA-Z_][a-zA-Z0-9_$]*|[(),.*]|\S')
+_CLAUSE_STOP_WORDS = frozenset(
+    {
+        "where",
+        "group",
+        "having",
+        "order",
+        "limit",
+        "offset",
+        "fetch",
+        "union",
+        "intersect",
+        "except",
+        "window",
+        "for",
+        "on",
+        "using",
+        "set",
+        "values",
+        "returning",
+    }
+)
+_JOIN_PREFIX_WORDS = frozenset({"inner", "left", "right", "full", "cross", "natural", "outer", "lateral"})
+
+
+def _unquote_ident(token: str) -> str:
+    if len(token) >= 2 and token.startswith('"') and token.endswith('"'):
+        return token[1:-1].replace('""', '"').lower()
+    return token.lower()
+
+
+def _is_ident(token: str) -> bool:
+    return bool(token) and (
+        (token.startswith('"') and token.endswith('"') and len(token) >= 2)
+        or (token[0].isalpha() or token[0] == "_")
+    )
+
+
+def _extract_table_references(scrubbed_sql: str) -> set[str]:
+    """Extract all table references from FROM, JOIN, and comma-separated FROM lists."""
+    tokens = _TOKEN_RE.findall(scrubbed_sql)
+    found: set[str] = set()
+    i = 0
+    n = len(tokens)
+
+    def _consume_table_item(pos: int) -> int:
+        if pos >= n:
+            return pos
+        if tokens[pos] in {"(", ")"}:
+            return pos
+        if tokens[pos].lower() == "lateral":
+            pos += 1
+            if pos >= n or tokens[pos] == "(":
+                return pos
+        if not _is_ident(tokens[pos]):
+            return pos
+
+        first = _unquote_ident(tokens[pos])
+        pos += 1
+        if pos + 1 < n and tokens[pos] == "." and _is_ident(tokens[pos + 1]):
+            second = _unquote_ident(tokens[pos + 1])
+            pos += 2
+            found.add(second if first == "public" else f"{first}.{second}")
+        else:
+            found.add(first)
+
+        # Skip optional alias (`AS alias` or `alias`) and column alias list `alias(c1, c2)`
+        if pos < n and tokens[pos].lower() == "as":
+            pos += 1
+        if pos < n and _is_ident(tokens[pos]):
+            low = tokens[pos].lower()
+            if low not in _CLAUSE_STOP_WORDS and low not in _JOIN_PREFIX_WORDS and low != "join":
+                pos += 1
+                if pos < n and tokens[pos] == "(":
+                    depth = 1
+                    pos += 1
+                    while pos < n and depth > 0:
+                        if tokens[pos] == "(":
+                            depth += 1
+                        elif tokens[pos] == ")":
+                            depth -= 1
+                        pos += 1
+        return pos
+
+    while i < n:
+        tok_low = tokens[i].lower()
+        if tok_low in {"from", "join"}:
+            i += 1
+            if i < n and tokens[i] == "(":
+                # Subquery in FROM/JOIN; inner tokens will still be scanned
+                continue
+            i = _consume_table_item(i)
+            # Handle comma-separated tables in FROM (e.g. FROM bills, users)
+            if tok_low == "from":
+                while i < n and tokens[i] == ",":
+                    i += 1
+                    if i < n and tokens[i] == "(":
+                        break
+                    i = _consume_table_item(i)
+            continue
+        i += 1
+
+    return found
 
 
 class SQLValidationError(ValueError):
@@ -107,7 +209,7 @@ def _without_string_literals(sql: str) -> str:
 def referenced_tables(sql: str) -> set[str]:
     scrubbed = _without_string_literals(_strip_comments(sql))
     known = allowed_table_names()
-    found = {match.group(1).lower() for match in _FROM_JOIN_RE.finditer(scrubbed)}
+    found = _extract_table_references(scrubbed)
     return {name for name in found if name in known}
 
 
@@ -146,7 +248,7 @@ def validate_select(
 
     known = allowed_table_names()
     local_names = cte_names(cleaned)
-    used = {match.group(1).lower() for match in _FROM_JOIN_RE.finditer(scrubbed)}
+    used = _extract_table_references(scrubbed)
     unknown = sorted(name for name in used if name not in known and name not in local_names)
     if unknown:
         raise SQLValidationError(
@@ -161,6 +263,8 @@ def validate_select(
         )
 
     scoped = referenced_tables(cleaned)
+    if "users" in scoped and re.search(r"(?:\bselect|\.)\s*\*", scrubbed, re.I):
+        raise SQLValidationError("Wildcard SELECT * is not allowed when querying users.")
     collisions = sorted(local_names.intersection(scoped))
     if collisions:
         raise SQLValidationError(

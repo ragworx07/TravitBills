@@ -25,14 +25,14 @@ class PasswordResetRequest(BaseModel):
 class PublicSignupRequest(BaseModel):
     name: str
     email: EmailStr
-    password: str
+    password: str = Field(min_length=8, max_length=128)
     phone: str | None = None
 
 
 class OwnerBootstrapRequest(BaseModel):
     name: str
     email: EmailStr
-    password: str
+    password: str = Field(min_length=8, max_length=128)
     phone: str | None = None
 
 

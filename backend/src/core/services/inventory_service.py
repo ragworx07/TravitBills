@@ -31,6 +31,7 @@ def apply_stock_movement(
     reference_no: str | None = None,
     notes: str | None = None,
     created_by_id: int | None = None,
+    allow_neg: bool | None = None,
 ) -> StockMovement | None:
     """Lock the product row, validate negative-stock policy, mutate stock, and record StockMovement."""
     delta = q3(to_decimal(quantity_change))
@@ -52,7 +53,8 @@ def apply_stock_movement(
     qty_before = q3(to_decimal(product.current_stock))
     qty_after = q3(qty_before + delta)
 
-    if qty_after < Decimal("0") and not allow_negative_stock(db):
+    is_neg_allowed = allow_neg if allow_neg is not None else allow_negative_stock(db)
+    if qty_after < Decimal("0") and not is_neg_allowed:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
@@ -98,7 +100,7 @@ def reverse_stock_movements_for_reference(
     prior_movements = (
         db.query(StockMovement)
         .filter(
-            StockMovement.reference_type == reference_type,
+            StockMovement.reference_type.in_([reference_type, f"{reference_type}_reversal"]),
             StockMovement.reference_id == reference_id,
         )
         .order_by(StockMovement.id.asc())

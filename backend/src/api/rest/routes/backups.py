@@ -91,8 +91,8 @@ async def export_local_backup(
                 "X-Backup-Size": str(len(zip_bytes)),
             },
         )
-    except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Failed to create backup: {str(e)}")
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to create backup archive.")
 
 
 @router.post("/export-gdrive")
@@ -118,8 +118,8 @@ async def export_gdrive_backup(
         )
         log_action(db, user, "export", "backup_gdrive", 0, details=f"Uploaded backup to Google Drive: {res.get('filename')}")
         return res
-    except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Failed to backup to Google Drive: {str(e)}")
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to upload backup to Google Drive.")
 
 
 @router.get("/history")
@@ -169,5 +169,5 @@ async def download_backup_file(
                 "Content-Disposition": f"attachment; filename*=UTF-8''{quoted_name}",
             },
         )
-    except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Failed to download backup: {str(e)}")
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to download backup file.")

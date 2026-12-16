@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from src.api.rest.dependencies import get_current_user, get_db, require_permission
+from src.api.rest.dependencies import get_db, require_any_permission, require_permission
 from src.core.services.audit_service import log_action
 from src.core.services.calculation_service import q2, to_decimal
 from src.data.models.postgres.office_expense import OfficeExpense
@@ -22,7 +22,7 @@ async def list_business_expenses(
     date_from: date | None = None,
     date_to: date | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_any_permission("tab_finance", "finance_dashboard_view", "expense_manage", "pl_view")),
 ):
     query = db.query(OfficeExpense).filter(OfficeExpense.deleted_at == None)
     if category and category != "all":

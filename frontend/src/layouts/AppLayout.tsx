@@ -131,6 +131,8 @@ export function AppLayout() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchBlurTimerRef = useRef<number | null>(null);
+  const headerActionsRef = useRef<HTMLDivElement>(null);
 
   const canViewInventory = hasPermission(user?.role, 'tab_inventory');
   const { data: invDash } = useQuery({
@@ -166,14 +168,30 @@ export function AppLayout() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         searchInputRef.current?.focus();
+      } else if (e.key === 'Escape') {
+        setSearchFocused(false);
+        setNotifOpen(false);
+        setProfileOpen(false);
+        setMobileMenuOpen(false);
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (headerActionsRef.current && !headerActionsRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+        setProfileOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
 
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+      if (searchBlurTimerRef.current !== null) {
+        window.clearTimeout(searchBlurTimerRef.current);
+      }
     };
   }, []);
 
@@ -231,7 +249,8 @@ export function AppLayout() {
     if (quickSearchMatches.length > 0 && quickSearchMatches[0].label.toLowerCase() === q.toLowerCase()) {
       navigate(quickSearchMatches[0].path);
     } else if (hasPermission(user?.role, 'ai_query_use')) {
-      navigate('/ai-search');
+      navigate(`/ai-search?q=${encodeURIComponent(q)}`);
+      setGlobalQuery('');
     } else if (quickSearchMatches.length > 0) {
       navigate(quickSearchMatches[0].path);
     }
@@ -373,12 +392,12 @@ export function AppLayout() {
 
   function renderSidebarContent(isMobile = false) {
     return (
-      <div className="flex h-full flex-col justify-between bg-gradient-to-b from-[#13233A] to-[#0D1A2D] text-white">
+      <div className="flex h-full min-h-0 flex-col justify-between bg-gradient-to-b from-[#13233A] to-[#0D1A2D] text-white">
         {/* Brand Block */}
-        <div>
-          <div className="flex h-[77px] items-center justify-between border-b border-white/10 px-5">
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex h-[77px] shrink-0 items-center justify-between border-b border-white/10 px-5">
             <NavLink
-              to="/billing"
+              to="/"
               onClick={() => {
                 if (isMobile) setMobileMenuOpen(false);
               }}
@@ -393,6 +412,7 @@ export function AppLayout() {
             {isMobile && (
               <button
                 type="button"
+                aria-label="Close Navigation"
                 className="rounded-lg p-1.5 text-white/75 hover:bg-white/10"
                 onClick={() => setMobileMenuOpen(false)}
               >
@@ -401,7 +421,7 @@ export function AppLayout() {
             )}
           </div>
 
-          <nav className="space-y-2 px-3.5 py-5 overflow-y-auto max-h-[calc(100vh-160px)]">
+          <nav className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 py-5">
             {primarySections.map((sec) => renderSectionBlock(sec.title, sec.key, isMobile))}
           </nav>
         </div>
@@ -420,7 +440,7 @@ export function AppLayout() {
   }
 
   return (
-    <div className="flex min-h-screen w-full flex-col bg-[#F3F6FB] text-[#0F172A] lg:flex-row">
+    <div className="flex h-full min-h-0 w-full flex-col bg-[#F3F6FB] text-[#0F172A] lg:flex-row">
       {/* Desktop Fixed Sidebar (256px exact reference width) */}
       <aside className="hidden lg:block fixed inset-y-0 left-0 z-30 w-[256px] border-r border-[#1E3250] shadow-[2px_0_12px_rgba(15,23,42,0.08)]">
         {renderSidebarContent(false)}
@@ -437,10 +457,10 @@ export function AppLayout() {
       )}
 
       {/* Main Content Wrapper */}
-      <div className="flex min-h-screen flex-1 flex-col lg:ml-[256px]">
+      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col lg:ml-[256px]">
         {/* Top Global Header (77px height) */}
-        <header className="sticky top-0 z-20 flex h-[77px] w-full items-center justify-between gap-4 border-b border-[#E6ECF5] bg-white px-4 sm:px-7">
-          <div className="flex flex-1 items-center gap-3">
+        <header className="sticky top-0 z-20 flex h-[77px] w-full shrink-0 items-center justify-between gap-4 border-b border-[#E6ECF5] bg-white px-4 sm:px-7">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -450,21 +470,32 @@ export function AppLayout() {
               <Menu className="h-5 w-5" />
             </button>
 
-            <form onSubmit={handleSearchSubmit} className="relative w-full max-w-[440px]">
+            <form onSubmit={handleSearchSubmit} className="relative min-w-0 w-full max-w-[440px]">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
               <input
                 ref={searchInputRef}
+                id="global-erp-search"
+                name="globalSearch"
+                aria-label="Search workspace or ask AI Assistant"
                 type="text"
                 value={globalQuery}
-                onFocus={() => setSearchFocused(true)}
-                onBlur={() => window.setTimeout(() => setSearchFocused(false), 180)}
+                onFocus={() => {
+                  if (searchBlurTimerRef.current !== null) {
+                    window.clearTimeout(searchBlurTimerRef.current);
+                    searchBlurTimerRef.current = null;
+                  }
+                  setSearchFocused(true);
+                }}
+                onBlur={() => {
+                  searchBlurTimerRef.current = window.setTimeout(() => setSearchFocused(false), 180);
+                }}
                 onChange={(e) => setGlobalQuery(e.target.value)}
                 placeholder="Search anything... (Ctrl + K)"
                 className="h-[42px] w-full rounded-[10px] border border-[#E6ECF5] bg-[#F4F7FB] pl-10 pr-4 text-[13.5px] font-normal text-[#0F172A] placeholder:text-[#64748B] focus:border-[#155EEF] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#155EEF]/15"
               />
 
               {searchFocused && globalQuery.trim().length > 0 && (
-                <div className="absolute left-0 right-0 top-[46px] z-40 rounded-xl border border-[#E2E8F0] bg-white p-1.5 shadow-lg">
+                <div className="absolute left-0 right-0 top-full mt-1.5 z-40 rounded-xl border border-[#E2E8F0] bg-white p-1.5 shadow-lg">
                   {quickSearchMatches.map((m) => (
                     <button
                       key={m.path}
@@ -482,7 +513,11 @@ export function AppLayout() {
                   {hasPermission(user?.role, 'ai_query_use') && (
                     <button
                       type="button"
-                      onMouseDown={() => navigate('/ai-search')}
+                      onMouseDown={() => {
+                        const q = globalQuery.trim();
+                        navigate(`/ai-search?q=${encodeURIComponent(q)}`);
+                        setGlobalQuery('');
+                      }}
                       className="flex w-full items-center gap-2 rounded-lg border-t border-[#F1F5F9] px-3 py-2 text-left text-[12.5px] font-semibold text-[#155EEF] hover:bg-[#EFF6FF]"
                     >
                       <Bot className="h-3.5 w-3.5" />
@@ -494,7 +529,7 @@ export function AppLayout() {
             </form>
           </div>
 
-          <div className="flex items-center gap-4 sm:gap-5">
+          <div ref={headerActionsRef} className="flex shrink-0 items-center gap-4 sm:gap-5">
             {/* Notification Bell */}
             <div className="relative">
               <button

@@ -176,6 +176,8 @@ export function GeneralBillingPage() {
   const [lines, setLines] = useState<DraftLine[]>([]);
 
   const discountInputRef = useRef<HTMLInputElement>(null);
+  const printMenuRef = useRef<HTMLDivElement>(null);
+  const initializedSettingsRef = useRef(false);
 
   // Inline Customer Modal
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
@@ -211,17 +213,46 @@ export function GeneralBillingPage() {
   // Saved / Viewed Invoice Print Modal
   const [savedBill, setSavedBill] = useState<Bill | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
-  const [pendingPrintAfterSave, setPendingPrintAfterSave] = useState(false);
+  const [pendingPrintBillId, setPendingPrintBillId] = useState<number | null>(null);
 
   const isGst = docType === 'gst_tax_invoice';
 
   useEffect(() => {
-    if (generalSettings) {
+    if (generalSettings && !initializedSettingsRef.current) {
+      initializedSettingsRef.current = true;
       setDocType(generalSettings.default_bill_type || 'gst_tax_invoice');
       setSupplyType(generalSettings.default_supply_type || 'intra_state');
       setAutoRound(generalSettings.auto_round_off ?? true);
     }
   }, [generalSettings]);
+
+  useEffect(() => {
+    if (pendingPrintBillId && savedBill?.id === pendingPrintBillId && printRef.current) {
+      setPendingPrintBillId(null);
+      printInvoiceElement(printRef.current, savedBill.bill_number);
+    }
+  }, [pendingPrintBillId, savedBill]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPrintMenuOpen(false);
+        setCustomerDropdownOpen(false);
+        setProductDropdownOpen(false);
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (printMenuRef.current && !printMenuRef.current.contains(e.target as Node)) {
+        setPrintMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, []);
 
   useEffect(() => {
     if (organization?.state && !placeOfSupply) {
@@ -509,11 +540,14 @@ export function GeneralBillingPage() {
   });
 
   const saveBillMutation = useMutation({
-    mutationFn: () =>
-      api.createBill({
+    mutationFn: ({ andPrint, docTypeOverride }: { andPrint: boolean; docTypeOverride?: BillDocType }) => {
+      const effectiveDocType = docTypeOverride || docType;
+      const effectiveIsGst = effectiveDocType === 'gst_tax_invoice';
+      const defaultTax = Number(generalSettings?.default_tax_rate ?? 18);
+      return api.createBill({
         bill_number: billNumber.trim() || undefined,
-        doc_type: docType,
-        is_gst: isGst,
+        doc_type: effectiveDocType,
+        is_gst: effectiveIsGst,
         client_id: selectedCustomer?.id,
         bill_date: billDate,
         due_date: dueDate || undefined,
@@ -541,13 +575,20 @@ export function GeneralBillingPage() {
           rate: Number(l.rate),
           discount_percent: canApplyDiscount ? Number(l.discount_percent || 0) : 0,
           discount_amount: canApplyDiscount && l.discount_percent <= 0 ? Number(l.discount_amount || 0) : 0,
-          tax_rate: isGst ? Number(l.tax_rate || 0) : 0,
+          tax_rate: effectiveIsGst ? Number(l.tax_rate || defaultTax) : 0,
         })),
-      }),
-    onSuccess: (created) => {
+      });
+    },
+    onSuccess: (created, variables) => {
       notify.success(`Saved ${created.is_gst ? 'GST Tax Invoice' : 'Bill'} ${created.bill_number}.`);
       setSavedBill(created);
+      if (variables.andPrint) {
+        setPendingPrintBillId(created.id);
+      }
       setLines([]);
+      setSelectedCustomer(null);
+      setCustomerSearch('');
+      setDueDate('');
       setInvoiceDiscount(0);
       setDiscountInput('');
       setInitialPaidAmount('');
@@ -560,23 +601,16 @@ export function GeneralBillingPage() {
       void queryClient.invalidateQueries({ queryKey: ['all-bills-paged'] });
       void queryClient.invalidateQueries({ queryKey: ['recent-bills-sidebar'] });
       void queryClient.invalidateQueries({ queryKey: ['finance-dashboard'] });
-      void api.getNextBillNumber(docType).then((r) => setBillNumber(r.bill_number)).catch(() => {});
-      if (pendingPrintAfterSave) {
-        setPendingPrintAfterSave(false);
-        setTimeout(() => {
-          if (printRef.current) {
-            printInvoiceElement(printRef.current, created.bill_number);
-          }
-        }, 250);
-      }
+      const nextDoc = variables.docTypeOverride || docType;
+      void api.getNextBillNumber(nextDoc).then((r) => setBillNumber(r.bill_number)).catch(() => {});
     },
     onError: (err) => {
-      setPendingPrintAfterSave(false);
+      setPendingPrintBillId(null);
       notify.error(getApiErrorMessage(err, 'Could not save invoice'));
     },
   });
 
-  function handleSave(andPrint: boolean) {
+  function handleSave(andPrint: boolean, docTypeOverride?: BillDocType) {
     if (!selectedCustomer) {
       notify.warning('Please select or create a customer first.');
       return;
@@ -589,8 +623,15 @@ export function GeneralBillingPage() {
       notify.warning('Every item needs a description and quantity greater than 0.');
       return;
     }
-    setPendingPrintAfterSave(andPrint);
-    saveBillMutation.mutate();
+    const paidVal = initialPaidAmount ? Number(initialPaidAmount) : 0;
+    if (paidVal < 0 || paidVal > totals.total + 0.01) {
+      notify.warning('Amount paid now must be between 0 and the invoice total.');
+      return;
+    }
+    if (docTypeOverride) {
+      setDocType(docTypeOverride);
+    }
+    saveBillMutation.mutate({ andPrint, docTypeOverride });
   }
 
   const salesSparkPoints = useMemo(() => {
@@ -853,13 +894,27 @@ export function GeneralBillingPage() {
                     </button>
                   </div>
                 </div>
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block text-[11.5px] font-semibold text-[#475569]">Reference / Notes</label>
+                <div>
+                  <label htmlFor="billing-ref-no" className="mb-1 block text-[11.5px] font-semibold text-[#475569]">Reference #</label>
                   <input
+                    id="billing-ref-no"
+                    name="referenceNo"
+                    type="text"
+                    value={referenceNo}
+                    onChange={(e) => setReferenceNo(e.target.value)}
+                    placeholder="Optional UTR / PO #"
+                    className="h-[36px] rounded-[9px] border border-[#E2E8F0] bg-white px-2.5 text-[12.5px]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="billing-notes" className="mb-1 block text-[11.5px] font-semibold text-[#475569]">Notes</label>
+                  <input
+                    id="billing-notes"
+                    name="notes"
                     type="text"
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Optional UTR / invoice remarks"
+                    placeholder="Invoice remarks"
                     className="h-[36px] rounded-[9px] border border-[#E2E8F0] bg-white px-2.5 text-[12.5px]"
                   />
                 </div>
@@ -870,13 +925,15 @@ export function GeneralBillingPage() {
             <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
               {/* Customer * */}
               <div className="relative">
-                <label className="mb-1.5 block text-[12.5px] font-semibold text-[#334155]">
+                <label htmlFor="billing-customer-search" className="mb-1.5 block text-[12.5px] font-semibold text-[#334155]">
                   Customer <span className="text-[#EF4444]">*</span>
                 </label>
                 <div className="flex items-center gap-2">
-                  <div className="relative flex-1">
+                  <div className="relative min-w-0 flex-1">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
                     <input
+                      id="billing-customer-search"
+                      name="customerSearch"
                       type="text"
                       value={customerSearch}
                       onFocus={() => setCustomerDropdownOpen(true)}
@@ -891,6 +948,32 @@ export function GeneralBillingPage() {
                       placeholder="Search or select customer..."
                       className="h-[38px] w-full rounded-[10px] border border-[#E2E8F0] bg-white pl-9 pr-3 text-[13px] text-[#0F172A] placeholder:text-[#94A3B8]"
                     />
+                    {customerDropdownOpen && (
+                      <div className="absolute left-0 right-0 top-full mt-1.5 z-30 max-h-56 overflow-y-auto rounded-xl border border-[#E2E8F0] bg-white p-1 shadow-xl">
+                        {filteredCustomers.length === 0 ? (
+                          <div className="p-3 text-center text-xs text-[#64748B]">
+                            No customers matched. Click <strong>+ Add Customer</strong>.
+                          </div>
+                        ) : (
+                          filteredCustomers.map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onMouseDown={() => selectCustomer(c)}
+                              className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs hover:bg-[#EFF6FF]"
+                            >
+                              <div>
+                                <p className="font-semibold text-[#0F172A]">{c.name}</p>
+                                <p className="text-[11px] text-[#64748B]">
+                                  {c.phone} {c.gst_number ? `· ${c.gst_number}` : ''}
+                                </p>
+                              </div>
+                              {c.state && <span className="text-[10.5px] font-medium text-[#64748B]">{c.state}</span>}
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
                   </div>
                   {canManageCustomer && (
                     <button
@@ -902,33 +985,6 @@ export function GeneralBillingPage() {
                     </button>
                   )}
                 </div>
-
-                {customerDropdownOpen && (
-                  <div className="absolute left-0 right-0 top-[68px] z-30 max-h-56 overflow-y-auto rounded-xl border border-[#E2E8F0] bg-white p-1 shadow-xl">
-                    {filteredCustomers.length === 0 ? (
-                      <div className="p-3 text-center text-xs text-[#64748B]">
-                        No customers matched. Click <strong>+ Add Customer</strong>.
-                      </div>
-                    ) : (
-                      filteredCustomers.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onMouseDown={() => selectCustomer(c)}
-                          className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs hover:bg-[#EFF6FF]"
-                        >
-                          <div>
-                            <p className="font-semibold text-[#0F172A]">{c.name}</p>
-                            <p className="text-[11px] text-[#64748B]">
-                              {c.phone} {c.gst_number ? `· ${c.gst_number}` : ''}
-                            </p>
-                          </div>
-                          {c.state && <span className="text-[10.5px] font-medium text-[#64748B]">{c.state}</span>}
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
 
                 {selectedCustomer && (
                   <div className="mt-1.5 flex items-center justify-between rounded-lg border border-[#DBEAFE] bg-[#F8FAFF] px-2.5 py-1.5 text-[11.5px]">
@@ -953,13 +1009,15 @@ export function GeneralBillingPage() {
 
               {/* Product * */}
               <div className="relative">
-                <label className="mb-1.5 block text-[12.5px] font-semibold text-[#334155]">
+                <label htmlFor="billing-product-search" className="mb-1.5 block text-[12.5px] font-semibold text-[#334155]">
                   Product <span className="text-[#EF4444]">*</span>
                 </label>
                 <div className="flex items-center gap-2">
-                  <div className="relative flex-1">
+                  <div className="relative min-w-0 flex-1">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
                     <input
+                      id="billing-product-search"
+                      name="productSearch"
                       type="text"
                       value={productSearch}
                       onFocus={() => setProductDropdownOpen(true)}
@@ -971,27 +1029,15 @@ export function GeneralBillingPage() {
                       placeholder="Search or select product..."
                       className="h-[38px] w-full rounded-[10px] border border-[#E2E8F0] bg-white pl-9 pr-3 text-[13px] text-[#0F172A] placeholder:text-[#94A3B8]"
                     />
-                  </div>
-                  {canManageProduct && (
-                    <button
-                      type="button"
-                      onClick={() => setProductModalOpen(true)}
-                      className="inline-flex h-[38px] shrink-0 items-center gap-1 rounded-[10px] border border-[#BFDBFE] bg-[#EFF6FF] px-3 text-[12.5px] font-semibold text-[#155EEF] hover:bg-[#DBEAFE] transition whitespace-nowrap"
-                    >
-                      <Plus className="h-3.5 w-3.5" /> Add Product
-                    </button>
-                  )}
-                </div>
-
-                {productDropdownOpen && (
-                  <div className="absolute left-0 right-0 top-[68px] z-30 max-h-60 overflow-y-auto rounded-xl border border-[#E2E8F0] bg-white p-1 shadow-xl">
-                    {filteredProducts.length === 0 ? (
-                      <div className="p-3 text-center text-xs text-[#64748B]">
-                        No products matched. Click <strong>+ Add Product</strong>.
-                      </div>
-                    ) : (
-                      filteredProducts.map((p) => {
-                        const outOfStock = p.item_type !== 'service' && Number(p.current_stock) <= 0;
+                    {productDropdownOpen && (
+                      <div className="absolute left-0 right-0 top-full mt-1.5 z-30 max-h-60 overflow-y-auto rounded-xl border border-[#E2E8F0] bg-white p-1 shadow-xl">
+                        {filteredProducts.length === 0 ? (
+                          <div className="p-3 text-center text-xs text-[#64748B]">
+                            No products matched. Click <strong>+ Add Product</strong>.
+                          </div>
+                        ) : (
+                          filteredProducts.map((p) => {
+                            const outOfStock = p.item_type !== 'service' && Number(p.current_stock) <= 0;
                         return (
                           <button
                             key={p.id}
@@ -1015,8 +1061,19 @@ export function GeneralBillingPage() {
                         );
                       })
                     )}
+                      </div>
+                    )}
                   </div>
-                )}
+                  {canManageProduct && (
+                    <button
+                      type="button"
+                      onClick={() => setProductModalOpen(true)}
+                      className="inline-flex h-[38px] shrink-0 items-center gap-1 rounded-[10px] border border-[#BFDBFE] bg-[#EFF6FF] px-3 text-[12.5px] font-semibold text-[#155EEF] hover:bg-[#DBEAFE] transition whitespace-nowrap"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Product
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -1028,9 +1085,9 @@ export function GeneralBillingPage() {
                     <tr className="bg-[#F8FAFC] text-[12px] font-semibold text-[#475569]">
                       <th className="px-4 py-2.5">Product</th>
                       <th className="px-2 py-2.5 w-20 text-center">Qty</th>
-                      <th className="px-2 py-2.5 w-28 text-center">Unit Price (₹)</th>
-                      <th className="px-2 py-2.5 w-24 text-center">Discount</th>
-                      <th className="px-2 py-2.5 w-28 text-center">Tax</th>
+                      <th className="px-2 py-2.5 w-28 text-right">Unit Price (₹)</th>
+                      <th className="px-2 py-2.5 w-24 text-left">Discount</th>
+                      <th className="px-2 py-2.5 w-28 text-left">Tax</th>
                       <th className="px-3 py-2.5 w-28 text-right">Amount (₹)</th>
                       <th className="px-2 py-2.5 w-10"></th>
                     </tr>
@@ -1124,11 +1181,13 @@ export function GeneralBillingPage() {
                                   onChange={(e) => updateLine(line.key, { tax_rate: Number(e.target.value) })}
                                   className="h-[34px] w-24 rounded-[8px] border border-[#E2E8F0] bg-white px-2 text-[12.5px]"
                                 >
-                                  {[0, 5, 12, 18, 28].map((r) => (
-                                    <option key={r} value={r}>
-                                      {r}% GST
-                                    </option>
-                                  ))}
+                                  {Array.from(new Set([0, 0.25, 3, 5, 12, 18, 28, line.tax_rate]))
+                                    .sort((a, b) => a - b)
+                                    .map((r) => (
+                                      <option key={r} value={r}>
+                                        {r}% GST
+                                      </option>
+                                    ))}
                                 </select>
                               ) : (
                                 <span className="inline-block rounded-md bg-[#F1F5F9] px-2 py-1 text-[11.5px] font-medium text-[#475569]">
@@ -1174,8 +1233,10 @@ export function GeneralBillingPage() {
               <div className="flex flex-col justify-between gap-4">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <Tag className="h-4 w-4 text-[#155EEF]" />
-                  <span className="text-[13px] font-semibold text-[#334155]">Apply Discount</span>
+                  <label htmlFor="billing-discount-input" className="text-[13px] font-semibold text-[#334155]">Apply Discount</label>
                   <input
+                    id="billing-discount-input"
+                    name="discountInput"
                     ref={discountInputRef}
                     type="text"
                     disabled={!canApplyDiscount}
@@ -1194,7 +1255,7 @@ export function GeneralBillingPage() {
                   </button>
                 </div>
 
-                <div className="relative inline-block self-start">
+                <div ref={printMenuRef} className="relative inline-block self-start">
                   <button
                     type="button"
                     onClick={() => setPrintMenuOpen((v) => !v)}
@@ -1212,8 +1273,7 @@ export function GeneralBillingPage() {
                           type="button"
                           onClick={() => {
                             setPrintMenuOpen(false);
-                            setDocType('gst_tax_invoice');
-                            handleSave(true);
+                            handleSave(true, 'gst_tax_invoice');
                           }}
                           className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[12.5px] font-medium text-[#0F172A] hover:bg-[#EFF6FF]"
                         >
@@ -1226,8 +1286,7 @@ export function GeneralBillingPage() {
                           type="button"
                           onClick={() => {
                             setPrintMenuOpen(false);
-                            setDocType('non_gst_bill');
-                            handleSave(true);
+                            handleSave(true, 'non_gst_bill');
                           }}
                           className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[12.5px] font-medium text-[#0F172A] hover:bg-[#EFF6FF]"
                         >

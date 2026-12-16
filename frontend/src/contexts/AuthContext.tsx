@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { getProfile, login as loginRequest } from '../services/auth';
 import { clearAuthSession } from '../services/authSession';
@@ -46,7 +46,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [user]);
 
-  const login = async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string) => {
     const response = await loginRequest(email, password);
     setUser(response.user);
     setToken(response.access_token);
@@ -54,7 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('cido_token', response.access_token);
     notify.dismissNetwork();
     void fetchAndSyncPermissionsSettings();
-  };
+  }, [notify]);
 
   const logout = useCallback(() => {
     setUser(null);
@@ -108,18 +108,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void bootstrapSession();
   }, [bootstrapSession]);
 
+  const contextValue = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      token,
+      login,
+      logout,
+      isAuthReady,
+      connectionError,
+      retryBootstrap: bootstrapSession,
+    }),
+    [user, token, login, logout, isAuthReady, connectionError, bootstrapSession],
+  );
+
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        token,
-        login,
-        logout,
-        isAuthReady,
-        connectionError,
-        retryBootstrap: bootstrapSession,
-      }}
-    >
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

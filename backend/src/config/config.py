@@ -224,7 +224,7 @@ _desktop_cors_origins = [
 ]
 _configured_cors_origins = [origin.strip().rstrip("/") for origin in _cors_origins.split(",") if origin.strip().rstrip("/")]
 CORS_ORIGINS_LIST: List[str] = list(dict.fromkeys([*_configured_cors_origins, *_desktop_cors_origins]))
-_default_cors_origin_regex = r"^https://(billing|travitbills)(-[a-z0-9-]+)?\.vercel\.app$"
+_default_cors_origin_regex = r"^https://(billing-ai|travitbills)(-[a-z0-9-]+)?\.vercel\.app$"
 CORS_ORIGIN_REGEX: str | None = os.getenv("CORS_ORIGIN_REGEX", _default_cors_origin_regex).strip() or None
 CORS_ALLOW_METHODS_LIST: List[str] = [method.strip() for method in _cors_allow_methods.split(",") if method.strip()] or ["*"]
 CORS_ALLOW_HEADERS_LIST: List[str] = [header.strip() for header in _cors_allow_headers.split(",") if header.strip()] or ["*"]

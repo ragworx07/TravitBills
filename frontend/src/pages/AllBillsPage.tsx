@@ -11,13 +11,14 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { downloadInvoicePdf, InvoicePDF, printInvoiceElement } from '../components/InvoicePDF';
 import { SectionCard } from '../components/SectionCard';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { api } from '../services/api';
 import type { Bill } from '../types/api';
 import { hasPermission } from '../utils/access';
@@ -76,37 +77,53 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
     queryFn: api.getOrganizationSettings,
   });
 
+  const debouncedSearch = useDebouncedValue(search, 250);
+  const debouncedMinAmount = useDebouncedValue(minAmount, 250);
+  const debouncedMaxAmount = useDebouncedValue(maxAmount, 250);
+
   const billsQuery = useQuery({
     queryKey: [
       'all-bills-paged',
-      search,
+      debouncedSearch,
       statusFilter,
       gstFilter,
       clientId,
       dateFrom,
       dateTo,
-      minAmount,
-      maxAmount,
+      debouncedMinAmount,
+      debouncedMaxAmount,
       sortBy,
       sortDir,
       page,
     ],
     queryFn: () =>
       api.getBillsPaged({
-        search: search.trim() || undefined,
+        search: debouncedSearch.trim() || undefined,
         status_filter: statusFilter || undefined,
         is_gst: gstFilter === 'all' ? undefined : gstFilter === 'gst',
         client_id: clientId ? Number(clientId) : undefined,
         date_from: dateFrom || undefined,
         date_to: dateTo || undefined,
-        min_amount: minAmount ? Number(minAmount) : undefined,
-        max_amount: maxAmount ? Number(maxAmount) : undefined,
+        min_amount: debouncedMinAmount ? Number(debouncedMinAmount) : undefined,
+        max_amount: debouncedMaxAmount ? Number(debouncedMaxAmount) : undefined,
         sort_by: sortBy,
         sort_dir: sortDir,
         page,
         page_size: pageSize,
       }),
   });
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPaymentModalBill(null);
+        setCancelTarget(null);
+        setSelectedBill(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const bills = billsQuery.data?.items ?? [];
   const totalCount = billsQuery.data?.total ?? 0;
@@ -161,6 +178,7 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
     setPaymentModalBill(bill);
     setPayAmount(String(Number(bill.balance_amount || 0).toFixed(2)));
     setPayDate(localDateKey());
+    setPayMode('Bank Transfer');
     setPayRef('');
     setPayNotes('');
   }
@@ -215,8 +233,11 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
           <div className="relative xl:col-span-2">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted" />
             <input
+              id="all-bills-search"
+              name="billsSearch"
+              aria-label="Search invoices"
               type="text"
               value={search}
               onChange={(e) => {
@@ -351,6 +372,17 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
       >
         {billsQuery.isLoading ? (
           <div className="py-12 text-center text-sm text-muted">Loading invoices...</div>
+        ) : billsQuery.isError ? (
+          <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-6 text-center text-sm text-rose-800">
+            <p className="font-semibold">{getApiErrorMessage(billsQuery.error, 'Could not load invoices.')}</p>
+            <button
+              type="button"
+              onClick={() => void billsQuery.refetch()}
+              className="mt-3 rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+            >
+              Retry
+            </button>
+          </div>
         ) : bills.length === 0 ? (
           <div className="py-12 text-center text-sm text-muted">No invoices matched your filters.</div>
         ) : (
@@ -604,7 +636,11 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
               </button>
               <button
                 type="button"
-                disabled={paymentMutation.isPending || !(Number(payAmount) > 0)}
+                disabled={
+                  paymentMutation.isPending ||
+                  !(Number(payAmount) > 0) ||
+                  Number(payAmount) > Number(paymentModalBill.balance_amount || 0) + 0.01
+                }
                 onClick={() => paymentMutation.mutate()}
                 className="rounded-xl bg-clay px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
               >

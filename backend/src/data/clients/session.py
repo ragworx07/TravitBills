@@ -300,6 +300,12 @@ def init_db() -> None:
         ALTER TABLE office_expenses ADD COLUMN IF NOT EXISTS payment_mode VARCHAR(50);
         ALTER TABLE office_expenses ADD COLUMN IF NOT EXISTS reference_no VARCHAR(80);
         ALTER TABLE office_expenses ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP WITHOUT TIME ZONE;
+
+        CREATE INDEX IF NOT EXISTS ix_stock_movements_ref ON stock_movements (reference_type, reference_id);
+        CREATE INDEX IF NOT EXISTS ix_purchase_bill_payments_supplier_id ON purchase_bill_payments (supplier_id);
+        CREATE INDEX IF NOT EXISTS ix_purchase_bill_payments_payment_date ON purchase_bill_payments (payment_date);
+        CREATE INDEX IF NOT EXISTS ix_purchase_bills_supplier_invoice_no ON purchase_bills (supplier_invoice_no);
+        CREATE INDEX IF NOT EXISTS ix_audit_logs_table_record_ts ON audit_logs (table_name, record_id, timestamp DESC);
         """
 
         conn.execute(text(migrations_sql))

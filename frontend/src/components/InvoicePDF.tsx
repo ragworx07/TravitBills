@@ -1,5 +1,3 @@
-import html2canvas from 'html2canvas';
-import { jsPDF } from 'jspdf';
 import { forwardRef } from 'react';
 
 import { BUSINESS_ERP_LOGO_DATA_URI } from './BrandMark';
@@ -7,6 +5,7 @@ import type { Bill, OrganizationSettings } from '../types/api';
 import { formatDate } from '../utils/format';
 import { printHtmlDocument } from '../utils/fileActions';
 import { amountToIndianRupeesWords } from '../utils/numberToWords';
+import { escapeHtml, isSafeRasterImageUri } from '../utils/sanitize';
 
 export interface InvoicePDFProps {
   bill: Bill;
@@ -21,6 +20,10 @@ function money(val: number | undefined | null) {
 }
 
 export async function downloadInvoicePdf(element: HTMLElement, filename: string) {
+  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+    import('html2canvas'),
+    import('jspdf'),
+  ]);
   const canvas = await html2canvas(element, {
     scale: 2,
     useCORS: true,
@@ -55,7 +58,7 @@ export function printInvoiceElement(element: HTMLElement, title: string) {
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>${title}</title>
+  <title>${escapeHtml(title)}</title>
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; padding: 14mm; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #0f172a; background: #fff; }
@@ -332,13 +335,16 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
           {isGst ? 'Certified that the particulars given above are true and correct.' : 'Non-GST Bill / Cash Receipt generated via Business ERP.'}
         </div>
         <div style={{ textAlign: 'center', minWidth: '170px' }}>
-          {(bill.signature_image || organization?.signature_image) && (
-            <img
-              src={bill.signature_image || organization?.signature_image || ''}
-              alt="Authorized Signatory"
-              style={{ maxHeight: '46px', margin: '0 auto 4px', objectFit: 'contain' }}
-            />
-          )}
+          {(() => {
+            const sig = bill.signature_image || organization?.signature_image;
+            return isSafeRasterImageUri(sig) ? (
+              <img
+                src={sig}
+                alt="Authorized Signatory"
+                style={{ maxHeight: '46px', margin: '0 auto 4px', objectFit: 'contain' }}
+              />
+            ) : null;
+          })()}
           <div style={{ borderTop: '1px solid #334155', paddingTop: '3px', fontSize: '10.5px', fontWeight: 700 }}>
             For {orgName}
           </div>

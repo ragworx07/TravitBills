@@ -37,7 +37,7 @@ async def get_sample_prompts() -> AIChatSamplesResponse:
 @router.get("/health", response_model=AIChatHealthResponse)
 async def get_ai_search_health(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("ai_query_use")),
 ) -> AIChatHealthResponse:
     checks: list[AIChatHealthCheckItem] = []
 
@@ -195,8 +195,8 @@ async def stream_ai_search(
                 payload.pending_clarification,
             )
             yield f"event: result\ndata: {response.model_dump_json()}\n\n"
-        except Exception as exc:
+        except Exception:
             logger.exception("AI Search stream failed")
-            yield f"event: error\ndata: {json.dumps({'detail': str(exc)})}\n\n"
+            yield f"event: error\ndata: {json.dumps({'detail': 'AI search failed to process the query.'})}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")

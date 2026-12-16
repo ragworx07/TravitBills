@@ -5,12 +5,14 @@ import { useMemo, useState } from 'react';
 import { SectionCard } from '../components/SectionCard';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { api } from '../services/api';
 import type { PurchaseBill, SupplyType } from '../types/api';
 import { hasPermission } from '../utils/access';
 import { getApiErrorMessage } from '../utils/errors';
 import { printHtmlDocument } from '../utils/fileActions';
 import { formatDate, localDateKey } from '../utils/format';
+import { escapeHtml } from '../utils/sanitize';
 
 function money(val: number | undefined | null) {
   return `₹${Number(val || 0).toLocaleString('en-IN', {
@@ -63,11 +65,13 @@ export function PurchaseBillsPage() {
   const [cancelBill, setCancelBill] = useState<PurchaseBill | null>(null);
   const [cancelReason, setCancelReason] = useState('');
 
+  const debouncedSearch = useDebouncedValue(search, 250);
+
   const { data: purchaseBills = [], isLoading } = useQuery({
-    queryKey: ['purchase-bills-list', search, supplierFilter],
+    queryKey: ['purchase-bills-list', debouncedSearch, supplierFilter],
     queryFn: () =>
       api.getPurchaseBills({
-        search: search.trim() || undefined,
+        search: debouncedSearch.trim() || undefined,
         supplier_id: supplierFilter ? Number(supplierFilter) : undefined,
       }),
   });
@@ -194,17 +198,17 @@ export function PurchaseBillsPage() {
         (it, idx) => `
       <tr>
         <td style="border:1px solid #cbd5e1;padding:6px;">${idx + 1}</td>
-        <td style="border:1px solid #cbd5e1;padding:6px;">${it.description}</td>
-        <td style="border:1px solid #cbd5e1;padding:6px;text-align:right;">${it.quantity} ${it.unit}</td>
+        <td style="border:1px solid #cbd5e1;padding:6px;">${escapeHtml(it.description)}</td>
+        <td style="border:1px solid #cbd5e1;padding:6px;text-align:right;">${escapeHtml(it.quantity)} ${escapeHtml(it.unit)}</td>
         <td style="border:1px solid #cbd5e1;padding:6px;text-align:right;">₹${Number(it.purchase_price).toFixed(2)}</td>
         <td style="border:1px solid #cbd5e1;padding:6px;text-align:right;">₹${Number(it.amount).toFixed(2)}</td>
       </tr>`,
       )
       .join('');
     printHtmlDocument(`<!doctype html><html><body style="font-family:sans-serif;padding:24px;">
-      <h2>Purchase Bill Voucher: ${pb.bill_number}</h2>
-      <p><strong>Supplier:</strong> ${pb.supplier_name} | <strong>Supplier Inv #:</strong> ${pb.supplier_invoice_no}</p>
-      <p><strong>Purchase Date:</strong> ${formatDate(pb.purchase_date)} | <strong>Status:</strong> ${pb.status.toUpperCase()}</p>
+      <h2>Purchase Bill Voucher: ${escapeHtml(pb.bill_number)}</h2>
+      <p><strong>Supplier:</strong> ${escapeHtml(pb.supplier_name)} | <strong>Supplier Inv #:</strong> ${escapeHtml(pb.supplier_invoice_no || '-')}</p>
+      <p><strong>Purchase Date:</strong> ${escapeHtml(formatDate(pb.purchase_date))} | <strong>Status:</strong> ${escapeHtml(pb.status.toUpperCase())}</p>
       <table style="width:100%;border-collapse:collapse;margin-top:14px;">
         <thead><tr style="background:#f1f5f9;">
           <th style="border:1px solid #cbd5e1;padding:6px;">#</th>
@@ -215,7 +219,7 @@ export function PurchaseBillsPage() {
         </tr></thead>
         <tbody>${rowsHtml}</tbody>
       </table>
-      <h3 style="text-align:right;margin-top:16px;">Total: ${money(pb.total_amount)} (Tax: ${money(pb.tax_amount)})</h3>
+      <h3 style="text-align:right;margin-top:16px;">Total: ${escapeHtml(money(pb.total_amount))} (Tax: ${escapeHtml(money(pb.tax_amount))})</h3>
     </body></html>`);
   }
 

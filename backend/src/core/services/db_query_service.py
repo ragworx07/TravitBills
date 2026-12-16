@@ -95,13 +95,16 @@ class DBQueryService:
         if end_d:
             q = q.filter(Bill.bill_date <= end_d)
         bills = q.all()
-        total_sales = sum(_to_float(b.total_amount) for b in bills)
-        collected = sum(_to_float(b.paid_amount) for b in bills)
+        total_sales = sum(
+            -_to_float(b.total_amount) if b.doc_type == "credit_note" else _to_float(b.total_amount)
+            for b in bills
+        )
+        collected = sum(_to_float(b.paid_amount) for b in bills if b.doc_type != "credit_note")
         outstanding = max(total_sales - collected, 0.0)
         return AIChatResponse(
             type="card",
             title="Sales Summary",
-            summary=f"Across {len(bills)} active invoice(s).",
+            summary=f"Across {len(bills)} active document(s) (net of credit notes).",
             cards=[
                 {"label": "Invoices Count", "value": len(bills)},
                 {"label": "Total Sales", "value": round(total_sales, 2)},
@@ -332,10 +335,11 @@ class DBQueryService:
         if end_d:
             q = q.filter(Bill.bill_date <= end_d)
         bills = q.all()
-        taxable = sum(_to_float(b.subtotal) for b in bills if b.is_gst)
-        cgst = sum(_to_float(b.cgst_amount) for b in bills if b.is_gst)
-        sgst = sum(_to_float(b.sgst_amount) for b in bills if b.is_gst)
-        igst = sum(_to_float(b.igst_amount) for b in bills if b.is_gst)
+        sign = lambda b: -1.0 if b.doc_type == "credit_note" else 1.0
+        taxable = sum(sign(b) * _to_float(b.subtotal) for b in bills if b.is_gst)
+        cgst = sum(sign(b) * _to_float(b.cgst_amount) for b in bills if b.is_gst)
+        sgst = sum(sign(b) * _to_float(b.sgst_amount) for b in bills if b.is_gst)
+        igst = sum(sign(b) * _to_float(b.igst_amount) for b in bills if b.is_gst)
         return AIChatResponse(
             type="card",
             title="GST Output Summary",
@@ -362,7 +366,10 @@ class DBQueryService:
         if end_d:
             sales_q = sales_q.filter(Bill.bill_date <= end_d)
             exp_q = exp_q.filter(OfficeExpense.date <= end_d)
-        revenue = sum(_to_float(b.subtotal) for b in sales_q.all())
+        revenue = sum(
+            -_to_float(b.subtotal) if b.doc_type == "credit_note" else _to_float(b.subtotal)
+            for b in sales_q.all()
+        )
         expenses = sum(_to_float(e.amount) for e in exp_q.all())
         return AIChatResponse(
             type="card",

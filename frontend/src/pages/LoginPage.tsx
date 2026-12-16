@@ -7,6 +7,7 @@ import { BrandMark } from '../components/BrandMark';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
 import { getApiErrorMessage } from '../utils/errors';
+import { isSafeInternalPath } from '../utils/sanitize';
 
 export function LoginPage() {
   const { login } = useAuth();
@@ -35,8 +36,8 @@ export function LoginPage() {
     try {
       await login(email.trim(), password);
       notify.success('Login successful.');
-      const from = (location.state as { from?: { pathname?: string; search?: string } } | null)?.from;
-      const target = from?.pathname && from.pathname !== '/login' ? `${from.pathname}${from.search || ''}` : '/billing';
+      const rawTarget = from?.pathname && from.pathname !== '/login' ? `${from.pathname}${from.search || ''}` : '/';
+      const target = isSafeInternalPath(rawTarget) ? rawTarget : '/';
       navigate(target, { replace: true });
     } catch (err) {
       const msg = getApiErrorMessage(err, 'Invalid login ID or password. Please try again.');
@@ -48,11 +49,11 @@ export function LoginPage() {
   }
 
   return (
-    <div className="relative flex h-full min-h-0 min-w-0 w-full flex-1 items-center justify-center overflow-auto px-4 py-6 sm:px-8 sm:py-8 lg:px-12">
+    <div className="relative flex h-full min-h-0 min-w-0 w-full flex-1 items-start justify-center overflow-auto px-4 py-6 sm:px-8 sm:py-8 lg:px-12">
       <div className="pointer-events-none absolute -left-28 top-1/4 h-72 w-72 rounded-full bg-clay/10 blur-3xl" />
       <div className="pointer-events-none absolute -right-24 bottom-0 h-96 w-96 rounded-full bg-sand/70 blur-3xl" />
 
-      <div className="relative grid w-full max-w-[min(1180px,100%)] overflow-auto rounded-[32px] border border-white/80 bg-white/80 shadow-[0_28px_80px_rgba(27,27,24,0.14)] backdrop-blur-xl lg:max-h-[calc(100dvh-3rem)] lg:grid-cols-[minmax(0,1.02fr)_minmax(0,0.98fr)]">
+      <div className="relative my-auto grid w-full max-w-[min(1180px,100%)] overflow-auto rounded-[32px] border border-white/80 bg-white/80 shadow-[0_28px_80px_rgba(27,27,24,0.14)] backdrop-blur-xl lg:grid-cols-[minmax(0,1.02fr)_minmax(0,0.98fr)]">
         <section className="relative hidden min-h-0 overflow-auto bg-[linear-gradient(145deg,#0d1a2d_0%,#13233a_42%,#16325c_76%,#155eef_100%)] px-8 py-10 text-white lg:flex lg:flex-col lg:justify-between xl:px-14 xl:py-12">
           <div className="pointer-events-none absolute inset-0 opacity-[0.08] [background-image:linear-gradient(rgba(255,255,255,0.7)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.7)_1px,transparent_1px)] [background-size:42px_42px]" />
           <div className="pointer-events-none absolute -right-24 -top-28 h-96 w-96 rounded-full bg-[#3B82F6]/20 blur-3xl" />
@@ -100,7 +101,9 @@ export function LoginPage() {
                   <Mail size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate" />
                   <input
                     id="login-email"
+                    name="email"
                     type="email"
+                    autoComplete="email"
                     placeholder="Enter your login ID"
                     value={email}
                     onChange={(e) => {
@@ -108,7 +111,7 @@ export function LoginPage() {
                       if (errorMessage) setErrorMessage(null);
                     }}
                     required
-                    className="h-14 rounded-2xl border-2 border-steel bg-white pl-12 pr-4 text-base font-medium text-graphite shadow-sm placeholder:font-normal placeholder:text-slate/70 focus:border-clay focus:ring-4 focus:ring-clay/15"
+                    className="h-14 w-full rounded-2xl border-2 border-steel bg-white pl-12 pr-4 text-base font-medium text-graphite shadow-sm placeholder:font-normal placeholder:text-slate/70 focus:border-clay focus:ring-4 focus:ring-clay/15"
                   />
                 </div>
               </div>
@@ -121,7 +124,9 @@ export function LoginPage() {
                   <LockKeyhole size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate" />
                   <input
                     id="login-password"
+                    name="password"
                     type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
                     placeholder="Enter your password"
                     value={password}
                     onChange={(e) => {
@@ -129,7 +134,7 @@ export function LoginPage() {
                       if (errorMessage) setErrorMessage(null);
                     }}
                     required
-                    className="h-14 rounded-2xl border-2 border-steel bg-white pl-12 pr-12 text-base font-medium text-graphite shadow-sm placeholder:font-normal placeholder:text-slate/70 focus:border-clay focus:ring-4 focus:ring-clay/15"
+                    className="h-14 w-full rounded-2xl border-2 border-steel bg-white pl-12 pr-12 text-base font-medium text-graphite shadow-sm placeholder:font-normal placeholder:text-slate/70 focus:border-clay focus:ring-4 focus:ring-clay/15"
                   />
                   <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword((visible) => !visible)} className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-xl text-slate/55 hover:bg-sand/60 hover:text-graphite">
                     {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}

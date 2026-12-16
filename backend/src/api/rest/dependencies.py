@@ -47,20 +47,42 @@ def require_roles(*roles: UserRole | str):
     return role_dependency
 
 
-def user_has_permission(db: Session, user: User, permission_key: str) -> bool:
+def get_role_permissions_map(db: Session) -> dict[str, list[str]]:
+    setting = db.query(SystemSetting).filter(SystemSetting.key == "role_permissions").first()
+    if setting and isinstance(setting.value, dict):
+        return {str(k): list(v or []) for k, v in setting.value.items()}
+    return {}
+
+
+def user_has_permission(
+    db: Session,
+    user: User,
+    permission_key: str,
+    *,
+    role_permissions_map: dict[str, list[str]] | None = None,
+) -> bool:
     if is_admin_role(user.role):
         return True
     role_name = str(getattr(user.role, "value", user.role) or "").strip()
     if not role_name:
         return False
 
-    setting = db.query(SystemSetting).filter(SystemSetting.key == "role_permissions").first()
-    if setting and isinstance(setting.value, dict) and role_name in setting.value:
-        perms = setting.value.get(role_name) or []
-        return permission_key in perms
+    perms_map = role_permissions_map if role_permissions_map is not None else get_role_permissions_map(db)
+    if role_name in perms_map:
+        return permission_key in (perms_map.get(role_name) or [])
 
     defaults = DEFAULT_ROLE_PERMISSIONS.get(role_name, [])
     return permission_key in defaults
+
+
+def user_has_any_permission(db: Session, user: User, permission_keys: tuple[str, ...]) -> bool:
+    if is_admin_role(user.role):
+        return True
+    perms_map = get_role_permissions_map(db)
+    return any(
+        user_has_permission(db, user, key, role_permissions_map=perms_map)
+        for key in permission_keys
+    )
 
 
 def require_permission(permission_key: str):
@@ -72,6 +94,21 @@ def require_permission(permission_key: str):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Permission '{permission_key}' is required for this action",
+            )
+        return current_user
+
+    return permission_dependency
+
+
+def require_any_permission(*permission_keys: str):
+    def permission_dependency(
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+    ) -> User:
+        if not user_has_any_permission(db, current_user, permission_keys):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to access this resource",
             )
         return current_user
 

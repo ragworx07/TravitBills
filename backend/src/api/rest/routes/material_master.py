@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from src.api.rest.dependencies import get_current_user, require_permission
+from src.api.rest.dependencies import get_current_user, require_any_permission, require_permission
 from src.core.services.audit_service import log_action
 from src.core.services.calculation_service import q2, q3, to_decimal
 from src.core.services.inventory_service import apply_stock_movement
@@ -58,7 +58,7 @@ def _movement_to_response(mov: StockMovement, prod: MaterialMaster) -> StockMove
 @router.get("/dashboard", response_model=InventoryDashboardResponse)
 async def get_inventory_dashboard(
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_any_permission("tab_inventory", "tab_products", "tab_stock", "tab_billing")),
 ):
     all_products = db.query(MaterialMaster).order_by(MaterialMaster.name.asc()).all()
     active_products = [p for p in all_products if p.active]
@@ -112,7 +112,17 @@ async def list_products(
     search: str | None = None,
     category: str | None = None,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(
+        require_any_permission(
+            "tab_inventory",
+            "tab_products",
+            "tab_stock",
+            "tab_billing",
+            "bill_create",
+            "purchase_create",
+            "product_manage",
+        )
+    ),
 ):
     query = db.query(MaterialMaster)
     if not include_inactive:
@@ -136,7 +146,7 @@ async def list_stock_movements(
     movement_type: str | None = None,
     limit: int = 200,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_any_permission("tab_inventory", "tab_stock", "stock_adjust")),
 ):
     query = db.query(StockMovement, MaterialMaster).join(MaterialMaster, MaterialMaster.id == StockMovement.product_id)
     if product_id is not None:
@@ -154,7 +164,8 @@ async def create_product(
     user: User = Depends(require_permission("product_manage")),
 ):
     data = payload.model_dump()
-    existing_name = db.query(MaterialMaster).filter(MaterialMaster.name == data["name"].strip()).first()
+    data["name"] = data["name"].strip()
+    existing_name = db.query(MaterialMaster).filter(MaterialMaster.name == data["name"]).first()
     if existing_name:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Product '{data['name']}' already exists")
     purchase_price = float(q2(to_decimal(data.get("purchase_price") if data.get("purchase_price") is not None else data.get("default_unit_cost"))))
@@ -213,7 +224,12 @@ async def update_product(
 ):
     product = get_or_404(db, MaterialMaster, product_id)
     data = payload.model_dump()
-    existing_name = db.query(MaterialMaster).filter(MaterialMaster.name == data["name"].strip()).first()
+    data["name"] = data["name"].strip()
+    existing_name = (
+        db.query(MaterialMaster)
+        .filter(MaterialMaster.name == data["name"], MaterialMaster.id != product_id)
+        .first()
+    )
     if existing_name:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Product '{data['name']}' already exists")
     purchase_price = float(q2(to_decimal(data.get("purchase_price") if data.get("purchase_price") is not None else data.get("default_unit_cost"))))

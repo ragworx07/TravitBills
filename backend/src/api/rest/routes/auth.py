@@ -2,6 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from src.api.rest.dependencies import get_auth_service, get_current_user, get_db, require_permission
+from src.data.models.postgres.enums import UserRole
+from src.data.models.postgres.system_setting import SystemSetting
 from src.data.models.postgres.user import User
 from src.core.services.audit_service import log_action, role_label
 from src.core.services.auth_service import AuthService
@@ -48,6 +50,54 @@ async def signup(
     return await service.signup_user(payload)
 
 
+def _actor_role_str(user: User) -> str:
+    return str(getattr(user.role, "value", user.role) or "").strip().lower()
+
+
+def _validate_target_user_modifiable(actor: User, target: User | None) -> None:
+    if not target:
+        return
+    target_role = _actor_role_str(target)
+    actor_role = _actor_role_str(actor)
+    if target_role == UserRole.OWNER.value and actor.id != target.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the Owner can modify the Owner account.",
+        )
+    if target_role == UserRole.ADMINISTRATOR.value and actor_role != UserRole.OWNER.value and actor.id != target.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the Owner can modify Administrator accounts.",
+        )
+
+
+def _validate_assignable_role(db: Session, actor: User, role_name: str) -> str:
+    clean = (role_name or "").strip()
+    if not clean:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Role is required.")
+    if clean == UserRole.OWNER.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The Owner role cannot be assigned through user management.",
+        )
+    if clean == UserRole.ADMINISTRATOR.value and _actor_role_str(actor) != UserRole.OWNER.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the Owner can assign the Administrator role.",
+        )
+    valid_roles = {r.value for r in UserRole if r != UserRole.OWNER}
+    custom_setting = db.query(SystemSetting).filter(SystemSetting.key == "custom_user_roles").first()
+    if custom_setting and isinstance(custom_setting.value, list):
+        for item in custom_setting.value:
+            if isinstance(item, dict):
+                key = str(item.get("role") or item.get("customId") or item.get("id") or "").strip()
+                if key:
+                    valid_roles.add(key)
+    if clean not in valid_roles:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unknown role '{clean}'.")
+    return clean
+
+
 @router.post("/users", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def create_user(
     payload: UserCreate,
@@ -55,6 +105,7 @@ async def create_user(
     actor: User = Depends(require_permission("user_manage")),
     db: Session = Depends(get_db),
 ):
+    payload.role = _validate_assignable_role(db, actor, payload.role)
     created = await service.register_user(payload)
     log_action(
         db,
@@ -93,8 +144,12 @@ async def assign_user_role(
     db: Session = Depends(get_db),
 ):
     existing = service.repo.get_by_id(user_id)
+    _validate_target_user_modifiable(actor, existing)
+    if existing and _actor_role_str(existing) == UserRole.OWNER.value:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="The Owner role cannot be reassigned.")
+    validated_role = _validate_assignable_role(db, actor, payload.role)
     previous_role = _user_role_text(existing) if existing else "unassigned"
-    updated = await service.assign_user_role(user_id, payload.role)
+    updated = await service.assign_user_role(user_id, validated_role)
     log_action(
         db,
         actor,
@@ -114,6 +169,7 @@ async def reset_user_password(
     actor: User = Depends(require_permission("user_manage")),
     db: Session = Depends(get_db),
 ):
+    _validate_target_user_modifiable(actor, service.repo.get_by_id(user_id))
     updated = await service.reset_password(user_id, payload)
     log_action(db, actor, "update", "users", updated.id, details=f"Reset password for {updated.name} ({updated.email})")
     return updated
@@ -127,7 +183,8 @@ async def revoke_user_access(
     db: Session = Depends(get_db),
 ):
     if owner.id == user_id:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The owner cannot revoke their own access")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You cannot revoke your own access")
+    _validate_target_user_modifiable(owner, service.repo.get_by_id(user_id))
     updated = await service.set_access(user_id, False)
     log_action(db, owner, "update", "users", updated.id, details=f"Revoked access for {updated.name} ({updated.email})")
     return updated
@@ -140,9 +197,12 @@ async def restore_user_access(
     actor: User = Depends(require_permission("user_manage")),
     db: Session = Depends(get_db),
 ):
+    _validate_target_user_modifiable(actor, service.repo.get_by_id(user_id))
     updated = await service.set_access(user_id, True)
     log_action(db, actor, "update", "users", updated.id, details=f"Restored access for {updated.name} ({updated.email})")
     return updated
+
+
 @router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_user(
     user_id: int,
@@ -152,6 +212,7 @@ async def delete_user(
     db: Session = Depends(get_db),
 ):
     target = service.repo.get_by_id(user_id)
+    _validate_target_user_modifiable(current_user, target)
     target_name = target.name if target else f"#{user_id}"
     target_email = target.email if target else ""
     await service.delete_user(user_id, current_user.id, delete_logs=delete_logs)

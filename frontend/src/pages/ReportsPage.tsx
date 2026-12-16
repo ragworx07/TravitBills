@@ -7,7 +7,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 import { hasPermission } from '../utils/access';
 import { downloadBlob } from '../utils/fileActions';
-import { formatDate } from '../utils/format';
+import { formatDate, localDateKey } from '../utils/format';
 
 type ReportTab =
   | 'sales'
@@ -29,7 +29,10 @@ function money(val: number | undefined | null) {
 }
 
 function toCsvCell(val: unknown) {
-  const s = String(val ?? '');
+  let s = String(val ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
   return `"${s.replace(/"/g, '""')}"`;
 }
 
@@ -40,7 +43,7 @@ export function ReportsPage() {
   const today = new Date();
   const [activeTab, setActiveTab] = useState<ReportTab>('sales');
   const [dateFrom, setDateFrom] = useState(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`);
-  const [dateTo, setDateTo] = useState(today.toISOString().slice(0, 10));
+  const [dateTo, setDateTo] = useState(localDateKey(today));
   const [search, setSearch] = useState('');
 
   const { data: bills = [] } = useQuery({

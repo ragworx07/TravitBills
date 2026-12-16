@@ -1,37 +1,43 @@
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 
 import { BuildingLoader } from '../components/BuildingLoader';
 import { useAuth } from '../contexts/AuthContext';
+import { useRoleNavigation } from '../hooks/useRoleNavigation';
 import { AppLayout } from '../layouts/AppLayout';
-import { AISearchPage } from '../pages/AISearchPage';
-import { AllBillsPage } from '../pages/AllBillsPage';
-import { FinanceAnalyticsPage } from '../pages/FinanceAnalyticsPage';
-import { FinanceDashboardPage } from '../pages/FinanceDashboardPage';
-import { GeneralBillingPage } from '../pages/GeneralBillingPage';
-import { GeneralSettingsPage } from '../pages/GeneralSettingsPage';
-import { GSTFilingPage } from '../pages/GSTFilingPage';
-import { InventoryDashboardPage } from '../pages/InventoryDashboardPage';
 import { LoginPage } from '../pages/LoginPage';
-import { NotesPage } from '../pages/NotesPage';
-import { OrganizationAuditPage } from '../pages/OrganizationAuditPage';
-import { OrganizationDetailsPage } from '../pages/OrganizationDetailsPage';
-import { OrganizationRolesPage } from '../pages/OrganizationRolesPage';
-import { OrganizationUsersPage } from '../pages/OrganizationUsersPage';
-import { ProductsPage } from '../pages/ProductsPage';
-import { ProfitLossPage } from '../pages/ProfitLossPage';
-import { PurchaseBillsPage } from '../pages/PurchaseBillsPage';
-import { ReportsPage } from '../pages/ReportsPage';
-import { SettingsPage } from '../pages/SettingsPage';
-import { StockManagementPage } from '../pages/StockManagementPage';
-import { SuppliersPage } from '../pages/SuppliersPage';
 import { canAccessPath } from '../utils/access';
 import { ProtectedRoute } from './ProtectedRoute';
+
+const AISearchPage = lazy(() => import('../pages/AISearchPage').then((m) => ({ default: m.AISearchPage })));
+const AllBillsPage = lazy(() => import('../pages/AllBillsPage').then((m) => ({ default: m.AllBillsPage })));
+const FinanceAnalyticsPage = lazy(() => import('../pages/FinanceAnalyticsPage').then((m) => ({ default: m.FinanceAnalyticsPage })));
+const FinanceDashboardPage = lazy(() => import('../pages/FinanceDashboardPage').then((m) => ({ default: m.FinanceDashboardPage })));
+const GeneralBillingPage = lazy(() => import('../pages/GeneralBillingPage').then((m) => ({ default: m.GeneralBillingPage })));
+const GeneralSettingsPage = lazy(() => import('../pages/GeneralSettingsPage').then((m) => ({ default: m.GeneralSettingsPage })));
+const GSTFilingPage = lazy(() => import('../pages/GSTFilingPage').then((m) => ({ default: m.GSTFilingPage })));
+const InventoryDashboardPage = lazy(() => import('../pages/InventoryDashboardPage').then((m) => ({ default: m.InventoryDashboardPage })));
+const NotesPage = lazy(() => import('../pages/NotesPage').then((m) => ({ default: m.NotesPage })));
+const OrganizationAuditPage = lazy(() => import('../pages/OrganizationAuditPage').then((m) => ({ default: m.OrganizationAuditPage })));
+const OrganizationDetailsPage = lazy(() => import('../pages/OrganizationDetailsPage').then((m) => ({ default: m.OrganizationDetailsPage })));
+const OrganizationRolesPage = lazy(() => import('../pages/OrganizationRolesPage').then((m) => ({ default: m.OrganizationRolesPage })));
+const OrganizationUsersPage = lazy(() => import('../pages/OrganizationUsersPage').then((m) => ({ default: m.OrganizationUsersPage })));
+const ProductsPage = lazy(() => import('../pages/ProductsPage').then((m) => ({ default: m.ProductsPage })));
+const ProfitLossPage = lazy(() => import('../pages/ProfitLossPage').then((m) => ({ default: m.ProfitLossPage })));
+const PurchaseBillsPage = lazy(() => import('../pages/PurchaseBillsPage').then((m) => ({ default: m.PurchaseBillsPage })));
+const ReportsPage = lazy(() => import('../pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const SettingsPage = lazy(() => import('../pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const StockManagementPage = lazy(() => import('../pages/StockManagementPage').then((m) => ({ default: m.StockManagementPage })));
+const SuppliersPage = lazy(() => import('../pages/SuppliersPage').then((m) => ({ default: m.SuppliersPage })));
 
 function RoleRoute({ path, children }: { path: string; children: ReactNode }) {
   const { user } = useAuth();
   if (canAccessPath(user?.role, path)) {
-    return <>{children}</>;
+    return (
+      <Suspense fallback={<BuildingLoader label="Loading workspace view" />}>
+        {children}
+      </Suspense>
+    );
   }
   return (
     <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
@@ -39,6 +45,12 @@ function RoleRoute({ path, children }: { path: string; children: ReactNode }) {
       <p className="mt-1">Your role does not have permission to open <code>{path}</code>.</p>
     </div>
   );
+}
+
+function DefaultLandingRedirect() {
+  const items = useRoleNavigation();
+  const fallback = items[0]?.path || '/notes';
+  return <Navigate to={fallback} replace />;
 }
 
 export function AppRoutes() {
@@ -52,8 +64,8 @@ export function AppRoutes() {
         <Route path="/login" element={<LoginPage />} />
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>
-            {/* Default landing route after login -> General Billing */}
-            <Route path="/" element={<Navigate to="/billing" replace />} />
+            {/* Default landing route after login -> first permitted workspace */}
+            <Route path="/" element={<DefaultLandingRedirect />} />
 
             {/* Section 1: Billing */}
             <Route path="/billing" element={<RoleRoute path="/billing"><GeneralBillingPage /></RoleRoute>} />
@@ -89,10 +101,17 @@ export function AppRoutes() {
 
             {/* Tools */}
             <Route path="/ai-search" element={<RoleRoute path="/ai-search"><AISearchPage /></RoleRoute>} />
-            <Route path="/notes" element={<NotesPage />} />
+            <Route
+              path="/notes"
+              element={
+                <Suspense fallback={<BuildingLoader label="Loading notes" />}>
+                  <NotesPage />
+                </Suspense>
+              }
+            />
           </Route>
         </Route>
-        <Route path="*" element={<Navigate to="/billing" replace />} />
+        <Route path="*" element={<DefaultLandingRedirect />} />
       </Routes>
     </div>
   );

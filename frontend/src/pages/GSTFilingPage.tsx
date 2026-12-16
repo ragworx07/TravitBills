@@ -7,7 +7,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 import { hasPermission } from '../utils/access';
 import { downloadBlob } from '../utils/fileActions';
-import { formatDate } from '../utils/format';
+import { formatDate, localDateKey } from '../utils/format';
 
 function money(val: number | undefined | null) {
   return `₹${Number(val || 0).toLocaleString('en-IN', {
@@ -22,23 +22,29 @@ export function GSTFilingPage() {
 
   const today = new Date();
   const [dateFrom, setDateFrom] = useState(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`);
-  const [dateTo, setDateTo] = useState(today.toISOString().slice(0, 10));
+  const [dateTo, setDateTo] = useState(localDateKey(today));
 
   const { data: gst, isLoading } = useQuery({
     queryKey: ['gst-summary', dateFrom, dateTo],
     queryFn: () => api.getGSTSummary({ date_from: dateFrom || undefined, date_to: dateTo || undefined }),
   });
 
+  function toSafeCsv(val: unknown) {
+    let s = String(val ?? '');
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+
   function exportGstCsv() {
     if (!gst) return;
     const header = ['Bill Number', 'Date', 'Customer', 'GSTIN', 'Supply Type', 'Classification', 'Taxable Value', 'CGST', 'SGST', 'IGST', 'Total'];
     const lines = gst.invoices.map((inv) =>
       [
-        inv.bill_number,
-        inv.bill_date,
-        `"${inv.customer_name.replace(/"/g, '""')}"`,
-        inv.party_gstin || '',
-        inv.supply_type,
+        toSafeCsv(inv.bill_number),
+        toSafeCsv(inv.bill_date),
+        toSafeCsv(inv.customer_name),
+        toSafeCsv(inv.party_gstin || ''),
+        toSafeCsv(inv.supply_type),
         inv.is_gst ? 'GST' : 'Non-GST',
         inv.taxable_value.toFixed(2),
         inv.cgst_amount.toFixed(2),

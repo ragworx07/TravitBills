@@ -97,7 +97,7 @@ def erp_ctx():
             db.query(BillPayment).filter(BillPayment.bill_id.in_(created_bills)).delete(synchronize_session=False)
             db.query(BillItem).filter(BillItem.bill_id.in_(created_bills)).delete(synchronize_session=False)
             db.query(StockMovement).filter(
-                StockMovement.reference_type.in_(["sale", "sale_cancel"]),
+                StockMovement.reference_type.in_(["sale", "sale_cancel", "bill", "bill_reversal"]),
                 StockMovement.reference_id.in_(created_bills),
             ).delete(synchronize_session=False)
             db.query(Bill).filter(Bill.id.in_(created_bills)).delete(synchronize_session=False)
@@ -187,13 +187,21 @@ def test_rbac_enforcement_and_ai_sql_guard(erp_ctx):
     assert c.get("/api/v1/auth/users", headers=op_h).status_code == 403
     assert c.post("/api/v1/chat/query", json={"question": "Show sales"}, headers=op_h).status_code == 403
 
-    # AI SQL guard blocks DDL/DML and hidden construction/system tables
+    # AI SQL guard blocks DDL/DML, quoted/comma-join bypasses, and hidden tables
     with pytest.raises(SQLValidationError):
         validate_select("DELETE FROM bills")
     with pytest.raises(SQLValidationError):
         validate_select("SELECT * FROM projects")
     with pytest.raises(SQLValidationError):
         validate_select("SELECT * FROM users", restricted=True)
+    with pytest.raises(SQLValidationError):
+        validate_select('SELECT * FROM "users"', restricted=True)
+    with pytest.raises(SQLValidationError):
+        validate_select("SELECT bills.id FROM bills, users", restricted=True)
+    with pytest.raises(SQLValidationError):
+        validate_select('SELECT * FROM "system_settings"')
+    with pytest.raises(SQLValidationError):
+        validate_select("SELECT * FROM users", restricted=False)
     assert validate_select("SELECT bill_number, total_amount FROM bills LIMIT 5").startswith("SELECT")
 
 
@@ -388,6 +396,78 @@ def test_end_to_end_inventory_purchase_billing_finance_and_backup(erp_ctx):
     assert cancel_res.json()["status"] == "cancelled"
     prods = c.get("/api/v1/products/", params={"search": f"SCAN-{tag}"}, headers=adm_h).json()
     assert float(prods[0]["current_stock"]) == 15.0
+
+    # 9b. Verify product update keeping the same name works, and multi-edit + cancel keeps exact stock
+    upd_prod = c.put(
+        f"/api/v1/products/{product_id}",
+        json={
+            "name": f"Barcode Scanner {tag}",
+            "sku": f"SCAN-{tag}",
+            "unit": "pcs",
+            "item_type": "goods",
+            "purchase_price": 1000,
+            "selling_price": 1550,
+            "tax_rate": 18,
+            "hsn_code": "8471",
+            "reorder_level": 5,
+            "active": True,
+        },
+        headers=adm_h,
+    )
+    assert upd_prod.status_code == 200, upd_prod.text
+    assert float(upd_prod.json()["selling_price"]) == 1550.0
+
+    b2 = c.post(
+        "/api/v1/billing/bills",
+        json={
+            "bill_number": f"PY-INV2-{tag}",
+            "doc_type": "gst_tax_invoice",
+            "is_gst": True,
+            "client_id": customer_id,
+            "bill_date": "2026-12-12",
+            "items": [{"product_id": product_id, "description": "Scanner", "quantity": 5, "rate": 1550, "tax_rate": 18}],
+        },
+        headers=adm_h,
+    )
+    assert b2.status_code == 201, b2.text
+    b2_id = b2.json()["id"]
+    erp_ctx["created_bills"].append(b2_id)
+    assert float(c.get("/api/v1/products/", params={"search": f"SCAN-{tag}"}, headers=adm_h).json()[0]["current_stock"]) == 10.0
+
+    # First edit: qty 5 -> 3 (stock must be 12.0)
+    e1 = c.put(
+        f"/api/v1/billing/bills/{b2_id}",
+        json={
+            "doc_type": "gst_tax_invoice",
+            "is_gst": True,
+            "client_id": customer_id,
+            "bill_date": "2026-12-12",
+            "items": [{"product_id": product_id, "description": "Scanner", "quantity": 3, "rate": 1550, "tax_rate": 18}],
+        },
+        headers=adm_h,
+    )
+    assert e1.status_code == 200, e1.text
+    assert float(c.get("/api/v1/products/", params={"search": f"SCAN-{tag}"}, headers=adm_h).json()[0]["current_stock"]) == 12.0
+
+    # Second edit: qty 3 -> 2 (stock must be 13.0, not double-reversed)
+    e2 = c.put(
+        f"/api/v1/billing/bills/{b2_id}",
+        json={
+            "doc_type": "gst_tax_invoice",
+            "is_gst": True,
+            "client_id": customer_id,
+            "bill_date": "2026-12-12",
+            "items": [{"product_id": product_id, "description": "Scanner", "quantity": 2, "rate": 1550, "tax_rate": 18}],
+        },
+        headers=adm_h,
+    )
+    assert e2.status_code == 200, e2.text
+    assert float(c.get("/api/v1/products/", params={"search": f"SCAN-{tag}"}, headers=adm_h).json()[0]["current_stock"]) == 13.0
+
+    # Cancel after multi-edit: stock must return cleanly to 15.0
+    c2 = c.post(f"/api/v1/billing/bills/{b2_id}/cancel", json={"reason": "Test cancel"}, headers=adm_h)
+    assert c2.status_code == 200
+    assert float(c.get("/api/v1/products/", params={"search": f"SCAN-{tag}"}, headers=adm_h).json()[0]["current_stock"]) == 15.0
 
     # 10. Verify local backup archive ZIP export works end-to-end
     bak = c.post(

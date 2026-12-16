@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext, useState } from 'react';
+import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from 'react';
 import type { AuditActor } from '../types/api';
 
 type AuditHoverState = {
@@ -29,13 +29,18 @@ function formatAuditTime(value: string) {
 export function AuditHoverProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuditHoverState>({ actor: null, recordLabel: '', visible: false });
 
+  const showAudit = useCallback((actor: AuditActor | null, recordLabel = 'Record') => {
+    setState({ actor, recordLabel, visible: true });
+  }, []);
+
+  const hideAudit = useCallback(() => {
+    setState((current) => (current.visible ? { ...current, visible: false } : current));
+  }, []);
+
+  const contextValue = useMemo(() => ({ showAudit, hideAudit }), [showAudit, hideAudit]);
+
   return (
-    <AuditHoverContext.Provider
-      value={{
-        showAudit: (actor, recordLabel = 'Record') => setState({ actor, recordLabel, visible: true }),
-        hideAudit: () => setState((current) => ({ ...current, visible: false })),
-      }}
-    >
+    <AuditHoverContext.Provider value={contextValue}>
       {children}
       <div
         className={`pointer-events-none fixed bottom-2 left-2 z-[90] max-w-[min(280px,calc(100vw-1rem))] rounded-md border border-white/10 bg-graphite/90 px-2 py-1 text-[10px] font-semibold leading-tight text-white/80 shadow-md backdrop-blur transition-opacity duration-100 ${state.visible ? 'opacity-100' : 'opacity-0'}`}

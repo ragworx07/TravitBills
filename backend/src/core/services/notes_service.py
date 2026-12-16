@@ -58,7 +58,7 @@ class NotesService:
             note.priority = note_data.priority
             stored_attachments: list[dict] = []
             for attachment in note_data.attachments:
-                stored = self._store_attachment(user.id, attachment)
+                stored = self._store_attachment(user.id, attachment, allowed_paths=existing_storage_paths)
                 stored_attachments.append(stored)
                 if stored.get("storage_bucket") and stored.get("storage_path"):
                     incoming_storage_paths.add((str(stored["storage_bucket"]), str(stored["storage_path"])))
@@ -155,15 +155,47 @@ class NotesService:
                     paths.add((attachment.storage_bucket, attachment.storage_path))
         return paths
 
-    def _store_attachment(self, user_id: int, attachment: NoteAttachment) -> dict:
+    def _store_attachment(
+        self,
+        user_id: int,
+        attachment: NoteAttachment,
+        *,
+        allowed_paths: set[tuple[str, str]] | None = None,
+    ) -> dict:
         if attachment.storage_bucket and attachment.storage_path:
+            bucket = attachment.storage_bucket.strip()
+            path = attachment.storage_path.strip()
+            allowed = allowed_paths or set()
+            is_owned_note_path = (
+                ".." not in path.split("/")
+                and not path.startswith("/")
+                and path.startswith(f"notes/{user_id}/")
+                and bucket in {storage_service.notes_bucket, "__local_note_files__"}
+            )
+            if (bucket, path) not in allowed and not is_owned_note_path:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Attachment storage path does not belong to your account",
+                )
             stored = attachment.model_dump(by_alias=False)
             stored["data_url"] = ""
             return stored
 
         if attachment.data_url.startswith("data:") and ";base64," in attachment.data_url:
             header, encoded = attachment.data_url.split(",", 1)
-            content = base64.b64decode(encoded)
+            # Fast pre-decode size guard to avoid excessive memory allocation
+            if len(encoded) > (self.MAX_ATTACHMENT_BYTES * 4 // 3) + 16:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=f"{attachment.name} exceeds the 6 MB note attachment limit",
+                )
+            try:
+                content = base64.b64decode(encoded, validate=True)
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Invalid attachment encoding for {attachment.name}",
+                ) from exc
             if len(content) > self.MAX_ATTACHMENT_BYTES:
                 raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=f"{attachment.name} exceeds the 6 MB note attachment limit")
             content_type = header.removeprefix("data:").split(";", 1)[0] or attachment.type

@@ -2,7 +2,7 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from src.api.rest.dependencies import get_db, require_permission
 from src.core.services.calculation_service import q2, to_decimal
@@ -43,12 +43,26 @@ def _compute_pl_and_trends(
     *,
     date_from: date | None = None,
     date_to: date | None = None,
+    bills: list[Bill] | None = None,
+    products: dict[int, MaterialMaster] | None = None,
 ) -> dict:
-    bills = db.query(Bill).filter(Bill.deleted_at == None, Bill.cancelled_at == None).all()
+    if bills is None:
+        bills = (
+            db.query(Bill)
+            .options(selectinload(Bill.items))
+            .filter(Bill.deleted_at == None, Bill.cancelled_at == None)
+            .all()
+        )
     purchases = db.query(PurchaseBill).filter(PurchaseBill.deleted_at == None, PurchaseBill.cancelled_at == None).all()
     expenses = db.query(OfficeExpense).filter(OfficeExpense.deleted_at == None).all()
-    payments = db.query(BillPayment).filter(BillPayment.deleted_at == None).all()
-    products = {p.id: p for p in db.query(MaterialMaster).all()}
+    payments = (
+        db.query(BillPayment)
+        .join(Bill, Bill.id == BillPayment.bill_id)
+        .filter(BillPayment.deleted_at == None, Bill.deleted_at == None, Bill.cancelled_at == None)
+        .all()
+    )
+    if products is None:
+        products = {p.id: p for p in db.query(MaterialMaster).all()}
 
     gross_sales_incl = Decimal("0")
     gross_sales_ex_gst = Decimal("0")
@@ -229,14 +243,24 @@ async def get_gst_summary(
     db: Session = Depends(get_db),
     _: User = Depends(require_permission("gst_reports_view")),
 ):
-    bills = (
+    bills_q = (
         db.query(Bill)
+        .options(selectinload(Bill.items))
         .filter(Bill.deleted_at == None, Bill.cancelled_at == None)
-        .order_by(Bill.bill_date.desc(), Bill.id.desc())
-        .all()
     )
-    purchases = db.query(PurchaseBill).filter(PurchaseBill.deleted_at == None, PurchaseBill.cancelled_at == None).all()
-    expenses = db.query(OfficeExpense).filter(OfficeExpense.deleted_at == None).all()
+    purchases_q = db.query(PurchaseBill).filter(PurchaseBill.deleted_at == None, PurchaseBill.cancelled_at == None)
+    expenses_q = db.query(OfficeExpense).filter(OfficeExpense.deleted_at == None)
+    if date_from:
+        bills_q = bills_q.filter(Bill.bill_date >= date_from)
+        purchases_q = purchases_q.filter(PurchaseBill.purchase_date >= date_from)
+        expenses_q = expenses_q.filter(OfficeExpense.date >= date_from)
+    if date_to:
+        bills_q = bills_q.filter(Bill.bill_date <= date_to)
+        purchases_q = purchases_q.filter(PurchaseBill.purchase_date <= date_to)
+        expenses_q = expenses_q.filter(OfficeExpense.date <= date_to)
+    bills = bills_q.order_by(Bill.bill_date.desc(), Bill.id.desc()).all()
+    purchases = purchases_q.all()
+    expenses = expenses_q.all()
 
     gst_sales_taxable = Decimal("0")
     non_gst_sales_total = Decimal("0")
@@ -379,9 +403,15 @@ async def get_finance_analytics(
     db: Session = Depends(get_db),
     _: User = Depends(require_permission("finance_dashboard_view")),
 ):
-    pl_data = _compute_pl_and_trends(db, date_from=date_from, date_to=date_to)
-    bills = db.query(Bill).filter(Bill.deleted_at == None, Bill.cancelled_at == None).all()
-    products = {p.id: p for p in db.query(MaterialMaster).filter(MaterialMaster.active == True).all()}  # noqa: E712
+    bills = (
+        db.query(Bill)
+        .options(selectinload(Bill.items))
+        .filter(Bill.deleted_at == None, Bill.cancelled_at == None)
+        .all()
+    )
+    all_products = {p.id: p for p in db.query(MaterialMaster).all()}
+    pl_data = _compute_pl_and_trends(db, date_from=date_from, date_to=date_to, bills=bills, products=all_products)
+    products = {pid: p for pid, p in all_products.items() if p.active}
 
     prod_map: dict[tuple[int | None, str], dict] = {}
     cust_map: dict[tuple[int | None, str], dict] = {}

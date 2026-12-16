@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { SectionCard } from '../components/SectionCard';
 import { api } from '../services/api';
+import { localDateKey } from '../utils/format';
 
 function money(val: number | undefined | null) {
   return `₹${Number(val || 0).toLocaleString('en-IN', {
@@ -15,7 +16,7 @@ function money(val: number | undefined | null) {
 export function ProfitLossPage() {
   const today = new Date();
   const defaultFrom = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`;
-  const defaultTo = today.toISOString().slice(0, 10);
+  const defaultTo = localDateKey(today);
 
   const [dateFrom, setDateFrom] = useState(defaultFrom);
   const [dateTo, setDateTo] = useState(defaultTo);
