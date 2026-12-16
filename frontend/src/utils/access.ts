@@ -58,61 +58,62 @@ export interface PermissionDefinition {
   label: string;
   description: string;
   category: PermissionCategory;
+  module: string;
 }
 
 export const permissionDefinitions: PermissionDefinition[] = [
-  // Navigation Access
-  { key: 'tab_billing', label: 'Billing Workspace', description: 'Access the General Billing landing workspace.', category: 'Navigation Access' },
-  { key: 'tab_all_bills', label: 'All Bills', description: 'Access the shared All Bills register and invoice search.', category: 'Navigation Access' },
-  { key: 'tab_inventory', label: 'Inventory Dashboard', description: 'Access Inventory Management overview.', category: 'Navigation Access' },
-  { key: 'tab_products', label: 'Product Details', description: 'Access Product catalog tab.', category: 'Navigation Access' },
-  { key: 'tab_suppliers', label: 'Supplier Details', description: 'Access Supplier directory tab.', category: 'Navigation Access' },
-  { key: 'tab_purchase_bills', label: 'Purchase Bills', description: 'Access Purchase Bills tab.', category: 'Navigation Access' },
-  { key: 'tab_stock', label: 'Stock Management', description: 'Access Stock adjustments and movement history.', category: 'Navigation Access' },
-  { key: 'tab_finance', label: 'Finance Dashboard', description: 'Access Finance Dashboard and expenses.', category: 'Navigation Access' },
-  { key: 'tab_profit_loss', label: 'Profit & Loss', description: 'Access Profit & Loss statement.', category: 'Navigation Access' },
-  { key: 'tab_gst', label: 'GST Filing Details', description: 'Access GST summaries and invoice register.', category: 'Navigation Access' },
-  { key: 'tab_analytics', label: 'Analytics', description: 'Access Financial and Inventory Analytics charts.', category: 'Navigation Access' },
-  { key: 'tab_reports', label: 'Reports', description: 'Access Unified Business Reports & Exports.', category: 'Navigation Access' },
-  { key: 'tab_settings', label: 'Settings', description: 'Access General Settings, Preferences, Updates & Backup.', category: 'Navigation Access' },
-  { key: 'tab_org_settings', label: 'Organization Settings', description: 'Access nested Organization Details, Users, Roles & Audit.', category: 'Navigation Access' },
+  // 1. Navigation Access (exact sidebar order)
+  { key: 'tab_billing', label: 'Billing Workspace', description: 'Access the General Billing landing workspace.', category: 'Navigation Access', module: 'Billing' },
+  { key: 'tab_all_bills', label: 'All Bills', description: 'Access the shared All Bills register and invoice search.', category: 'Navigation Access', module: 'Billing' },
+  { key: 'tab_inventory', label: 'Inventory Dashboard', description: 'Access Inventory Management overview.', category: 'Navigation Access', module: 'Inventory' },
+  { key: 'tab_products', label: 'Product Details', description: 'Access Product catalog tab.', category: 'Navigation Access', module: 'Inventory' },
+  { key: 'tab_suppliers', label: 'Supplier Details', description: 'Access Supplier directory tab.', category: 'Navigation Access', module: 'Inventory' },
+  { key: 'tab_purchase_bills', label: 'Purchase Bills', description: 'Access Purchase Bills tab.', category: 'Navigation Access', module: 'Inventory' },
+  { key: 'tab_stock', label: 'Stock Management', description: 'Access Stock adjustments and movement history.', category: 'Navigation Access', module: 'Inventory' },
+  { key: 'tab_finance', label: 'Finance Dashboard', description: 'Access Finance Dashboard and expenses.', category: 'Navigation Access', module: 'Finance' },
+  { key: 'tab_profit_loss', label: 'Profit & Loss', description: 'Access Profit & Loss statement.', category: 'Navigation Access', module: 'Finance' },
+  { key: 'tab_gst', label: 'GST Filing Details', description: 'Access GST summaries and invoice register.', category: 'Navigation Access', module: 'Finance' },
+  { key: 'tab_analytics', label: 'Analytics', description: 'Access Financial and Inventory Analytics charts.', category: 'Navigation Access', module: 'Finance' },
+  { key: 'tab_reports', label: 'Reports', description: 'Access Unified Business Reports & Exports.', category: 'Navigation Access', module: 'Finance' },
+  { key: 'tab_settings', label: 'Settings', description: 'Access General Settings, Preferences, Updates & Backup.', category: 'Navigation Access', module: 'Settings' },
+  { key: 'tab_org_settings', label: 'Organization Settings', description: 'Access nested Organization Details, Users, Roles & Audit.', category: 'Navigation Access', module: 'Organization' },
 
-  // Billing & Customers (workflow order)
-  { key: 'bill_create', label: 'Create Sales Invoices', description: 'Create GST and Non-GST bills.', category: 'Billing & Customers' },
-  { key: 'bill_edit', label: 'Edit Draft / Open Invoices', description: 'Modify existing non-cancelled invoices.', category: 'Billing & Customers' },
-  { key: 'bill_price_override', label: 'Override Product Price', description: 'Edit unit rate on an invoice line item.', category: 'Billing & Customers' },
-  { key: 'bill_discount_apply', label: 'Apply Discounts', description: 'Apply line-item and invoice-level discounts.', category: 'Billing & Customers' },
-  { key: 'bill_print', label: 'Print & Export Invoices', description: 'Print GST Tax Invoice / Non-GST Receipt.', category: 'Billing & Customers' },
-  { key: 'bill_payment_record', label: 'Record Customer Payments', description: 'Record collections against open sales bills.', category: 'Billing & Customers' },
-  { key: 'customer_manage', label: 'Add & Edit Customers', description: 'Create and update customer records inline or in ledger.', category: 'Billing & Customers' },
-  { key: 'bill_cancel', label: 'Cancel Invoices', description: 'Cancel an invoice and reverse stock movements.', category: 'Billing & Customers' },
-  { key: 'customer_delete', label: 'Delete Customers', description: 'Archive/remove customer records.', category: 'Billing & Customers' },
+  // 2. Billing & Customers (workflow order)
+  { key: 'bill_create', label: 'Create Sales Invoices', description: 'Create GST and Non-GST bills.', category: 'Billing & Customers', module: 'Sales Invoices' },
+  { key: 'bill_edit', label: 'Edit Draft / Open Invoices', description: 'Modify existing non-cancelled invoices.', category: 'Billing & Customers', module: 'Sales Invoices' },
+  { key: 'bill_price_override', label: 'Override Product Price', description: 'Edit unit rate on an invoice line item.', category: 'Billing & Customers', module: 'Sales Invoices' },
+  { key: 'bill_discount_apply', label: 'Apply Discounts', description: 'Apply line-item and invoice-level discounts.', category: 'Billing & Customers', module: 'Sales Invoices' },
+  { key: 'bill_print', label: 'Print & Export Invoices', description: 'Print GST Tax Invoice / Non-GST Receipt.', category: 'Billing & Customers', module: 'Sales Invoices' },
+  { key: 'bill_cancel', label: 'Cancel Invoices', description: 'Cancel an invoice and reverse stock movements.', category: 'Billing & Customers', module: 'Sales Invoices' },
+  { key: 'bill_payment_record', label: 'Record Customer Payments', description: 'Record collections against open sales bills.', category: 'Billing & Customers', module: 'Customers' },
+  { key: 'customer_manage', label: 'Add & Edit Customers', description: 'Create and update customer records inline or in ledger.', category: 'Billing & Customers', module: 'Customers' },
+  { key: 'customer_delete', label: 'Delete Customers', description: 'Archive/remove customer records.', category: 'Billing & Customers', module: 'Customers' },
 
-  // Inventory & Purchasing (workflow order)
-  { key: 'product_manage', label: 'Add & Edit Products', description: 'Create and update product prices, GST, HSN & reorder levels.', category: 'Inventory & Purchasing' },
-  { key: 'product_toggle_active', label: 'Activate / Deactivate Products', description: 'Enable or archive products in catalog.', category: 'Inventory & Purchasing' },
-  { key: 'supplier_manage', label: 'Manage Suppliers', description: 'Create, edit, and toggle supplier accounts.', category: 'Inventory & Purchasing' },
-  { key: 'purchase_create', label: 'Create Purchase Bills', description: 'Save supplier purchase bills and increment stock.', category: 'Inventory & Purchasing' },
-  { key: 'purchase_payment_record', label: 'Record Supplier Payments', description: 'Record payments against supplier purchase bills.', category: 'Inventory & Purchasing' },
-  { key: 'stock_adjust', label: 'Post Stock Adjustments', description: 'Perform manual stock additions, deductions, or opening stock.', category: 'Inventory & Purchasing' },
-  { key: 'purchase_cancel', label: 'Cancel Purchase Bills', description: 'Cancel purchase bills and reverse received stock.', category: 'Inventory & Purchasing' },
+  // 3. Inventory & Purchasing (workflow order)
+  { key: 'product_manage', label: 'Add & Edit Products', description: 'Create and update product prices, GST, HSN & reorder levels.', category: 'Inventory & Purchasing', module: 'Products' },
+  { key: 'product_toggle_active', label: 'Activate / Deactivate Products', description: 'Enable or archive products in catalog.', category: 'Inventory & Purchasing', module: 'Products' },
+  { key: 'supplier_manage', label: 'Manage Suppliers', description: 'Create, edit, and toggle supplier accounts.', category: 'Inventory & Purchasing', module: 'Purchasing' },
+  { key: 'purchase_create', label: 'Create Purchase Bills', description: 'Save supplier purchase bills and increment stock.', category: 'Inventory & Purchasing', module: 'Purchasing' },
+  { key: 'purchase_payment_record', label: 'Record Supplier Payments', description: 'Record payments against supplier purchase bills.', category: 'Inventory & Purchasing', module: 'Purchasing' },
+  { key: 'purchase_cancel', label: 'Cancel Purchase Bills', description: 'Cancel purchase bills and reverse received stock.', category: 'Inventory & Purchasing', module: 'Purchasing' },
+  { key: 'stock_adjust', label: 'Post Stock Adjustments', description: 'Perform manual stock additions, deductions, or opening stock.', category: 'Inventory & Purchasing', module: 'Stock' },
 
-  // Finance & Compliance
-  { key: 'finance_dashboard_view', label: 'View Finance KPIs', description: 'View sales, purchases, receivables, and operating KPIs.', category: 'Finance & Compliance' },
-  { key: 'expense_manage', label: 'Manage Business Expenses', description: 'Add and edit operating business expenses.', category: 'Finance & Compliance' },
-  { key: 'expense_delete', label: 'Delete Business Expenses', description: 'Remove erroneous operating expense entries.', category: 'Finance & Compliance' },
-  { key: 'pl_view', label: 'View Profit & Loss', description: 'Access COGS, gross profit, and net profit calculations.', category: 'Finance & Compliance' },
-  { key: 'gst_reports_view', label: 'View GST Reports', description: 'Access CGST/SGST/IGST summaries and HSN breakups.', category: 'Finance & Compliance' },
-  { key: 'reports_export', label: 'Export & Print Reports', description: 'Download Excel/CSV/PDF reports across Finance.', category: 'Finance & Compliance' },
+  // 4. Finance & Compliance (workflow order)
+  { key: 'finance_dashboard_view', label: 'View Finance KPIs', description: 'View sales, purchases, receivables, and operating KPIs.', category: 'Finance & Compliance', module: 'Accounting' },
+  { key: 'expense_manage', label: 'Manage Business Expenses', description: 'Add and edit operating business expenses.', category: 'Finance & Compliance', module: 'Accounting' },
+  { key: 'expense_delete', label: 'Delete Business Expenses', description: 'Remove erroneous operating expense entries.', category: 'Finance & Compliance', module: 'Accounting' },
+  { key: 'pl_view', label: 'View Profit & Loss', description: 'Access COGS, gross profit, and net profit calculations.', category: 'Finance & Compliance', module: 'Compliance' },
+  { key: 'gst_reports_view', label: 'View GST Reports', description: 'Access CGST/SGST/IGST summaries and HSN breakups.', category: 'Finance & Compliance', module: 'Compliance' },
+  { key: 'reports_export', label: 'Export & Print Reports', description: 'Download Excel/CSV/PDF reports across Finance.', category: 'Finance & Compliance', module: 'Reports' },
 
-  // Settings & Organization
-  { key: 'settings_general_edit', label: 'Edit General Settings', description: 'Change numbering prefixes, tax defaults, and negative stock policy.', category: 'Settings & Organization' },
-  { key: 'org_details_edit', label: 'Edit Organization Profile', description: 'Update company name, GSTIN, address, bank & terms.', category: 'Settings & Organization' },
-  { key: 'user_manage', label: 'Manage Users', description: 'Create users, approve access, revoke or reset passwords.', category: 'Settings & Organization' },
-  { key: 'role_manage', label: 'Manage Roles & Permissions', description: 'Configure role permissions and custom role templates.', category: 'Settings & Organization' },
-  { key: 'audit_view', label: 'View Audit Logs', description: 'Inspect system-wide user audit history.', category: 'Settings & Organization' },
-  { key: 'backup_manage', label: 'Manage Data Backups', description: 'Configure backups, download archives, or upload to Google Drive.', category: 'Settings & Organization' },
-  { key: 'ai_query_use', label: 'Use AI Query Assistant', description: 'Ask natural-language queries across authorized tables.', category: 'Settings & Organization' },
+  // 5. Settings & Organization (workflow order)
+  { key: 'settings_general_edit', label: 'Edit General Settings', description: 'Change numbering prefixes, tax defaults, and negative stock policy.', category: 'Settings & Organization', module: 'Settings' },
+  { key: 'org_details_edit', label: 'Edit Organization Profile', description: 'Update company name, GSTIN, address, bank & terms.', category: 'Settings & Organization', module: 'Organization' },
+  { key: 'user_manage', label: 'Manage Users', description: 'Create users, approve access, revoke or reset passwords.', category: 'Settings & Organization', module: 'Access Control' },
+  { key: 'role_manage', label: 'Manage Roles & Permissions', description: 'Configure role permissions and custom role templates.', category: 'Settings & Organization', module: 'Access Control' },
+  { key: 'audit_view', label: 'View Audit Logs', description: 'Inspect system-wide user audit history.', category: 'Settings & Organization', module: 'Access Control' },
+  { key: 'backup_manage', label: 'Manage Data Backups', description: 'Configure backups, download archives, or upload to Google Drive.', category: 'Settings & Organization', module: 'System' },
+  { key: 'ai_query_use', label: 'Use AI Query Assistant', description: 'Ask natural-language queries across authorized tables.', category: 'Settings & Organization', module: 'AI Assistant' },
 ];
 
 export const allPermissionKeys: PermissionKey[] = permissionDefinitions.map((p) => p.key);
