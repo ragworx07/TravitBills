@@ -36,6 +36,7 @@ export function LoginPage() {
     try {
       await login(email.trim(), password);
       notify.success('Login successful.');
+      const from = (location.state as { from?: { pathname?: string; search?: string } } | null)?.from;
       const rawTarget = from?.pathname && from.pathname !== '/login' ? `${from.pathname}${from.search || ''}` : '/';
       const target = isSafeInternalPath(rawTarget) ? rawTarget : '/';
       navigate(target, { replace: true });
