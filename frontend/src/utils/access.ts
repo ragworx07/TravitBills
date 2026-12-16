@@ -77,25 +77,25 @@ export const permissionDefinitions: PermissionDefinition[] = [
   { key: 'tab_settings', label: 'Settings', description: 'Access General Settings, Preferences, Updates & Backup.', category: 'Navigation Access' },
   { key: 'tab_org_settings', label: 'Organization Settings', description: 'Access nested Organization Details, Users, Roles & Audit.', category: 'Navigation Access' },
 
-  // Billing & Customers
+  // Billing & Customers (workflow order)
   { key: 'bill_create', label: 'Create Sales Invoices', description: 'Create GST and Non-GST bills.', category: 'Billing & Customers' },
   { key: 'bill_edit', label: 'Edit Draft / Open Invoices', description: 'Modify existing non-cancelled invoices.', category: 'Billing & Customers' },
-  { key: 'bill_cancel', label: 'Cancel Invoices', description: 'Cancel an invoice and reverse stock movements.', category: 'Billing & Customers' },
   { key: 'bill_price_override', label: 'Override Product Price', description: 'Edit unit rate on an invoice line item.', category: 'Billing & Customers' },
   { key: 'bill_discount_apply', label: 'Apply Discounts', description: 'Apply line-item and invoice-level discounts.', category: 'Billing & Customers' },
   { key: 'bill_print', label: 'Print & Export Invoices', description: 'Print GST Tax Invoice / Non-GST Receipt.', category: 'Billing & Customers' },
   { key: 'bill_payment_record', label: 'Record Customer Payments', description: 'Record collections against open sales bills.', category: 'Billing & Customers' },
   { key: 'customer_manage', label: 'Add & Edit Customers', description: 'Create and update customer records inline or in ledger.', category: 'Billing & Customers' },
+  { key: 'bill_cancel', label: 'Cancel Invoices', description: 'Cancel an invoice and reverse stock movements.', category: 'Billing & Customers' },
   { key: 'customer_delete', label: 'Delete Customers', description: 'Archive/remove customer records.', category: 'Billing & Customers' },
 
-  // Inventory & Purchasing
+  // Inventory & Purchasing (workflow order)
   { key: 'product_manage', label: 'Add & Edit Products', description: 'Create and update product prices, GST, HSN & reorder levels.', category: 'Inventory & Purchasing' },
   { key: 'product_toggle_active', label: 'Activate / Deactivate Products', description: 'Enable or archive products in catalog.', category: 'Inventory & Purchasing' },
   { key: 'supplier_manage', label: 'Manage Suppliers', description: 'Create, edit, and toggle supplier accounts.', category: 'Inventory & Purchasing' },
   { key: 'purchase_create', label: 'Create Purchase Bills', description: 'Save supplier purchase bills and increment stock.', category: 'Inventory & Purchasing' },
-  { key: 'purchase_cancel', label: 'Cancel Purchase Bills', description: 'Cancel purchase bills and reverse received stock.', category: 'Inventory & Purchasing' },
   { key: 'purchase_payment_record', label: 'Record Supplier Payments', description: 'Record payments against supplier purchase bills.', category: 'Inventory & Purchasing' },
   { key: 'stock_adjust', label: 'Post Stock Adjustments', description: 'Perform manual stock additions, deductions, or opening stock.', category: 'Inventory & Purchasing' },
+  { key: 'purchase_cancel', label: 'Cancel Purchase Bills', description: 'Cancel purchase bills and reverse received stock.', category: 'Inventory & Purchasing' },
 
   // Finance & Compliance
   { key: 'finance_dashboard_view', label: 'View Finance KPIs', description: 'View sales, purchases, receivables, and operating KPIs.', category: 'Finance & Compliance' },
@@ -281,23 +281,50 @@ export function getCustomUserRoles(): UserCategoryDefinition[] {
   }
 }
 
-export function saveCustomUserRole(newRole: UserCategoryDefinition) {
+export function isBuiltInRole(role: string): boolean {
+  return role === 'owner' || role === 'administrator' || userCategories.some((c) => c.role === role);
+}
+
+export async function saveCustomUserRole(
+  newRole: UserCategoryDefinition,
+  initialPermissions?: PermissionKey[],
+): Promise<void> {
   if (typeof window === 'undefined') return;
   const current = getCustomUserRoles();
   const idx = current.findIndex((c) => c.role === newRole.role || (newRole.customId && c.customId === newRole.customId));
   if (idx >= 0) current[idx] = newRole;
   else current.push(newRole);
   window.localStorage.setItem(CUSTOM_ROLES_STORAGE_KEY, JSON.stringify(current));
+
+  const allPerms = getAllRolePermissions();
+  const nextPerms: RolePermissionsMap = initialPermissions
+    ? { ...allPerms, [newRole.role]: Array.from(new Set(initialPermissions)) }
+    : allPerms;
+  if (initialPermissions) {
+    window.localStorage.setItem(ROLE_PERMISSIONS_STORAGE_KEY, JSON.stringify(nextPerms));
+  }
   window.dispatchEvent(new Event('cido_permissions_updated'));
-  void api.updatePermissionsSettings({ custom_user_roles: current }).catch(() => {});
+  await api.updatePermissionsSettings({
+    custom_user_roles: current,
+    ...(initialPermissions ? { role_permissions: nextPerms } : {}),
+  });
 }
 
-export function deleteCustomUserRole(roleKey: string) {
+export async function deleteCustomUserRole(roleKey: string): Promise<void> {
   if (typeof window === 'undefined') return;
   const next = getCustomUserRoles().filter((c) => c.role !== roleKey && c.customId !== roleKey);
   window.localStorage.setItem(CUSTOM_ROLES_STORAGE_KEY, JSON.stringify(next));
+
+  const allPerms = getAllRolePermissions();
+  const nextPerms: RolePermissionsMap = { ...allPerms };
+  delete nextPerms[roleKey];
+  window.localStorage.setItem(ROLE_PERMISSIONS_STORAGE_KEY, JSON.stringify(nextPerms));
+
   window.dispatchEvent(new Event('cido_permissions_updated'));
-  void api.updatePermissionsSettings({ custom_user_roles: next }).catch(() => {});
+  await api.updatePermissionsSettings({
+    custom_user_roles: next,
+    role_permissions: nextPerms,
+  });
 }
 
 export function getAllUserCategories(): UserCategoryDefinition[] {
@@ -318,9 +345,9 @@ export function getAllRolePermissions(): RolePermissionsMap {
     if (!raw) return { ...defaultRolePermissions };
     const parsed = JSON.parse(raw) as Partial<RolePermissionsMap>;
     const merged: RolePermissionsMap = { ...defaultRolePermissions };
-    for (const key of Object.keys(defaultRolePermissions) as UserRole[]) {
-      if (Array.isArray(parsed[key])) {
-        merged[key] = parsed[key].filter((p): p is PermissionKey =>
+    for (const [key, value] of Object.entries(parsed)) {
+      if (Array.isArray(value)) {
+        merged[key] = value.filter((p): p is PermissionKey =>
           allPermissionKeys.includes(p as PermissionKey),
         );
       }
@@ -365,7 +392,7 @@ export function getRolePermissions(role?: UserRole | null): PermissionKey[] {
   return all[normalized] ?? defaultRolePermissions[normalized] ?? [];
 }
 
-export function saveRolePermissions(role: UserRole, permissions: PermissionKey[]) {
+export async function saveRolePermissions(role: UserRole, permissions: PermissionKey[]): Promise<void> {
   if (typeof window === 'undefined') return;
   const normalized = normalizedRole(role);
   if (!normalized || normalized === 'administrator') return;
@@ -373,24 +400,25 @@ export function saveRolePermissions(role: UserRole, permissions: PermissionKey[]
   const next = { ...all, [normalized]: Array.from(new Set(permissions)) };
   window.localStorage.setItem(ROLE_PERMISSIONS_STORAGE_KEY, JSON.stringify(next));
   window.dispatchEvent(new Event('cido_permissions_updated'));
-  void api.updatePermissionsSettings({ role_permissions: next }).catch(() => {});
+  await api.updatePermissionsSettings({ role_permissions: next });
 }
 
-export function resetRolePermissions(role?: UserRole) {
+export async function resetRolePermissions(role?: UserRole): Promise<void> {
   if (typeof window === 'undefined') return;
   if (!role) {
     window.localStorage.setItem(ROLE_PERMISSIONS_STORAGE_KEY, JSON.stringify(defaultRolePermissions));
     window.dispatchEvent(new Event('cido_permissions_updated'));
-    void api.updatePermissionsSettings({ role_permissions: defaultRolePermissions }).catch(() => {});
+    await api.updatePermissionsSettings({ role_permissions: defaultRolePermissions });
     return;
   }
   const normalized = normalizedRole(role);
   if (!normalized || normalized === 'administrator') return;
   const all = getAllRolePermissions();
-  const next = { ...all, [normalized]: [...defaultRolePermissions[normalized]] };
+  const fallback = defaultRolePermissions[normalized] ?? [];
+  const next = { ...all, [normalized]: [...fallback] };
   window.localStorage.setItem(ROLE_PERMISSIONS_STORAGE_KEY, JSON.stringify(next));
   window.dispatchEvent(new Event('cido_permissions_updated'));
-  void api.updatePermissionsSettings({ role_permissions: next }).catch(() => {});
+  await api.updatePermissionsSettings({ role_permissions: next });
 }
 
 export function hasPermission(role: UserRole | null | undefined, permission: PermissionKey): boolean {

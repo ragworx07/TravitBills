@@ -195,12 +195,12 @@ def resolve_audit_context(db: Session, records: list[tuple[str, int]]) -> dict[t
 def summarize_custom_role_changes(old: list, new: list) -> str | None:
     def role_id(item: object) -> str:
         if isinstance(item, dict):
-            return str(item.get("id") or item.get("value") or "")
+            return str(item.get("role") or item.get("customId") or item.get("id") or item.get("value") or "")
         return ""
 
     def role_name(item: object) -> str:
         if isinstance(item, dict):
-            return str(item.get("label") or item.get("name") or item.get("id") or "custom role")
+            return str(item.get("title") or item.get("label") or item.get("name") or item.get("role") or item.get("id") or "custom role")
         return "custom role"
 
     old_list = old if isinstance(old, list) else []

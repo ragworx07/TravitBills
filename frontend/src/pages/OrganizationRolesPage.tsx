@@ -1,21 +1,26 @@
-import { RotateCcw, Save, ShieldCheck } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Plus, RotateCcw, Save, Search, ShieldCheck, Trash2, X } from 'lucide-react';
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { SectionCard } from '../components/SectionCard';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
 import type { UserRole } from '../types/api';
 import {
+  deleteCustomUserRole,
   fetchAndSyncPermissionsSettings,
   getAllRolePermissions,
   getAllUserCategories,
   hasPermission,
+  isBuiltInRole,
   permissionDefinitions,
   resetRolePermissions,
+  saveCustomUserRole,
   saveRolePermissions,
   type PermissionCategory,
   type PermissionKey,
+  type UserCategoryDefinition,
 } from '../utils/access';
+import { getApiErrorMessage } from '../utils/errors';
 
 const CATEGORIES: PermissionCategory[] = [
   'Navigation Access',
@@ -25,35 +30,157 @@ const CATEGORIES: PermissionCategory[] = [
   'Settings & Organization',
 ];
 
+function useDialogLightDismiss(dialogRef: React.RefObject<HTMLDialogElement | null>, onClose: () => void) {
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if ('closedBy' in HTMLDialogElement.prototype) return;
+
+    const isOutside = (e: PointerEvent) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+
+    let pressedOutside = false;
+    const handlePointerDown = (e: PointerEvent) => {
+      pressedOutside = isOutside(e);
+    };
+    const handlePointerUp = (e: PointerEvent) => {
+      if (pressedOutside && isOutside(e)) {
+        onClose();
+      }
+      pressedOutside = false;
+    };
+
+    dialog.addEventListener('pointerdown', handlePointerDown);
+    dialog.addEventListener('pointerup', handlePointerUp);
+    return () => {
+      dialog.removeEventListener('pointerdown', handlePointerDown);
+      dialog.removeEventListener('pointerup', handlePointerUp);
+    };
+  }, [dialogRef, onClose]);
+}
+
+function slugifyRoleKey(title: string): string {
+  return title
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 44);
+}
+
 export function OrganizationRolesPage() {
   const { user } = useAuth();
   const notify = useNotify();
   const canEdit = hasPermission(user?.role, 'role_manage');
 
-  const roles = getAllUserCategories();
-  const [selectedRole, setSelectedRole] = useState<UserRole>(roles[0]?.role || 'client_manager');
+  const [roles, setRoles] = useState<UserCategoryDefinition[]>(() => getAllUserCategories());
+  const [selectedRole, setSelectedRole] = useState<UserRole>(() => getAllUserCategories()[0]?.role || 'client_manager');
   const [rolePermsMap, setRolePermsMap] = useState(() => getAllRolePermissions());
+  const [savedRolePermsMap, setSavedRolePermsMap] = useState(() => getAllRolePermissions());
   const [search, setSearch] = useState('');
+  const [activeCategory, setActiveCategory] = useState<'all' | PermissionCategory>('all');
+  const [saving, setSaving] = useState(false);
+
+  // Add Role modal state
+  const addDialogRef = useRef<HTMLDialogElement | null>(null);
+  const addTitleId = useId();
+  const [addOpen, setAddOpen] = useState(false);
+  const [newRoleTitle, setNewRoleTitle] = useState('');
+  const [newRoleBadge, setNewRoleBadge] = useState('');
+  const [newRoleSubtitle, setNewRoleSubtitle] = useState('');
+  const [cloneFromRole, setCloneFromRole] = useState<string>('supervisor');
+  const [creatingRole, setCreatingRole] = useState(false);
+
+  // Delete Custom Role confirm modal state
+  const deleteDialogRef = useRef<HTMLDialogElement | null>(null);
+  const deleteTitleId = useId();
+  const [roleToDelete, setRoleToDelete] = useState<UserCategoryDefinition | null>(null);
+  const [deletingRole, setDeletingRole] = useState(false);
 
   useEffect(() => {
     void fetchAndSyncPermissionsSettings().then(() => {
-      setRolePermsMap(getAllRolePermissions());
+      const latestRoles = getAllUserCategories();
+      const latestPerms = getAllRolePermissions();
+      setRoles(latestRoles);
+      setRolePermsMap(latestPerms);
+      setSavedRolePermsMap(latestPerms);
     });
   }, []);
 
-  const currentKeys = rolePermsMap[selectedRole] || [];
+  useEffect(() => {
+    const dialog = addDialogRef.current;
+    if (!dialog) return;
+    if (addOpen && !dialog.open) {
+      dialog.showModal();
+    } else if (!addOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [addOpen]);
+
+  useEffect(() => {
+    const dialog = deleteDialogRef.current;
+    if (!dialog) return;
+    if (roleToDelete && !dialog.open) {
+      dialog.showModal();
+    } else if (!roleToDelete && dialog.open) {
+      dialog.close();
+    }
+  }, [roleToDelete]);
+
+  useDialogLightDismiss(addDialogRef, () => setAddOpen(false));
+  useDialogLightDismiss(deleteDialogRef, () => setRoleToDelete(null));
+
+  const selectedRoleDef = useMemo(
+    () => roles.find((r) => r.role === selectedRole) ?? roles[0],
+    [roles, selectedRole],
+  );
+
+  const currentKeys = useMemo(() => rolePermsMap[selectedRole] || [], [rolePermsMap, selectedRole]);
+  const savedKeys = useMemo(() => savedRolePermsMap[selectedRole] || [], [savedRolePermsMap, selectedRole]);
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (currentKeys.length !== savedKeys.length) return true;
+    const savedSet = new Set(savedKeys);
+    return currentKeys.some((k) => !savedSet.has(k));
+  }, [currentKeys, savedKeys]);
+
+  const categoryCounts = useMemo(() => {
+    const currentSet = new Set(currentKeys);
+    const map: Record<PermissionCategory, { enabled: number; total: number }> = {
+      'Navigation Access': { enabled: 0, total: 0 },
+      'Billing & Customers': { enabled: 0, total: 0 },
+      'Inventory & Purchasing': { enabled: 0, total: 0 },
+      'Finance & Compliance': { enabled: 0, total: 0 },
+      'Settings & Organization': { enabled: 0, total: 0 },
+    };
+    for (const perm of permissionDefinitions) {
+      map[perm.category].total += 1;
+      if (currentSet.has(perm.key)) {
+        map[perm.category].enabled += 1;
+      }
+    }
+    return map;
+  }, [currentKeys]);
 
   const grouped = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return CATEGORIES.map((cat) => ({
-      category: cat,
-      items: permissionDefinitions.filter(
-        (p) =>
-          p.category === cat &&
-          (!q || p.label.toLowerCase().includes(q) || p.description.toLowerCase().includes(q) || p.key.includes(q)),
-      ),
-    })).filter((g) => g.items.length > 0);
-  }, [search]);
+    const visibleCategories = activeCategory === 'all' ? CATEGORIES : [activeCategory];
+    return visibleCategories
+      .map((cat) => ({
+        category: cat,
+        items: permissionDefinitions.filter(
+          (p) =>
+            p.category === cat &&
+            (!q ||
+              p.label.toLowerCase().includes(q) ||
+              p.description.toLowerCase().includes(q) ||
+              p.key.toLowerCase().includes(q)),
+        ),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [activeCategory, search]);
 
   function toggleKey(key: PermissionKey) {
     if (!canEdit) return;
@@ -61,6 +188,19 @@ export function OrganizationRolesPage() {
       const existing = prev[selectedRole] || [];
       const next = existing.includes(key) ? existing.filter((k) => k !== key) : [...existing, key];
       return { ...prev, [selectedRole]: next };
+    });
+  }
+
+  function setCategorySelection(category: PermissionCategory, enable: boolean) {
+    if (!canEdit) return;
+    const catKeys = permissionDefinitions.filter((p) => p.category === category).map((p) => p.key);
+    setRolePermsMap((prev) => {
+      const existing = new Set(prev[selectedRole] || []);
+      for (const k of catKeys) {
+        if (enable) existing.add(k);
+        else existing.delete(k);
+      }
+      return { ...prev, [selectedRole]: Array.from(existing) };
     });
   }
 
@@ -80,135 +220,565 @@ export function OrganizationRolesPage() {
     }));
   }
 
-  function handleSave() {
-    saveRolePermissions(selectedRole, rolePermsMap[selectedRole] || []);
-    notify.success(`Saved ${currentKeys.length} permissions for role.`);
+  async function handleSave() {
+    if (!canEdit) return;
+    setSaving(true);
+    try {
+      const nextPerms = rolePermsMap[selectedRole] || [];
+      await saveRolePermissions(selectedRole, nextPerms);
+      setSavedRolePermsMap((prev) => ({ ...prev, [selectedRole]: [...nextPerms] }));
+      notify.success(`Saved ${nextPerms.length} permissions for ${selectedRoleDef?.title ?? selectedRole}.`);
+    } catch (err) {
+      notify.error(getApiErrorMessage(err, 'Failed to save role permissions'));
+    } finally {
+      setSaving(false);
+    }
   }
 
-  function handleReset() {
-    resetRolePermissions(selectedRole);
-    setRolePermsMap(getAllRolePermissions());
-    notify.success('Role permissions reset to defaults.');
+  async function handleReset() {
+    if (!canEdit) return;
+    setSaving(true);
+    try {
+      await resetRolePermissions(selectedRole);
+      const updated = getAllRolePermissions();
+      setRolePermsMap(updated);
+      setSavedRolePermsMap(updated);
+      notify.success('Role permissions reset to defaults.');
+    } catch (err) {
+      notify.error(getApiErrorMessage(err, 'Failed to reset role permissions'));
+    } finally {
+      setSaving(false);
+    }
   }
+
+  function openAddModal() {
+    setNewRoleTitle('');
+    setNewRoleBadge('');
+    setNewRoleSubtitle('');
+    setCloneFromRole('supervisor');
+    setAddOpen(true);
+  }
+
+  async function handleCreateRole(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!canEdit) return;
+    const title = newRoleTitle.trim();
+    const roleSlug = slugifyRoleKey(title);
+    if (!title || !roleSlug) {
+      notify.error('Please enter a valid role title.');
+      return;
+    }
+    if (roles.some((r) => r.role === roleSlug) || roleSlug === 'owner' || roleSlug === 'administrator') {
+      notify.error(`A role with key "${roleSlug}" already exists.`);
+      return;
+    }
+
+    const badgeText = (newRoleBadge.trim() || title.split(/\s+/)[0] || 'Custom').slice(0, 14);
+    const subtitle = newRoleSubtitle.trim() || 'Custom organization role';
+    const initialPermissions: PermissionKey[] =
+      cloneFromRole === 'empty' ? [] : [...(rolePermsMap[cloneFromRole] || [])];
+
+    const newRoleDef: UserCategoryDefinition = {
+      role: roleSlug,
+      title,
+      subtitle,
+      badgeText,
+      summary: subtitle,
+      highlights: ['Custom Role'],
+      accentBg: 'bg-indigo-50',
+      accentText: 'text-indigo-700',
+      isCustom: true,
+      customId: roleSlug,
+    };
+
+    setCreatingRole(true);
+    try {
+      await saveCustomUserRole(newRoleDef, initialPermissions);
+      const latestRoles = getAllUserCategories();
+      const latestPerms = getAllRolePermissions();
+      setRoles(latestRoles);
+      setRolePermsMap(latestPerms);
+      setSavedRolePermsMap(latestPerms);
+      setSelectedRole(roleSlug);
+      setAddOpen(false);
+      notify.success(`Created custom role "${title}".`);
+    } catch (err) {
+      notify.error(getApiErrorMessage(err, 'Failed to create custom role'));
+    } finally {
+      setCreatingRole(false);
+    }
+  }
+
+  async function handleConfirmDeleteRole() {
+    if (!canEdit || !roleToDelete) return;
+    setDeletingRole(true);
+    try {
+      const deletedTitle = roleToDelete.title;
+      const deletedKey = roleToDelete.role;
+      await deleteCustomUserRole(deletedKey);
+      const latestRoles = getAllUserCategories();
+      const latestPerms = getAllRolePermissions();
+      setRoles(latestRoles);
+      setRolePermsMap(latestPerms);
+      setSavedRolePermsMap(latestPerms);
+      if (selectedRole === deletedKey) {
+        setSelectedRole(latestRoles[0]?.role || 'client_manager');
+      }
+      setRoleToDelete(null);
+      notify.success(`Deleted custom role "${deletedTitle}".`);
+    } catch (err) {
+      notify.error(getApiErrorMessage(err, 'Failed to delete custom role'));
+    } finally {
+      setDeletingRole(false);
+    }
+  }
+
+  const generatedSlug = slugifyRoleKey(newRoleTitle);
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+      {/* Page Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
           <p className="text-xs font-bold uppercase tracking-widest text-clay">Settings / Organization / Roles</p>
           <h1 className="font-display text-2xl font-bold text-graphite sm:text-3xl">Roles & Permissions</h1>
-          <p className="text-sm text-muted">
-            Configure the 43 granular ERP permissions enforced across API endpoints and frontend views. Owner and Administrator always hold full access.
+          <p className="mt-1 text-sm text-muted">
+            Configure the {permissionDefinitions.length} granular ERP permissions enforced across API endpoints and frontend views. Owner and Administrator always hold full access.
           </p>
         </div>
+
         {canEdit && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handleReset}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-bold text-graphite hover:bg-sand/40"
+              onClick={openAddModal}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-clay/30 bg-clay/10 px-3.5 text-xs font-bold text-clay transition hover:bg-clay/15"
+            >
+              <Plus className="h-3.5 w-3.5" /> Add Role
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleReset()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 text-xs font-bold text-graphite transition hover:bg-sand/40 disabled:opacity-50"
             >
               <RotateCcw className="h-3.5 w-3.5" /> Reset Role
             </button>
             <button
               type="button"
-              onClick={handleSave}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-clay px-4 py-2 text-xs font-bold text-white hover:bg-graphite"
+              disabled={saving}
+              onClick={() => void handleSave()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-clay px-4 text-xs font-bold text-white shadow-sm transition hover:bg-graphite disabled:opacity-50"
             >
-              <Save className="h-3.5 w-3.5" /> Save Permissions
+              <Save className="h-3.5 w-3.5" />
+              {saving ? 'Saving...' : hasUnsavedChanges ? 'Save Permissions *' : 'Save Permissions'}
             </button>
           </div>
         )}
       </div>
 
-      {/* Role Picker */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      {/* Role Picker Grid */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {roles.map((r) => {
           const active = r.role === selectedRole;
           const count = (rolePermsMap[r.role] || []).length;
+          const pct = Math.round((count / permissionDefinitions.length) * 100);
+          const custom = Boolean(r.isCustom || !isBuiltInRole(r.role));
           return (
-            <button
+            <div
               key={r.role}
-              type="button"
-              onClick={() => setSelectedRole(r.role)}
-              className={`rounded-2xl border p-3.5 text-left transition ${
-                active ? 'border-clay bg-clay/10 ring-2 ring-clay/30' : 'border-line bg-white hover:border-clay/50'
+              className={`group relative flex flex-col justify-between rounded-2xl border p-4 transition ${
+                active
+                  ? 'border-clay bg-clay/5 ring-2 ring-clay/25 shadow-sm'
+                  : 'border-line bg-white hover:border-clay/40 hover:shadow-xs'
               }`}
             >
-              <div className="flex items-center justify-between">
-                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${r.accentBg} ${r.accentText}`}>
-                  {r.badgeText}
-                </span>
-                <span className="text-[11px] font-bold text-muted">{count}/{permissionDefinitions.length}</span>
+              <button
+                type="button"
+                onClick={() => setSelectedRole(r.role)}
+                className="flex flex-1 flex-col text-left focus:outline-none"
+              >
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold ${r.accentBg} ${r.accentText}`}>
+                    {r.badgeText}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-bold tabular-nums text-muted">
+                      {count}/{permissionDefinitions.length}
+                    </span>
+                    {custom && canEdit && <span className="w-5" aria-hidden="true" />}
+                  </div>
+                </div>
+
+                <p className="mt-2.5 text-sm font-extrabold leading-snug text-graphite">{r.title}</p>
+                <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-muted">{r.subtitle}</p>
+              </button>
+
+              {custom && canEdit && (
+                <button
+                  type="button"
+                  title={`Delete ${r.title}`}
+                  aria-label={`Delete custom role ${r.title}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRoleToDelete(r);
+                  }}
+                  className="absolute right-3 top-3.5 rounded-lg p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+
+              <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${active ? 'bg-clay' : 'bg-slate-300'}`}
+                  style={{ width: `${pct}%` }}
+                />
               </div>
-              <p className="mt-2 text-sm font-extrabold text-graphite">{r.title}</p>
-              <p className="mt-0.5 text-[11px] text-muted">{r.subtitle}</p>
-            </button>
+            </div>
           );
         })}
       </div>
 
+      {/* Permissions Matrix Card */}
       <SectionCard
-        title={`Permissions for ${roles.find((r) => r.role === selectedRole)?.title ?? selectedRole} (${currentKeys.length}/${permissionDefinitions.length})`}
+        title={`Permissions for ${selectedRoleDef?.title ?? selectedRole}`}
+        description={
+          hasUnsavedChanges
+            ? `${currentKeys.length} of ${permissionDefinitions.length} enabled — Unsaved changes`
+            : `${currentKeys.length} of ${permissionDefinitions.length} permissions enabled`
+        }
         action={
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter permissions..."
-              className="rounded-xl border border-line bg-white px-3 py-1.5 text-xs"
-            />
+          <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+            <div className="relative min-w-[200px] flex-1 sm:w-60 sm:flex-initial">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Filter permissions..."
+                className="h-9 w-full rounded-xl border border-line bg-white pl-8 pr-8 text-xs font-medium text-graphite placeholder:text-slate-400"
+              />
+              {search && (
+                <button
+                  type="button"
+                  aria-label="Clear permission filter"
+                  onClick={() => setSearch('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-graphite"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
             {canEdit && (
-              <>
-                <button type="button" onClick={selectAll} className="rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-bold">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={selectAll}
+                  className="inline-flex h-9 items-center rounded-xl border border-line bg-white px-3 text-xs font-bold text-graphite transition hover:bg-slate-50"
+                >
                   Enable All
                 </button>
-                <button type="button" onClick={clearAll} className="rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-bold text-rose-700">
+                <button
+                  type="button"
+                  onClick={clearAll}
+                  className="inline-flex h-9 items-center rounded-xl border border-rose-200 bg-rose-50/50 px-3 text-xs font-bold text-rose-700 transition hover:bg-rose-50"
+                >
                   Clear All
                 </button>
-              </>
+              </div>
             )}
           </div>
         }
       >
-        <div className="space-y-6">
-          {grouped.map((group) => (
-            <div key={group.category}>
-              <h3 className="mb-2.5 flex items-center gap-2 text-xs font-black uppercase tracking-wider text-clay">
-                <ShieldCheck className="h-4 w-4" />
-                {group.category}
-              </h3>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                {group.items.map((perm) => {
-                  const checked = currentKeys.includes(perm.key);
-                  return (
-                    <label
-                      key={perm.key}
-                      className={`flex items-start gap-2.5 rounded-xl border p-3 text-xs cursor-pointer transition ${
-                        checked ? 'border-clay/50 bg-sand/20' : 'border-line bg-white'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        disabled={!canEdit}
-                        checked={checked}
-                        onChange={() => toggleKey(perm.key)}
-                        className="mt-0.5"
-                      />
-                      <div>
-                        <p className="font-bold text-graphite">{perm.label}</p>
-                        <p className="text-[11px] text-muted">{perm.description}</p>
-                        <p className="mt-0.5 font-mono text-[10px] text-slate-400">{perm.key}</p>
-                      </div>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+        {/* Category Filter Bar */}
+        <div className="mb-6 flex flex-wrap items-center gap-1.5 border-b border-line pb-4">
+          <button
+            type="button"
+            onClick={() => setActiveCategory('all')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+              activeCategory === 'all'
+                ? 'bg-graphite text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+            }`}
+          >
+            <span>All Categories</span>
+            <span className="opacity-75 tabular-nums">
+              {currentKeys.length}/{permissionDefinitions.length}
+            </span>
+          </button>
+
+          {CATEGORIES.map((cat) => {
+            const counts = categoryCounts[cat];
+            const isSelected = activeCategory === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setActiveCategory(cat)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  isSelected
+                    ? 'bg-clay text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+                }`}
+              >
+                <span>{cat}</span>
+                <span className="opacity-75 tabular-nums">
+                  {counts.enabled}/{counts.total}
+                </span>
+              </button>
+            );
+          })}
         </div>
+
+        {/* Grouped Permissions */}
+        {grouped.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-line bg-slate-50/60 py-10 text-center">
+            <p className="text-sm font-semibold text-graphite">No permissions match "{search}"</p>
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setActiveCategory('all');
+              }}
+              className="mt-2 text-xs font-bold text-clay hover:underline"
+            >
+              Reset filters
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-7">
+            {grouped.map((group) => {
+              const catStats = categoryCounts[group.category];
+              const allCatEnabled = catStats.enabled === catStats.total;
+              return (
+                <section key={group.category} className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-clay">
+                      <ShieldCheck className="h-4 w-4 shrink-0" />
+                      <span>{group.category}</span>
+                      <span className="rounded-full bg-clay/10 px-2 py-0.5 text-[10px] font-bold tabular-nums text-clay">
+                        {catStats.enabled}/{catStats.total}
+                      </span>
+                    </h3>
+
+                    {canEdit && (
+                      <div className="flex items-center gap-2 text-[11px] font-bold">
+                        {!allCatEnabled && (
+                          <button
+                            type="button"
+                            onClick={() => setCategorySelection(group.category, true)}
+                            className="text-clay hover:underline"
+                          >
+                            Select all
+                          </button>
+                        )}
+                        {catStats.enabled > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setCategorySelection(group.category, false)}
+                            className="text-slate-500 hover:text-rose-600 hover:underline"
+                          >
+                            Clear section
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    {group.items.map((perm) => {
+                      const checked = currentKeys.includes(perm.key);
+                      return (
+                        <label
+                          key={perm.key}
+                          className={`flex h-full cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-xs transition ${
+                            checked
+                              ? 'border-clay/45 bg-clay/[0.04] shadow-[0_1px_2px_rgba(21,94,239,0.06)]'
+                              : 'border-line bg-white hover:border-slate-300'
+                          } ${!canEdit ? 'cursor-default opacity-80' : ''}`}
+                        >
+                          <input
+                            type="checkbox"
+                            disabled={!canEdit}
+                            checked={checked}
+                            onChange={() => toggleKey(perm.key)}
+                            className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded accent-clay"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="font-bold leading-snug text-graphite">{perm.label}</span>
+                              <code className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
+                                {perm.key}
+                              </code>
+                            </div>
+                            <p className="mt-1 text-[11.5px] leading-relaxed text-muted">{perm.description}</p>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        )}
       </SectionCard>
+
+      {/* Native <dialog>: Add Custom Role */}
+      <dialog
+        ref={addDialogRef}
+        aria-labelledby={addTitleId}
+        {...({ closedby: 'any' } as Record<string, string>)}
+        onCancel={(e) => {
+          e.preventDefault();
+          setAddOpen(false);
+        }}
+        className="w-full max-w-lg rounded-2xl border border-line bg-white p-0 shadow-2xl"
+      >
+        <div className="flex items-center justify-between border-b border-line px-6 py-4">
+          <div>
+            <h1 id={addTitleId} className="font-display text-lg font-bold text-graphite">
+              Add Custom Role
+            </h1>
+            <p className="text-xs text-muted">Create a reusable role template and assign its permissions.</p>
+          </div>
+          <button
+            type="button"
+            aria-label="Close dialog"
+            onClick={() => setAddOpen(false)}
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-graphite"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form onSubmit={(e) => void handleCreateRole(e)} className="space-y-4 p-6">
+          <div>
+            <label htmlFor="new-role-title" className="mb-1.5 block text-xs font-bold text-graphite">
+              Role Name <span className="text-rose-600">*</span>
+            </label>
+            <input
+              id="new-role-title"
+              type="text"
+              required
+              autoFocus
+              value={newRoleTitle}
+              onChange={(e) => setNewRoleTitle(e.target.value)}
+              placeholder="e.g. Store Cashier, Regional Auditor"
+            />
+            {generatedSlug && (
+              <p className="mt-1 text-[11px] text-muted">
+                Role key: <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono">{generatedSlug}</code>
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="new-role-badge" className="mb-1.5 block text-xs font-bold text-graphite">
+                Badge Label
+              </label>
+              <input
+                id="new-role-badge"
+                type="text"
+                maxLength={14}
+                value={newRoleBadge}
+                onChange={(e) => setNewRoleBadge(e.target.value)}
+                placeholder="e.g. Cashier"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="new-role-template" className="mb-1.5 block text-xs font-bold text-graphite">
+                Start With Permissions From
+              </label>
+              <select
+                id="new-role-template"
+                value={cloneFromRole}
+                onChange={(e) => setCloneFromRole(e.target.value)}
+              >
+                <option value="empty">Empty (0/{permissionDefinitions.length})</option>
+                {roles.map((r) => (
+                  <option key={r.role} value={r.role}>
+                    {r.title} ({(rolePermsMap[r.role] || []).length}/{permissionDefinitions.length})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="new-role-subtitle" className="mb-1.5 block text-xs font-bold text-graphite">
+              Description / Scope
+            </label>
+            <input
+              id="new-role-subtitle"
+              type="text"
+              value={newRoleSubtitle}
+              onChange={(e) => setNewRoleSubtitle(e.target.value)}
+              placeholder="e.g. Front-counter POS billing and invoice printing"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
+            <button
+              type="button"
+              onClick={() => setAddOpen(false)}
+              className="h-9 rounded-xl border border-line bg-white px-4 text-xs font-bold text-graphite transition hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={creatingRole}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-clay px-4 text-xs font-bold text-white transition hover:bg-graphite disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {creatingRole ? 'Creating...' : 'Create Role'}
+            </button>
+          </div>
+        </form>
+      </dialog>
+
+      {/* Native <dialog>: Delete Custom Role Confirmation */}
+      <dialog
+        ref={deleteDialogRef}
+        aria-labelledby={deleteTitleId}
+        {...({ closedby: 'any' } as Record<string, string>)}
+        onCancel={(e) => {
+          e.preventDefault();
+          setRoleToDelete(null);
+        }}
+        className="w-full max-w-md rounded-2xl border border-line bg-white p-6 shadow-2xl"
+      >
+        <h1 id={deleteTitleId} className="font-display text-lg font-bold text-graphite">
+          Delete Custom Role?
+        </h1>
+        <p className="mt-2 text-sm text-muted">
+          Delete <strong className="text-graphite">{roleToDelete?.title}</strong>? Any user currently assigned this role should be reassigned to another role in Users settings.
+        </p>
+        <div className="mt-5 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            autoFocus
+            onClick={() => setRoleToDelete(null)}
+            className="h-9 rounded-xl border border-line bg-white px-4 text-xs font-bold text-graphite transition hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={deletingRole}
+            onClick={() => void handleConfirmDeleteRole()}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-xs font-bold text-white transition hover:bg-rose-700 disabled:opacity-50"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            {deletingRole ? 'Deleting...' : 'Delete Role'}
+          </button>
+        </div>
+      </dialog>
     </div>
   );
 }

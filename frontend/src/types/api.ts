@@ -1,4 +1,4 @@
-export type UserRole =
+export type BuiltInUserRole =
   | 'owner'
   | 'administrator'
   | 'client_manager'
@@ -6,6 +6,8 @@ export type UserRole =
   | 'project_coordinator'
   | 'supervisor'
   | 'accountant';
+
+export type UserRole = BuiltInUserRole | (string & {});
 
 export type NotePriority = 'urgent' | 'high' | 'medium' | 'low';
 
