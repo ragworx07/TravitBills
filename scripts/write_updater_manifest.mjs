@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Merges one signed updater bundle into a Tauri latest.json for GitHub Releases.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 
 import { githubReleaseConfig } from './github_release_config.mjs';
@@ -21,6 +21,15 @@ const bundle = arg('--bundle');
 const signaturePath = arg('--signature');
 const out = arg('--out');
 
+function releaseNotes() {
+  const notesPath = process.env.RELEASE_NOTES_FILE;
+  if (notesPath && existsSync(notesPath)) {
+    const text = readFileSync(notesPath, 'utf8').replace(/^\uFEFF/, '').trim();
+    if (text) return text;
+  }
+  return `Business ERP ${version}`;
+}
+
 let manifest = {
   version,
   notes: `Business ERP ${version}`,
@@ -38,7 +47,7 @@ try {
 }
 
 manifest.version = version;
-manifest.notes = `Business ERP ${version}`;
+manifest.notes = releaseNotes();
 manifest.pub_date = new Date().toISOString();
 manifest.platforms[platform] = {
   signature: readFileSync(signaturePath, 'utf8').trim(),

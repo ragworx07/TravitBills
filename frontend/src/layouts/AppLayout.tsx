@@ -36,6 +36,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../contexts/AuthContext';
+import { useDesktopUpdate } from '../hooks/useDesktopUpdate';
 import { useRoleNavigation, type NavItem } from '../hooks/useRoleNavigation';
 import { api } from '../services/api';
 import { hasPermission, roleDisplayName } from '../utils/access';
@@ -120,6 +121,7 @@ function userInitials(name?: string | null) {
 
 export function AppLayout() {
   const { user, logout } = useAuth();
+  const desktopUpdate = useDesktopUpdate();
   const items = useRoleNavigation();
   const location = useLocation();
   const navigate = useNavigate();
@@ -157,6 +159,8 @@ export function AppLayout() {
     }));
     return [...out, ...low].slice(0, 8);
   }, [invDash]);
+  const updateReady = desktopUpdate.phase === 'available';
+  const noticeCount = alertItems.length + (updateReady ? 1 : 0);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -429,7 +433,10 @@ export function AppLayout() {
         {/* Footer Version & Online Indicator */}
         <div className="border-t border-white/10 px-5 py-4 text-[12px]">
           <p className="font-semibold text-[#E2E8F0]">Business ERP</p>
-          <p className="mt-0.5 text-[11px] text-[#94A3B8]">v1.0.0</p>
+          <p className="mt-0.5 text-[11px] text-[#94A3B8]">v{desktopUpdate.currentVersion}</p>
+          {updateReady ? (
+            <p className="mt-0.5 text-[11px] font-semibold text-[#93C5FD]">Update {desktopUpdate.version} ready</p>
+          ) : null}
           <div className="mt-1.5 flex items-center gap-2 text-[11.5px] text-[#CBD5E1]">
             <span className={clsx('h-2 w-2 rounded-full', isOnline ? 'bg-[#22C55E]' : 'bg-amber-400')} />
             <span>{isOnline ? 'Online' : 'Offline'}</span>
@@ -542,9 +549,9 @@ export function AppLayout() {
                 title="Stock & System Alerts"
               >
                 <Bell className="h-[19px] w-[19px]" />
-                {alertItems.length > 0 && (
+                {noticeCount > 0 && (
                   <span className="absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#EF4444] px-1 text-[10px] font-bold text-white">
-                    {alertItems.length}
+                    {noticeCount}
                   </span>
                 )}
               </button>
@@ -561,9 +568,22 @@ export function AppLayout() {
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  {alertItems.length === 0 ? (
+                  {updateReady ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotifOpen(false);
+                        navigate('/settings/updates');
+                      }}
+                      className="mb-1.5 flex w-full items-center justify-between rounded-lg bg-[#EFF6FF] px-2.5 py-2 text-left text-xs font-semibold text-[#155EEF] hover:bg-[#DBEAFE]"
+                    >
+                      <span className="truncate">Version {desktopUpdate.version} is available</span>
+                      <span>Update</span>
+                    </button>
+                  ) : null}
+                  {alertItems.length === 0 && !updateReady ? (
                     <p className="py-3 text-center text-xs text-[#64748B]">No active stock alerts.</p>
-                  ) : (
+                  ) : alertItems.length > 0 ? (
                     <div className="space-y-1.5">
                       {alertItems.map((a) => (
                         <button
@@ -582,7 +602,7 @@ export function AppLayout() {
                         </button>
                       ))}
                     </div>
-                  )}
+                  ) : null}
                 </div>
               )}
             </div>
@@ -659,6 +679,19 @@ export function AppLayout() {
             </div>
           </div>
         </header>
+
+        {updateReady && location.pathname !== '/settings/updates' ? (
+          <div className="flex items-center justify-between gap-3 border-b border-[#BFDBFE] bg-[#EFF6FF] px-4 py-2 text-[13px] text-[#1E3A8A] sm:px-7">
+            <span>Version {desktopUpdate.version} is available.</span>
+            <button
+              type="button"
+              onClick={() => navigate('/settings/updates')}
+              className="shrink-0 font-semibold text-[#155EEF] hover:underline"
+            >
+              Update
+            </button>
+          </div>
+        ) : null}
 
         {/* Main Workspace Canvas */}
         <main className="app-main flex-1 px-4 py-5 sm:px-7 sm:py-6">

@@ -1,5 +1,7 @@
 param(
-  [switch]$SkipPreflight
+  [switch]$SkipPreflight,
+  [switch]$SkipMigrate,
+  [string]$Bundles = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -44,7 +46,9 @@ try {
     Write-Error "uv is required. Install it with: py -m pip install uv"
   }
   Invoke-Native uv sync --extra build --frozen
-  Invoke-Native ./.venv/Scripts/alembic.exe -c alembic.ini upgrade head
+  if (-not $SkipMigrate) {
+    Invoke-Native ./.venv/Scripts/alembic.exe -c alembic.ini upgrade head
+  }
 } finally {
   Pop-Location
 }
@@ -99,7 +103,11 @@ try {
   if (-not (Test-Path (Join-Path $frontendDir "node_modules"))) {
     Invoke-Native npm.cmd install
   }
-  Invoke-Native node (Join-Path $root "scripts/tauri_build.mjs")
+  if ($Bundles) {
+    Invoke-Native node (Join-Path $root "scripts/tauri_build.mjs") --bundles $Bundles
+  } else {
+    Invoke-Native node (Join-Path $root "scripts/tauri_build.mjs")
+  }
 } finally {
   Pop-Location
 }
