@@ -26,48 +26,31 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Require release secrets
+      - name: Require the signing key
         id: gate
         shell: pwsh
         env:
           SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          DESKTOP_ENV: ${{ secrets.DESKTOP_ENV_FILE }}
-          ALLOW_PUBLIC: ${{ vars.ALLOW_PUBLIC_DESKTOP_RELEASE }}
         run: |
-          $missing = @()
-          if ([string]::IsNullOrWhiteSpace($env:SIGNING_KEY)) { $missing += 'TAURI_SIGNING_PRIVATE_KEY' }
-          if ([string]::IsNullOrWhiteSpace($env:DESKTOP_ENV)) { $missing += 'DESKTOP_ENV_FILE' }
-          if ($missing.Count -gt 0) {
-            Write-Error "This main push was not published. Add GitHub Actions secrets: $($missing -join ', '). The signing secret is the contents of frontend/src-tauri/.tauri/kkr-erp.key. DESKTOP_ENV_FILE is the root .env embedded in the desktop backend."
-            exit 1
-          }
-
-          $sensitive = @('DATABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SECRET_KEY', 'GROQ_API_KEY')
-          $live = @()
-          foreach ($name in $sensitive) {
-            $pattern = "(?m)^$name=(.*)$"
-            $match = [regex]::Match($env:DESKTOP_ENV, $pattern)
-            if (-not $match.Success) { continue }
-            $value = $match.Groups[1].Value.Trim().Trim('"').Trim("'")
-            if ($value -and $value -notmatch '^(replace-with|your-|changeme|placeholder)' -and $value.Length -gt 12) {
-              $live += $name
-            }
-          }
-          if ($live.Count -gt 0 -and $env:ALLOW_PUBLIC -ne 'true') {
-            Write-Error "This repository is public, and the installer embeds .env. Publishing would expose: $($live -join ', '). Set the repository variable ALLOW_PUBLIC_DESKTOP_RELEASE to the exact value true only when that is intentional."
+          if ([string]::IsNullOrWhiteSpace($env:SIGNING_KEY)) {
+            Write-Error "This main push was not published. Add the GitHub Actions secret TAURI_SIGNING_PRIVATE_KEY with the contents of frontend/src-tauri/.tauri/kkr-erp.key."
             exit 1
           }
           "ready=true" >> $env:GITHUB_OUTPUT
 
-      - name: Write desktop environment
+      - name: Write a placeholder desktop environment
         if: steps.gate.outputs.ready == 'true'
         shell: pwsh
-        env:
-          DESKTOP_ENV: ${{ secrets.DESKTOP_ENV_FILE }}
         run: |
-          $path = Join-Path (Get-Location) '.env'
-          $text = $env:DESKTOP_ENV.TrimEnd() + "`n"
-          [System.IO.File]::WriteAllText($path, $text)
+          Copy-Item .env.example .env -Force
+          foreach ($line in Get-Content .env) {
+            $trimmed = $line.Trim()
+            if (-not $trimmed -or $trimmed.StartsWith('#')) { continue }
+            if ($trimmed -match 'sb_secret_' -or $trimmed -match 'SUPABASE_SERVICE_ROLE_KEY=(?!replace-with)\S+') {
+              Write-Error "Refusing to publish an installer that contains a live service-role key."
+              exit 1
+            }
+          }
 
       - uses: actions/setup-node@v4
         if: steps.gate.outputs.ready == 'true'

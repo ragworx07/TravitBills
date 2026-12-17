@@ -12,7 +12,21 @@ repo_env_path = base_dir.parent / ".env"
 local_env_path = base_dir / ".env.local"
 env_path = base_dir / ".env"
 
-for candidate in (exe_env_path, repo_env_path, local_env_path, env_path):
+
+def _installed_user_env() -> Path | None:
+    # The published installer ships placeholders only. The real file stays here
+    # and survives app updates because it is outside the install folder.
+    if not getattr(sys, "frozen", False):
+        return None
+    local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+    if not local_app_data:
+        return None
+    return Path(local_app_data) / "Business ERP" / ".env"
+
+
+installed_user_env = _installed_user_env()
+
+for candidate in (installed_user_env, exe_env_path, repo_env_path, local_env_path, env_path):
     if candidate and candidate.exists():
         load_dotenv(dotenv_path=candidate, override=False)
 

@@ -107,13 +107,12 @@ Installed desktop copies check GitHub Releases. A push to `main` runs `.github/w
 
 The version line is `major.minor` from `frontend/src-tauri/tauri.conf.json`, with the patch set to the number of commits. Each new commit on `main` is therefore a higher version than the previous release.
 
-Before the workflow can publish, add these GitHub Actions secrets:
+The published installer does not contain the database password or the Supabase service-role key. On the computer that runs the app, copy the real `.env` to `%LOCALAPPDATA%\Business ERP\.env` once. Later updates replace the program and leave that file in place.
 
-- `TAURI_SIGNING_PRIVATE_KEY`: the contents of `frontend/src-tauri/.tauri/kkr-erp.key`. This private key must match the public key already in `tauri.conf.json`.
+Before the workflow can publish, add one GitHub Actions secret:
+
+- `TAURI_SIGNING_PRIVATE_KEY`: the contents of `frontend/src-tauri/.tauri/kkr-erp.key`. This private key must match the public key in `tauri.conf.json`.
 - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: only if that key has a password.
-- `DESKTOP_ENV_FILE`: the root `.env` embedded in the desktop backend.
-
-This repository is public, and the installer contains that `.env`. The workflow stops instead of publishing live database or service-role values unless the repository variable `ALLOW_PUBLIC_DESKTOP_RELEASE` is set to `true`.
 
 `UPDATE_GITHUB_REPO` in `.env` should be `ragworx07/TravitBills`. The updater address baked into the app is `https://github.com/ragworx07/TravitBills/releases/latest/download/latest.json`.
 
