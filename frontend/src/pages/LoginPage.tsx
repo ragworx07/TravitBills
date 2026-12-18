@@ -1,5 +1,5 @@
 import type { FormEvent } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowRight, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
 
@@ -10,27 +10,13 @@ import { getGoogleClientId } from '../services/auth';
 import { getApiErrorMessage } from '../utils/errors';
 import { isSafeInternalPath } from '../utils/sanitize';
 
-type GoogleCredentialResponse = { credential?: string };
-
-declare global {
-  interface Window {
-    google?: {
-      accounts: {
-        id: {
-          initialize: (config: { client_id: string; callback: (response: GoogleCredentialResponse) => void }) => void;
-          renderButton: (parent: HTMLElement, options: Record<string, string | number>) => void;
-        };
-      };
-    };
-  }
-}
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
 
 export function LoginPage() {
-  const { login, loginWithGoogle } = useAuth();
+  const { login, adoptAccessToken } = useAuth();
   const notify = useNotify();
   const navigate = useNavigate();
   const location = useLocation();
-  const googleButtonRef = useRef<HTMLDivElement>(null);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -53,22 +39,6 @@ export function LoginPage() {
     return isSafeInternalPath(rawTarget) ? rawTarget : '/';
   }
 
-  async function completeGoogleLogin(credential: string) {
-    setLoading(true);
-    setErrorMessage(null);
-    try {
-      await loginWithGoogle(credential);
-      notify.success('Login successful.');
-      navigate(destination(), { replace: true });
-    } catch (err) {
-      const msg = getApiErrorMessage(err, 'Google sign-in failed. Please try again.');
-      setErrorMessage(msg);
-      notify.error(msg);
-    } finally {
-      setLoading(false);
-    }
-  }
-
   useEffect(() => {
     let cancelled = false;
     void getGoogleClientId()
@@ -84,46 +54,30 @@ export function LoginPage() {
   }, []);
 
   useEffect(() => {
-    if (!googleClientId || !googleButtonRef.current) return;
-    let cancelled = false;
-
-    function renderGoogleButton() {
-      if (cancelled || !googleButtonRef.current || !window.google) return;
-      window.google.accounts.id.initialize({
-        client_id: googleClientId,
-        callback: (response) => {
-          if (response.credential) void completeGoogleLogin(response.credential);
-        },
-      });
-      googleButtonRef.current.innerHTML = '';
-      window.google.accounts.id.renderButton(googleButtonRef.current, {
-        theme: 'outline',
-        size: 'large',
-        width: googleButtonRef.current.offsetWidth || 320,
-        text: 'signin_with',
-        shape: 'rectangular',
-      });
+    const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const accessToken = params.get('access_token');
+    const googleError = params.get('google_error');
+    if (!accessToken && !googleError) return;
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    if (googleError) {
+      setErrorMessage(googleError);
+      notify.error(googleError);
+      return;
     }
-
-    if (window.google?.accounts?.id) {
-      renderGoogleButton();
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    const existing = document.querySelector<HTMLScriptElement>('script[data-google-signin="true"]');
-    const script = existing ?? document.createElement('script');
-    script.src = 'https://accounts.google.com/gsi/client';
-    script.async = true;
-    script.dataset.googleSignin = 'true';
-    script.addEventListener('load', renderGoogleButton);
-    if (!existing) document.head.appendChild(script);
-    return () => {
-      cancelled = true;
-      script.removeEventListener('load', renderGoogleButton);
-    };
-  }, [googleClientId]);
+    if (!accessToken) return;
+    setLoading(true);
+    void adoptAccessToken(accessToken)
+      .then(() => {
+        notify.success('Login successful.');
+        navigate(destination(), { replace: true });
+      })
+      .catch((err: unknown) => {
+        const msg = getApiErrorMessage(err, 'Google sign-in failed. Please try again.');
+        setErrorMessage(msg);
+        notify.error(msg);
+      })
+      .finally(() => setLoading(false));
+  }, [adoptAccessToken, navigate, notify]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -253,7 +207,23 @@ export function LoginPage() {
                   <span>or</span>
                   <span className="h-px flex-1 bg-slate-200" />
                 </div>
-                <div ref={googleButtonRef} className="flex min-h-11 w-full justify-center" />
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => {
+                    const origin = window.location.origin;
+                    window.location.assign(`${API_URL}/auth/google/start?origin=${encodeURIComponent(origin)}`);
+                  }}
+                  className="flex h-14 w-full items-center justify-center gap-3 rounded-2xl border-2 border-steel bg-white text-sm font-bold text-graphite hover:border-clay disabled:opacity-60"
+                >
+                  <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
+                    <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z" />
+                    <path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.9-3c-1.1.7-2.4 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9H1.4v3.1C3.4 21.3 7.4 24 12 24z" />
+                    <path fill="#FBBC05" d="M5.4 14.4c-.2-.7-.4-1.4-.4-2.4s.1-1.7.4-2.4V6.5H1.4C.5 8.3 0 10.1 0 12s.5 3.7 1.4 5.5l4-3.1z" />
+                    <path fill="#EA4335" d="M12 4.8c1.7 0 3.3.6 4.5 1.8l3.4-3.4C17.9 1.1 15.2 0 12 0 7.4 0 3.4 2.7 1.4 6.5l4 3.1C6.3 6.8 8.9 4.8 12 4.8z" />
+                  </svg>
+                  Sign in with Google
+                </button>
               </div>
             ) : null}
 

@@ -11,10 +11,6 @@ export async function getGoogleClientId() {
   return response.data.client_id || '';
 }
 
-export async function loginWithGoogle(credential: string) {
-  const response = await http.post<AuthResponse>('/auth/google', { credential });
-  return response.data;
-}
 
 export async function getProfile() {
   const response = await http.get('/auth/me');

@@ -10,6 +10,8 @@ EXEMPT_PATHS = {
     f"{config.API_V1_STR}/auth/login",
     f"{config.API_V1_STR}/auth/google",
     f"{config.API_V1_STR}/auth/google/config",
+    f"{config.API_V1_STR}/auth/google/start",
+    f"{config.API_V1_STR}/auth/google/callback",
     f"{config.API_V1_STR}/auth/signup",
     f"{config.API_V1_STR}/auth/bootstrap-owner",
     f"{config.API_V1_STR}/health",

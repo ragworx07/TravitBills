@@ -1,4 +1,7 @@
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from src.api.rest.dependencies import get_auth_service, get_current_user, get_db, require_permission
@@ -7,6 +10,7 @@ from src.data.models.postgres.system_setting import SystemSetting
 from src.data.models.postgres.user import User
 from src.core.services.audit_service import log_action, role_label
 from src.core.services.auth_service import AuthService
+from src.core.services import google_signin
 from src.config import config
 from src.schemas.auth import GoogleLoginRequest, LoginRequest, Token
 from src.schemas.user import (
@@ -46,6 +50,36 @@ async def google_login(
     service: AuthService = Depends(get_auth_service),
 ):
     return await service.login_with_google(payload.credential)
+
+
+@router.get("/google/start")
+async def google_signin_start(origin: str = ""):
+    try:
+        return RedirectResponse(google_signin.authorization_url(origin))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.get("/google/callback")
+async def google_signin_callback(
+    code: str = "",
+    state: str = "",
+    error: str = "",
+    service: AuthService = Depends(get_auth_service),
+):
+    origin = google_signin.origin_from_state(state)
+    try:
+        if error or not code or not state:
+            raise RuntimeError("Google sign-in was cancelled.")
+        origin, claims = google_signin.verified_claims(code, state)
+        token = service.token_for_google_claims(claims)
+        return RedirectResponse(f"{origin}/login#access_token={quote(token.access_token)}")
+    except Exception as exc:
+        detail = getattr(exc, "detail", None) or str(exc) or "Google sign-in failed."
+        message = quote(str(detail)[:180])
+        if origin:
+            return RedirectResponse(f"{origin}/login#google_error={message}")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(detail)) from exc
 
 
 @router.post("/bootstrap-owner", response_model=UserResponse, status_code=status.HTTP_201_CREATED)

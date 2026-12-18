@@ -71,14 +71,7 @@ class AuthService:
         token = create_access_token(user.id)
         return Token(access_token=token, user=UserSummary.model_validate(user))
 
-    async def login_with_google(self, credential: str) -> Token:
-        client_id = (config.GOOGLE_OAUTH_CLIENT_ID or "").strip()
-        if not client_id:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Google sign-in is not configured.")
-        try:
-            claims = id_token.verify_oauth2_token(credential, google_requests.Request(), client_id)
-        except Exception as exc:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Google sign-in could not be verified.") from exc
+    def token_for_google_claims(self, claims: dict) -> Token:
         if not claims.get("email_verified"):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="That Google account has not verified its email.")
         email = str(claims.get("email") or "").strip().lower()
@@ -94,6 +87,16 @@ class AuthService:
             raise auth.pending_approval()
         token = create_access_token(user.id)
         return Token(access_token=token, user=UserSummary.model_validate(user))
+
+    async def login_with_google(self, credential: str) -> Token:
+        client_id = (config.GOOGLE_OAUTH_CLIENT_ID or "").strip()
+        if not client_id:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Google sign-in is not configured.")
+        try:
+            claims = id_token.verify_oauth2_token(credential, google_requests.Request(), client_id)
+        except Exception as exc:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Google sign-in could not be verified.") from exc
+        return self.token_for_google_claims(claims)
 
     async def list_pending_users(self) -> list[User]:
         return self.repo.list_pending_users()

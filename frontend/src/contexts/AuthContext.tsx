@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
-import { getProfile, login as loginRequest, loginWithGoogle as loginWithGoogleRequest } from '../services/auth';
+import { getProfile, login as loginRequest } from '../services/auth';
 import { clearAuthSession } from '../services/authSession';
 import type { User } from '../types/api';
 import { fetchAndSyncPermissionsSettings } from '../utils/access';
@@ -12,7 +12,7 @@ interface AuthContextValue {
   user: User | null;
   token: string | null;
   login: (email: string, password: string) => Promise<void>;
-  loginWithGoogle: (credential: string) => Promise<void>;
+  adoptAccessToken: (accessToken: string) => Promise<void>;
   logout: () => void;
   isAuthReady: boolean;
   connectionError: string | null;
@@ -57,14 +57,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void fetchAndSyncPermissionsSettings();
   }, [notify]);
 
-  const loginWithGoogle = useCallback(async (credential: string) => {
-    const response = await loginWithGoogleRequest(credential);
-    setUser(response.user);
-    setToken(response.access_token);
-    setConnectionError(null);
-    localStorage.setItem('cido_token', response.access_token);
-    notify.dismissNetwork();
-    void fetchAndSyncPermissionsSettings();
+  const adoptAccessToken = useCallback(async (accessToken: string) => {
+    localStorage.setItem('cido_token', accessToken);
+    setToken(accessToken);
+    try {
+      const profile = await getProfile();
+      setUser(profile);
+      setConnectionError(null);
+      localStorage.setItem('cido_user', JSON.stringify(profile));
+      notify.dismissNetwork();
+      void fetchAndSyncPermissionsSettings();
+    } catch (err) {
+      localStorage.removeItem('cido_token');
+      setToken(null);
+      throw err;
+    }
   }, [notify]);
 
   const logout = useCallback(() => {
@@ -124,13 +131,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       token,
       login,
-      loginWithGoogle,
+      adoptAccessToken,
       logout,
       isAuthReady,
       connectionError,
       retryBootstrap: bootstrapSession,
     }),
-    [user, token, login, loginWithGoogle, logout, isAuthReady, connectionError, bootstrapSession],
+    [user, token, login, adoptAccessToken, logout, isAuthReady, connectionError, bootstrapSession],
   );
 
   return (
