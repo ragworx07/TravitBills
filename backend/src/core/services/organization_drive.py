@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,6 +21,8 @@ from src.config import config
 from src.core.permissions import is_admin_role
 from src.data.models.postgres.organization_google_drive import OrganizationGoogleDrive
 from src.data.models.postgres.user import User
+
+os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
 
 DRIVE_SCOPES = ["https://www.googleapis.com/auth/drive.file"]
 STATE_PURPOSE = "google_drive_connect"
@@ -124,6 +127,7 @@ def _flow(client_id: str, client_secret: str) -> Flow:
         },
         scopes=DRIVE_SCOPES,
         redirect_uri=redirect,
+        autogenerate_code_verifier=False,
     )
 
 

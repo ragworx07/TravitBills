@@ -128,7 +128,11 @@ export function BackupSettingsSection() {
     function onDriveMessage(event: MessageEvent) {
       if (event.data?.type !== 'business-erp-gdrive') return;
       setConnectingDrive(false);
-      void loadData();
+      if (event.data.ok) {
+        void loadData();
+      } else if (event.data.message) {
+        setActionErrorMessage(String(event.data.message));
+      }
     }
     window.addEventListener('message', onDriveMessage);
     return () => window.removeEventListener('message', onDriveMessage);

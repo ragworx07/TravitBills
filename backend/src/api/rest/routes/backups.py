@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import logging
 from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import HTMLResponse
@@ -12,6 +14,8 @@ from src.core.services.audit_service import log_action
 from src.core.services.backup_service import backup_service
 from src.core.services import organization_drive
 from src.data.models.postgres.user import User
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -91,21 +95,23 @@ async def google_drive_callback(
             message = f"Google Drive is connected{f' as {email}' if email else ''}. You can close this window."
             ok = True
         except Exception as exc:
+            logger.exception("Google Drive connection failed")
             message = str(exc) or "Google Drive was not connected."
             ok = False
-    flag = "true" if ok else "false"
     safe_message = (
         message.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     )
+    notice = json.dumps({"type": "business-erp-gdrive", "ok": ok, "message": message}).replace("<", "\\u003c")
+    close_window = "window.close();" if ok else ""
     return HTMLResponse(
         f"""<!doctype html>
 <html><body style="font-family: sans-serif; padding: 32px;">
 <p>{safe_message}</p>
 <script>
 if (window.opener) {{
-  window.opener.postMessage({{ type: "business-erp-gdrive", ok: {flag} }}, "*");
+  window.opener.postMessage({notice}, "*");
 }}
-window.close();
+{close_window}
 </script>
 </body></html>"""
     )
