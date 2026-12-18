@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import { isAdminRole } from '../utils/access';
 import { SectionCard } from './SectionCard';
 import { api } from '../services/api';
 
@@ -51,7 +52,7 @@ export function BackupSettingsSection() {
   const [loading, setLoading] = useState(true);
   const [isGdriveConnected, setIsGdriveConnected] = useState(false);
   const [googleEmail, setGoogleEmail] = useState('');
-  const [canConnectDrive, setCanConnectDrive] = useState(user?.role === 'owner');
+  const [canConnectDrive, setCanConnectDrive] = useState(isAdminRole(user?.role));
   const [oauthConfigured, setOauthConfigured] = useState(false);
   const [connectingDrive, setConnectingDrive] = useState(false);
   const [defaultFolderId, setDefaultFolderId] = useState('');
@@ -342,7 +343,7 @@ export function BackupSettingsSection() {
                   ? `Organization backups go to ${googleEmail || 'the connected Google account'}.`
                   : canConnectDrive
                     ? 'Connect the Google account that should hold backups for the whole organization.'
-                    : 'The owner connects one Google account for the organization.'}
+                    : 'The owner or an administrator connects one Google account for the organization.'}
               </span>
             </div>
           </div>
@@ -370,7 +371,7 @@ export function BackupSettingsSection() {
         </div>
         {canConnectDrive && !oauthConfigured && !isGdriveConnected ? (
           <p className="text-xs font-semibold text-amber-700">
-            Add GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET to the server .env before the owner can connect.
+            Add GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET to the server .env before an owner or administrator can connect.
           </p>
         ) : null}
 

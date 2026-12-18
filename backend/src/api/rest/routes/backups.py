@@ -49,22 +49,25 @@ async def get_backup_config(
         "last_status": last_status,
         "is_gdrive_connected": organization_drive.backup_drive_available(db),
         "google_email": drive_status["google_email"],
-        "can_connect_drive": organization_drive.is_owner(user),
+        "can_connect_drive": organization_drive.can_manage_organization_drive(user),
         "oauth_configured": organization_drive.oauth_configured(),
         "default_gdrive_root_id": config.GDRIVE_ROOT_FOLDER_ID,
     }
 
 
-def _require_owner(user: User) -> None:
-    if not organization_drive.is_owner(user):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the owner can connect Google Drive.")
+def _require_drive_manager(user: User) -> None:
+    if not organization_drive.can_manage_organization_drive(user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the owner or an administrator can connect Google Drive.",
+        )
 
 
 @router.post("/google/connect")
 async def connect_google_drive(
     user: User = Depends(require_permission("backup_manage")),
 ):
-    _require_owner(user)
+    _require_drive_manager(user)
     try:
         url = organization_drive.authorization_url(user)
     except RuntimeError as exc:
@@ -113,7 +116,7 @@ async def disconnect_google_drive(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("backup_manage")),
 ):
-    _require_owner(user)
+    _require_drive_manager(user)
     organization_drive.disconnect(db)
     log_action(db, user, "update", "backup_config", 0, details="Disconnected organization Google Drive")
     return {"message": "Google Drive disconnected"}

@@ -1,4 +1,4 @@
-"""One Google Drive account for the organization, connected by the owner."""
+"""One Google Drive account for the organization, connected by the owner or an administrator."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
 from src.config import config
-from src.data.models.postgres.enums import UserRole
+from src.core.permissions import is_admin_role
 from src.data.models.postgres.organization_google_drive import OrganizationGoogleDrive
 from src.data.models.postgres.user import User
 
@@ -26,9 +26,8 @@ STATE_PURPOSE = "google_drive_connect"
 BACKUP_FOLDER_NAME = "Business ERP Backups"
 
 
-def is_owner(user: User) -> bool:
-    role = getattr(user.role, "value", user.role)
-    return role == UserRole.OWNER.value
+def can_manage_organization_drive(user: User) -> bool:
+    return is_admin_role(getattr(user, "role", None))
 
 
 def oauth_settings() -> tuple[str, str]:
@@ -141,8 +140,8 @@ def save_callback(db: Session, code: str, state: str) -> str:
         raise RuntimeError("This Google connection link is not valid.") from exc
 
     user = db.query(User).filter(User.id == user_id).first()
-    if user is None or not is_owner(user):
-        raise RuntimeError("Only the owner can connect Google Drive for the organization.")
+    if user is None or not can_manage_organization_drive(user):
+        raise RuntimeError("Only the owner or an administrator can connect Google Drive for the organization.")
 
     client_id, client_secret = oauth_settings()
     flow = _flow(client_id, client_secret)
