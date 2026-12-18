@@ -22,15 +22,6 @@ Output:
 - `dist/windows/latest/*.msi`
 - `dist/windows/latest/*.exe`
 - `dist/windows/latest/SHA256SUMS.txt`
-- `dist/windows/latest/latest.json`
-
-## Updates published from main
-
-A push to `main` runs the Publish desktop update workflow. It builds the signed NSIS updater, creates a GitHub release, and uploads `latest.json`. Installed copies show that release on the Updates page.
-
-The workflow needs the `TAURI_SIGNING_PRIVATE_KEY` secret. The published installer contains placeholders only. Copy the real `.env` to `%LOCALAPPDATA%\Business ERP\.env` on each computer that runs the installed app.
-
-Pass `-SkipMigrate` to build an installer without applying Alembic migrations during the build. Pass `-Bundles nsis` to build only the updater used by the in-app Update button.
 
 ## Health and logs
 

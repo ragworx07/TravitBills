@@ -37,10 +37,6 @@ fn log_dir() -> PathBuf {
     runtime_dir().join("logs")
 }
 
-fn user_env_path() -> PathBuf {
-    runtime_dir().join(".env")
-}
-
 fn backend_log_path(filename: &str) -> PathBuf {
     log_dir().join(filename)
 }
@@ -110,16 +106,6 @@ fn spawn_backend(app: &tauri::App) -> Result<Option<Child>, String> {
     let uploads_dir = runtime_dir().join("uploads");
     fs::create_dir_all(&uploads_dir)
         .map_err(|error| format!("Unable to create backend uploads directory: {error}"))?;
-
-    let settings = user_env_path();
-    if settings.exists() {
-        log_backend_event(&format!("Using desktop settings from {}", settings.display()));
-    } else {
-        log_backend_event(&format!(
-            "Desktop settings file is missing. Copy the owner .env to {}",
-            settings.display()
-        ));
-    }
 
     log_backend_event(&format!("Starting backend from {}", backend_exe.display()));
     log_backend_event(&format!(

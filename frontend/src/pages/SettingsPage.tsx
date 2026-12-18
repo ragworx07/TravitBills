@@ -156,7 +156,7 @@ export function SettingsPage({ mode = 'preferences' }: { mode?: 'preferences' | 
         <div>
           <p className="text-xs font-bold uppercase tracking-widest text-clay">Section 4 · Settings / Updates</p>
           <h1 className="font-display text-2xl font-bold text-graphite sm:text-3xl">Application Updates</h1>
-          <p className="text-sm text-muted">A push to the main branch publishes the next version. Install it from here.</p>
+          <p className="text-sm text-muted">Check application version and desktop updater status.</p>
         </div>
         <AppUpdateSection />
       </div>
