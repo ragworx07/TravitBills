@@ -3,7 +3,7 @@ import axios from 'axios';
 import { clearAuthSession } from './authSession';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-const AUTH_EXEMPT_ENDPOINTS = ['/auth/login', '/auth/signup', '/auth/bootstrap-owner'];
+const AUTH_EXEMPT_ENDPOINTS = ['/auth/login', '/auth/google', '/auth/signup', '/auth/bootstrap-owner'];
 let authErrorHandled = false;
 
 export const http = axios.create({

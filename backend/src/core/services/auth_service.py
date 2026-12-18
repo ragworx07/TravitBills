@@ -1,6 +1,9 @@
 from fastapi import HTTPException, status
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token
 from sqlalchemy.orm import Session
 
+from src.config import config
 from src.core.exceptions.exceptions import auth, recorded
 from src.data.models.postgres.enums import UserRole
 from src.data.repositories.auth_repository import AuthRepository
@@ -61,6 +64,30 @@ class AuthService:
         user = self.repo.get_by_email(clean_email)
         if not user or not verify_password(payload.password, user.password_hash):
             raise auth.invalid_credentials()
+        if not user.is_active:
+            raise auth.account_revoked()
+        if user.role is None:
+            raise auth.pending_approval()
+        token = create_access_token(user.id)
+        return Token(access_token=token, user=UserSummary.model_validate(user))
+
+    async def login_with_google(self, credential: str) -> Token:
+        client_id = (config.GOOGLE_OAUTH_CLIENT_ID or "").strip()
+        if not client_id:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Google sign-in is not configured.")
+        try:
+            claims = id_token.verify_oauth2_token(credential, google_requests.Request(), client_id)
+        except Exception as exc:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Google sign-in could not be verified.") from exc
+        if not claims.get("email_verified"):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="That Google account has not verified its email.")
+        email = str(claims.get("email") or "").strip().lower()
+        user = self.repo.get_by_email(email)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="No Business ERP user uses this Google email. Ask an administrator to add this email first.",
+            )
         if not user.is_active:
             raise auth.account_revoked()
         if user.role is None:

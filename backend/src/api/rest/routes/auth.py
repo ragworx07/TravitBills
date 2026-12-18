@@ -7,7 +7,8 @@ from src.data.models.postgres.system_setting import SystemSetting
 from src.data.models.postgres.user import User
 from src.core.services.audit_service import log_action, role_label
 from src.core.services.auth_service import AuthService
-from src.schemas.auth import LoginRequest, Token
+from src.config import config
+from src.schemas.auth import GoogleLoginRequest, LoginRequest, Token
 from src.schemas.user import (
     OwnerBootstrapRequest,
     PasswordResetRequest,
@@ -32,6 +33,19 @@ async def login(
     service: AuthService = Depends(get_auth_service),
 ):
     return await service.login_user(payload)
+
+
+@router.get("/google/config")
+async def google_login_config():
+    return {"client_id": (config.GOOGLE_OAUTH_CLIENT_ID or "").strip()}
+
+
+@router.post("/google", response_model=Token)
+async def google_login(
+    payload: GoogleLoginRequest,
+    service: AuthService = Depends(get_auth_service),
+):
+    return await service.login_with_google(payload.credential)
 
 
 @router.post("/bootstrap-owner", response_model=UserResponse, status_code=status.HTTP_201_CREATED)

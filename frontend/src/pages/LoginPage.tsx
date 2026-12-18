@@ -1,25 +1,43 @@
 import type { FormEvent } from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowRight, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
 
 import { BrandMark } from '../components/BrandMark';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
+import { getGoogleClientId } from '../services/auth';
 import { getApiErrorMessage } from '../utils/errors';
 import { isSafeInternalPath } from '../utils/sanitize';
 
+type GoogleCredentialResponse = { credential?: string };
+
+declare global {
+  interface Window {
+    google?: {
+      accounts: {
+        id: {
+          initialize: (config: { client_id: string; callback: (response: GoogleCredentialResponse) => void }) => void;
+          renderButton: (parent: HTMLElement, options: Record<string, string | number>) => void;
+        };
+      };
+    };
+  }
+}
+
 export function LoginPage() {
-  const { login } = useAuth();
+  const { login, loginWithGoogle } = useAuth();
   const notify = useNotify();
   const navigate = useNavigate();
   const location = useLocation();
+  const googleButtonRef = useRef<HTMLDivElement>(null);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [googleClientId, setGoogleClientId] = useState('');
 
   useEffect(() => {
     const notice = sessionStorage.getItem('auth_notice');
@@ -29,6 +47,84 @@ export function LoginPage() {
     }
   }, [notify]);
 
+  function destination() {
+    const from = (location.state as { from?: { pathname?: string; search?: string } } | null)?.from;
+    const rawTarget = from?.pathname && from.pathname !== '/login' ? `${from.pathname}${from.search || ''}` : '/';
+    return isSafeInternalPath(rawTarget) ? rawTarget : '/';
+  }
+
+  async function completeGoogleLogin(credential: string) {
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      await loginWithGoogle(credential);
+      notify.success('Login successful.');
+      navigate(destination(), { replace: true });
+    } catch (err) {
+      const msg = getApiErrorMessage(err, 'Google sign-in failed. Please try again.');
+      setErrorMessage(msg);
+      notify.error(msg);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    void getGoogleClientId()
+      .then((clientId) => {
+        if (!cancelled) setGoogleClientId(clientId);
+      })
+      .catch(() => {
+        if (!cancelled) setGoogleClientId('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!googleClientId || !googleButtonRef.current) return;
+    let cancelled = false;
+
+    function renderGoogleButton() {
+      if (cancelled || !googleButtonRef.current || !window.google) return;
+      window.google.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: (response) => {
+          if (response.credential) void completeGoogleLogin(response.credential);
+        },
+      });
+      googleButtonRef.current.innerHTML = '';
+      window.google.accounts.id.renderButton(googleButtonRef.current, {
+        theme: 'outline',
+        size: 'large',
+        width: googleButtonRef.current.offsetWidth || 320,
+        text: 'signin_with',
+        shape: 'rectangular',
+      });
+    }
+
+    if (window.google?.accounts?.id) {
+      renderGoogleButton();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const existing = document.querySelector<HTMLScriptElement>('script[data-google-signin="true"]');
+    const script = existing ?? document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.dataset.googleSignin = 'true';
+    script.addEventListener('load', renderGoogleButton);
+    if (!existing) document.head.appendChild(script);
+    return () => {
+      cancelled = true;
+      script.removeEventListener('load', renderGoogleButton);
+    };
+  }, [googleClientId]);
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
@@ -36,10 +132,7 @@ export function LoginPage() {
     try {
       await login(email.trim(), password);
       notify.success('Login successful.');
-      const from = (location.state as { from?: { pathname?: string; search?: string } } | null)?.from;
-      const rawTarget = from?.pathname && from.pathname !== '/login' ? `${from.pathname}${from.search || ''}` : '/';
-      const target = isSafeInternalPath(rawTarget) ? rawTarget : '/';
-      navigate(target, { replace: true });
+      navigate(destination(), { replace: true });
     } catch (err) {
       const msg = getApiErrorMessage(err, 'Invalid login ID or password. Please try again.');
       setErrorMessage(msg);
@@ -152,6 +245,17 @@ export function LoginPage() {
                 {!loading && <ArrowRight size={18} className="transition-transform group-hover:translate-x-1" />}
               </button>
             </form>
+
+            {googleClientId ? (
+              <div className="mt-5">
+                <div className="mb-4 flex items-center gap-3 text-xs font-semibold uppercase tracking-[0.16em] text-slate/70">
+                  <span className="h-px flex-1 bg-slate-200" />
+                  <span>or</span>
+                  <span className="h-px flex-1 bg-slate-200" />
+                </div>
+                <div ref={googleButtonRef} className="flex min-h-11 w-full justify-center" />
+              </div>
+            ) : null}
 
             <div className="mt-6 flex w-full items-center gap-3 text-xs text-slate/55">
               <span className="h-px flex-1 bg-slate-200" />

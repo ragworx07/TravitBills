@@ -6,6 +6,16 @@ export async function login(email: string, password: string) {
   return response.data;
 }
 
+export async function getGoogleClientId() {
+  const response = await http.get<{ client_id: string }>('/auth/google/config');
+  return response.data.client_id || '';
+}
+
+export async function loginWithGoogle(credential: string) {
+  const response = await http.post<AuthResponse>('/auth/google', { credential });
+  return response.data;
+}
+
 export async function getProfile() {
   const response = await http.get('/auth/me');
   return response.data;
