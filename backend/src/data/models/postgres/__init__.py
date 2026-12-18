@@ -12,6 +12,7 @@ from .material_log import *  # noqa: F401,F403
 from .material_master import *  # noqa: F401,F403
 from .note import *  # noqa: F401,F403
 from .office_expense import *  # noqa: F401,F403
+from .organization_google_drive import *  # noqa: F401,F403
 from .office_settlement import *  # noqa: F401,F403
 from .site_expense import *  # noqa: F401,F403
 from .site_settlement import *  # noqa: F401,F403

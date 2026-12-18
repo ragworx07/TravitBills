@@ -16,7 +16,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import Session
 
 from src.config import config
-from src.core.services.storage_service import storage_service
+from src.core.services import organization_drive
 from src.data.models.postgres.system_setting import SystemSetting
 
 logger = logging.getLogger(__name__)
@@ -279,11 +279,11 @@ class BackupService:
         zip_bytes = buffer.getvalue()
         return archive_name, zip_bytes
 
-    def _resolve_gdrive_backup_folder(self, custom_folder_id: str | None = None) -> str:
-        if custom_folder_id and custom_folder_id.strip():
-            return custom_folder_id.strip()
-        root_id = config.GDRIVE_ROOT_FOLDER_ID
-        return storage_service._get_or_create_gdrive_folder("Backups", root_id)
+    def _drive_session(self, db: Session):
+        session = organization_drive.open_backup_drive(db)
+        if session is None:
+            raise RuntimeError("Google Drive is not connected")
+        return session
 
     def backup_to_gdrive(
         self,
@@ -296,7 +296,10 @@ class BackupService:
         if options:
             cfg.update(options)
 
-        folder_id = self._resolve_gdrive_backup_folder(custom_folder_id or cfg.get("gdrive_folder_id"))
+        drive = self._drive_session(db)
+        folder_id = organization_drive.ensure_backup_folder(
+            db, drive, custom_folder_id or cfg.get("gdrive_folder_id")
+        )
         filename, zip_bytes = self.create_backup_archive(
             db,
             include_database=cfg.get("include_database", True),
@@ -311,13 +314,13 @@ class BackupService:
             "description": f"Business ERP Full System Backup ({len(zip_bytes)/(1024*1024):.2f} MB)",
         }
         media = MediaIoBaseUpload(BytesIO(zip_bytes), mimetype="application/zip", resumable=False)
-        gdrive_file = storage_service.gdrive_service.files().create(
+        gdrive_file = drive.service.files().create(
             body=file_metadata, media_body=media, fields="id, name, size, createdTime, webViewLink"
         ).execute()
 
         # Enforce retention policy
         retention_count = int(cfg.get("retention", 7))
-        self._enforce_gdrive_retention(folder_id, retention_count)
+        self._enforce_gdrive_retention(drive.service, folder_id, retention_count)
 
         status_result = {
             "status": "success",
@@ -334,12 +337,12 @@ class BackupService:
         self._set_last_status(db, status_result)
         return status_result
 
-    def _enforce_gdrive_retention(self, folder_id: str, max_backups: int) -> None:
+    def _enforce_gdrive_retention(self, service, folder_id: str, max_backups: int) -> None:
         try:
             if max_backups <= 0:
                 return
             query = f"'{folder_id}' in parents and (name contains 'Business_ERP_Backup_' or name contains 'KKR_ERP_Backup_') and trashed = false"
-            results = storage_service.gdrive_service.files().list(
+            results = service.files().list(
                 q=query, orderBy="createdTime desc", spaces="drive", fields="files(id, name, createdTime)"
             ).execute()
             files = results.get("files", [])
@@ -347,18 +350,19 @@ class BackupService:
                 to_delete = files[max_backups:]
                 for f in to_delete:
                     try:
-                        storage_service.gdrive_service.files().delete(fileId=f["id"]).execute()
+                        service.files().delete(fileId=f["id"]).execute()
                         logger.info(f"Deleted expired backup from Google Drive: {f.get('name')} ({f.get('id')})")
                     except Exception as e:
                         logger.warning(f"Failed to delete expired backup {f.get('id')}: {e}")
         except Exception as e:
             logger.error(f"Error enforcing retention on Google Drive backups: {e}")
 
-    def list_gdrive_backups(self, custom_folder_id: str | None = None) -> list[dict[str, Any]]:
+    def list_gdrive_backups(self, db: Session, custom_folder_id: str | None = None) -> list[dict[str, Any]]:
         try:
-            folder_id = self._resolve_gdrive_backup_folder(custom_folder_id)
+            drive = self._drive_session(db)
+            folder_id = organization_drive.ensure_backup_folder(db, drive, custom_folder_id)
             query = f"'{folder_id}' in parents and (name contains 'Business_ERP_Backup_' or name contains 'KKR_ERP_Backup_') and trashed = false"
-            results = storage_service.gdrive_service.files().list(
+            results = drive.service.files().list(
                 q=query, orderBy="createdTime desc", spaces="drive", fields="files(id, name, size, createdTime, webViewLink)"
             ).execute()
             
@@ -379,15 +383,25 @@ class BackupService:
             logger.error(f"Failed to list Google Drive backups: {e}")
             return []
 
-    def download_gdrive_backup(self, file_id: str) -> tuple[str, bytes]:
-        file_meta = storage_service.gdrive_service.files().get(fileId=file_id, fields="name").execute()
+    def download_gdrive_backup(self, db: Session, file_id: str) -> tuple[str, bytes]:
+        drive = self._drive_session(db)
+        cfg = self.get_config(db)
+        folder_id = organization_drive.ensure_backup_folder(db, drive, cfg.get("gdrive_folder_id"))
+        if not organization_drive.file_is_in_folder(drive.service, file_id, folder_id):
+            raise RuntimeError("That backup is not in the organization Drive folder")
+        file_meta = drive.service.files().get(fileId=file_id, fields="name").execute()
         filename = file_meta.get("name", f"backup_{file_id}.zip")
-        content = storage_service.gdrive_service.files().get_media(fileId=file_id).execute()
+        content = drive.service.files().get_media(fileId=file_id).execute()
         return filename, content
 
-    def delete_gdrive_backup(self, file_id: str) -> bool:
+    def delete_gdrive_backup(self, db: Session, file_id: str) -> bool:
         try:
-            storage_service.gdrive_service.files().delete(fileId=file_id).execute()
+            drive = self._drive_session(db)
+            cfg = self.get_config(db)
+            folder_id = organization_drive.ensure_backup_folder(db, drive, cfg.get("gdrive_folder_id"))
+            if not organization_drive.file_is_in_folder(drive.service, file_id, folder_id):
+                return False
+            drive.service.files().delete(fileId=file_id).execute()
             return True
         except Exception as e:
             logger.error(f"Failed to delete backup file {file_id}: {e}")
@@ -400,7 +414,7 @@ class BackupService:
                 if not cfg.get("enabled", False):
                     return
                 
-                if not storage_service.has_gdrive_storage and cfg.get("destination") == "gdrive":
+                if not organization_drive.backup_drive_available(db) and cfg.get("destination") == "gdrive":
                     return
 
                 last_status = self.get_last_status(db)

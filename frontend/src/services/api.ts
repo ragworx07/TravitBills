@@ -234,7 +234,19 @@ export const api = {
 
   // Backups
   getBackupConfig: async () =>
-    (await http.get<{ config: any; last_status: any; is_gdrive_connected: boolean; default_gdrive_root_id: string }>('/backups/config')).data,
+    (await http.get<{
+      config: any;
+      last_status: any;
+      is_gdrive_connected: boolean;
+      google_email: string;
+      can_connect_drive: boolean;
+      oauth_configured: boolean;
+      default_gdrive_root_id: string;
+    }>('/backups/config')).data,
+  connectGoogleDrive: async () =>
+    (await http.post<{ url: string }>('/backups/google/connect')).data,
+  disconnectGoogleDrive: async () =>
+    (await http.delete<{ message: string }>('/backups/google')).data,
   updateBackupConfig: async (payload: any) =>
     (await http.put<{ config: any; message: string }>('/backups/config', payload)).data,
   exportLocalBackup: async (payload: { include_database: boolean; include_financials: boolean; include_manifest: boolean }) =>

@@ -11,6 +11,7 @@ EXEMPT_PATHS = {
     f"{config.API_V1_STR}/auth/signup",
     f"{config.API_V1_STR}/auth/bootstrap-owner",
     f"{config.API_V1_STR}/health",
+    f"{config.API_V1_STR}/backups/google/callback",
     "/docs",
     "/redoc",
     "/openapi.json",

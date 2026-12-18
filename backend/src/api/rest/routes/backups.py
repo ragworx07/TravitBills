@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -9,7 +10,7 @@ from src.api.rest.dependencies import get_current_user, get_db, require_permissi
 from src.config import config
 from src.core.services.audit_service import log_action
 from src.core.services.backup_service import backup_service
-from src.core.services.storage_service import storage_service
+from src.core.services import organization_drive
 from src.data.models.postgres.user import User
 
 router = APIRouter()
@@ -41,14 +42,81 @@ async def get_backup_config(
 ):
     current_cfg = backup_service.get_config(db)
     last_status = backup_service.get_last_status(db)
-    is_gdrive = storage_service.has_gdrive_storage
+    drive_status = organization_drive.public_status(db)
 
     return {
         "config": current_cfg,
         "last_status": last_status,
-        "is_gdrive_connected": is_gdrive,
+        "is_gdrive_connected": organization_drive.backup_drive_available(db),
+        "google_email": drive_status["google_email"],
+        "can_connect_drive": organization_drive.is_owner(user),
+        "oauth_configured": organization_drive.oauth_configured(),
         "default_gdrive_root_id": config.GDRIVE_ROOT_FOLDER_ID,
     }
+
+
+def _require_owner(user: User) -> None:
+    if not organization_drive.is_owner(user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the owner can connect Google Drive.")
+
+
+@router.post("/google/connect")
+async def connect_google_drive(
+    user: User = Depends(require_permission("backup_manage")),
+):
+    _require_owner(user)
+    try:
+        url = organization_drive.authorization_url(user)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return {"url": url}
+
+
+@router.get("/google/callback", response_class=HTMLResponse)
+async def google_drive_callback(
+    code: str = "",
+    state: str = "",
+    error: str = "",
+    db: Session = Depends(get_db),
+):
+    if error or not code or not state:
+        message = "Google Drive was not connected."
+        ok = False
+    else:
+        try:
+            email = organization_drive.save_callback(db, code, state)
+            message = f"Google Drive is connected{f' as {email}' if email else ''}. You can close this window."
+            ok = True
+        except Exception as exc:
+            message = str(exc) or "Google Drive was not connected."
+            ok = False
+    flag = "true" if ok else "false"
+    safe_message = (
+        message.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    )
+    return HTMLResponse(
+        f"""<!doctype html>
+<html><body style="font-family: sans-serif; padding: 32px;">
+<p>{safe_message}</p>
+<script>
+if (window.opener) {{
+  window.opener.postMessage({{ type: "business-erp-gdrive", ok: {flag} }}, "*");
+}}
+window.close();
+</script>
+</body></html>"""
+    )
+
+
+@router.delete("/google")
+async def disconnect_google_drive(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("backup_manage")),
+):
+    _require_owner(user)
+    organization_drive.disconnect(db)
+    log_action(db, user, "update", "backup_config", 0, details="Disconnected organization Google Drive")
+    return {"message": "Google Drive disconnected"}
 
 
 @router.put("/config")
@@ -101,8 +169,8 @@ async def export_gdrive_backup(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("backup_manage")),
 ):
-    if not storage_service.has_gdrive_storage:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Google Drive is not connected or configured.")
+    if not organization_drive.backup_drive_available(db):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Google Drive is not connected. The owner can connect it from Data Backup.")
     
     try:
         options = {
@@ -125,12 +193,13 @@ async def export_gdrive_backup(
 @router.get("/history")
 async def get_backup_history(
     custom_folder_id: str | None = None,
+    db: Session = Depends(get_db),
     user: User = Depends(require_permission("backup_manage")),
 ):
-    if not storage_service.has_gdrive_storage:
+    if not organization_drive.backup_drive_available(db):
         return {"backups": []}
     
-    backups = backup_service.list_gdrive_backups(custom_folder_id=custom_folder_id)
+    backups = backup_service.list_gdrive_backups(db, custom_folder_id=custom_folder_id)
     return {"backups": backups}
 
 
@@ -140,10 +209,10 @@ async def delete_backup(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("backup_manage")),
 ):
-    if not storage_service.has_gdrive_storage:
+    if not organization_drive.backup_drive_available(db):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Google Drive is not connected.")
     
-    success = backup_service.delete_gdrive_backup(file_id)
+    success = backup_service.delete_gdrive_backup(db, file_id)
     if not success:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to delete backup from Google Drive.")
     
@@ -154,13 +223,14 @@ async def delete_backup(
 @router.get("/download/{file_id}")
 async def download_backup_file(
     file_id: str,
+    db: Session = Depends(get_db),
     user: User = Depends(require_permission("backup_manage")),
 ):
-    if not storage_service.has_gdrive_storage:
+    if not organization_drive.backup_drive_available(db):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Google Drive is not connected.")
     
     try:
-        filename, content = backup_service.download_gdrive_backup(file_id)
+        filename, content = backup_service.download_gdrive_backup(db, file_id)
         quoted_name = quote(filename)
         return Response(
             content=content,

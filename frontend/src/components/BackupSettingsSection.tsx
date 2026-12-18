@@ -20,6 +20,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useAuth } from '../contexts/AuthContext';
 import { SectionCard } from './SectionCard';
 import { api } from '../services/api';
 
@@ -46,8 +47,13 @@ interface BackupConfig {
 }
 
 export function BackupSettingsSection() {
+  const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [isGdriveConnected, setIsGdriveConnected] = useState(false);
+  const [googleEmail, setGoogleEmail] = useState('');
+  const [canConnectDrive, setCanConnectDrive] = useState(user?.role === 'owner');
+  const [oauthConfigured, setOauthConfigured] = useState(false);
+  const [connectingDrive, setConnectingDrive] = useState(false);
   const [defaultFolderId, setDefaultFolderId] = useState('');
   const [lastStatus, setLastStatus] = useState<any>(null);
 
@@ -86,6 +92,9 @@ export function BackupSettingsSection() {
         setConfig(res.config);
       }
       setIsGdriveConnected(res.is_gdrive_connected);
+      setGoogleEmail(res.google_email || '');
+      setCanConnectDrive(Boolean(res.can_connect_drive));
+      setOauthConfigured(Boolean(res.oauth_configured));
       setDefaultFolderId(res.default_gdrive_root_id || '');
       setLastStatus(res.last_status);
 
@@ -113,6 +122,53 @@ export function BackupSettingsSection() {
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    function onDriveMessage(event: MessageEvent) {
+      if (event.data?.type !== 'business-erp-gdrive') return;
+      setConnectingDrive(false);
+      void loadData();
+    }
+    window.addEventListener('message', onDriveMessage);
+    return () => window.removeEventListener('message', onDriveMessage);
+  }, []);
+
+  const handleConnectDrive = async () => {
+    try {
+      setConnectingDrive(true);
+      setActionErrorMessage(null);
+      const res = await api.connectGoogleDrive();
+      const popup = window.open(res.url, 'business-erp-gdrive', 'width=520,height=720');
+      if (!popup) {
+        setConnectingDrive(false);
+        setActionErrorMessage('Allow pop-ups to connect Google Drive.');
+        return;
+      }
+      const timer = window.setInterval(() => {
+        if (popup.closed) {
+          window.clearInterval(timer);
+          setConnectingDrive(false);
+          void loadData();
+        }
+      }, 500);
+    } catch (err: any) {
+      setConnectingDrive(false);
+      setActionErrorMessage(err?.response?.data?.detail || 'Could not start the Google connection.');
+    }
+  };
+
+  const handleDisconnectDrive = async () => {
+    if (!window.confirm('Disconnect the organization Google Drive account?')) return;
+    try {
+      setActionErrorMessage(null);
+      await api.disconnectGoogleDrive();
+      setIsGdriveConnected(false);
+      setGoogleEmail('');
+      setBackupsList([]);
+    } catch (err: any) {
+      setActionErrorMessage(err?.response?.data?.detail || 'Could not disconnect Google Drive.');
+    }
+  };
 
   const handleSaveConfig = async () => {
     try {
@@ -283,12 +339,40 @@ export function BackupSettingsSection() {
               </div>
               <span className="text-xs font-semibold text-slate">
                 {isGdriveConnected
-                  ? 'All drawings, bills, notes, and backup archives are synced to your 15 GB Google Drive.'
-                  : 'Connect Google Drive OAuth in backend to enable automatic cloud backup.'}
+                  ? `Organization backups go to ${googleEmail || 'the connected Google account'}.`
+                  : canConnectDrive
+                    ? 'Connect the Google account that should hold backups for the whole organization.'
+                    : 'The owner connects one Google account for the organization.'}
               </span>
             </div>
           </div>
+          {canConnectDrive ? (
+            isGdriveConnected ? (
+              <button
+                type="button"
+                onClick={handleDisconnectDrive}
+                className="inline-flex items-center justify-center rounded-xl border border-steel px-4 py-2 text-sm font-bold text-graphite hover:border-rose-500 hover:text-rose-600"
+              >
+                Disconnect
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={connectingDrive || !oauthConfigured}
+                onClick={handleConnectDrive}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-clay px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+              >
+                {connectingDrive ? <Loader2 className="h-4 w-4 animate-spin" /> : <Cloud className="h-4 w-4" />}
+                Connect Google Drive
+              </button>
+            )
+          ) : null}
         </div>
+        {canConnectDrive && !oauthConfigured && !isGdriveConnected ? (
+          <p className="text-xs font-semibold text-amber-700">
+            Add GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET to the server .env before the owner can connect.
+          </p>
+        ) : null}
 
         {/* 1-Click Instant Backup Cards */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 pt-2">

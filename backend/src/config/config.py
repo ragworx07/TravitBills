@@ -182,6 +182,12 @@ if not _gdrive_token_path.is_absolute():
             break
 GDRIVE_TOKEN_PATH = str(_gdrive_token_path)
 GDRIVE_BACKUP_FOLDER_ID = os.getenv("GDRIVE_BACKUP_FOLDER_ID", "").strip()
+GOOGLE_OAUTH_CLIENT_ID = os.getenv("GOOGLE_OAUTH_CLIENT_ID", "").strip()
+GOOGLE_OAUTH_CLIENT_SECRET = os.getenv("GOOGLE_OAUTH_CLIENT_SECRET", "").strip()
+GOOGLE_OAUTH_REDIRECT_URI = os.getenv(
+    "GOOGLE_OAUTH_REDIRECT_URI",
+    "http://127.0.0.1:8000/api/v1/backups/google/callback",
+).strip()
 
 # Automated Backup Settings (defaults configurable via .env)
 BACKUP_AUTO_ENABLED = os.getenv("BACKUP_AUTO_ENABLED", "true").strip().lower() in ("true", "1", "yes")

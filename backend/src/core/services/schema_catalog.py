@@ -17,6 +17,7 @@ HIDDEN_TABLES = frozenset(
     {
         "alembic_version",
         "notes",
+        "organization_google_drive",
         "system_settings",
         # Legacy historical construction/project tables retained for DB safety only:
         "attendance_logs",
