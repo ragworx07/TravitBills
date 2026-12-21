@@ -31,6 +31,7 @@ const EMPTY_ORG: OrganizationSettings = {
   upi_id: '',
   default_terms: '',
   signature_image: '',
+  logo_image: '',
 };
 
 export function OrganizationDetailsPage() {
@@ -60,18 +61,25 @@ export function OrganizationDetailsPage() {
     onError: (err) => notify.error(getApiErrorMessage(err, 'Could not update organization details')),
   });
 
-  function handleSignatureUpload(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 600_000) {
-      notify.warning('Signature image should be under 600 KB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setForm((prev) => ({ ...prev, signature_image: String(reader.result || '') }));
+  function handleImageUpload(field: 'signature_image' | 'logo_image', label: string) {
+    return (e: ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      if (!/^image\/(png|jpe?g|webp)$/.test(file.type)) {
+        notify.warning(`${label} must be a PNG, JPG or WEBP image.`);
+        return;
+      }
+      if (file.size > 600_000) {
+        notify.warning(`${label} should be under 600 KB.`);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        setForm((prev) => ({ ...prev, [field]: String(reader.result || '') }));
+      };
+      reader.readAsDataURL(file);
     };
-    reader.readAsDataURL(file);
   }
 
   return (
@@ -270,27 +278,49 @@ export function OrganizationDetailsPage() {
                 />
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-bold text-graphite">Authorized Signatory Image</label>
-                <div className="flex items-center gap-4">
-                  {form.signature_image ? (
-                    <img
-                      src={form.signature_image}
-                      alt="Signature"
-                      className="h-14 rounded-lg border border-line bg-white p-1 object-contain"
-                    />
-                  ) : (
-                    <span className="text-xs text-muted">No signature uploaded</span>
-                  )}
-                  {canEdit && (
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-2 text-xs font-bold text-graphite hover:bg-sand/40">
-                      <Upload className="h-3.5 w-3.5" />
-                      Upload PNG/JPG
-                      <input type="file" accept="image/*" onChange={handleSignatureUpload} className="hidden" />
-                    </label>
-                  )}
+              {(
+                [
+                  ['logo_image', 'Company Logo', 'Printed in the invoice header. Without one, your initials are used.'],
+                  ['signature_image', 'Authorized Signatory Image', 'Printed above Authorised Signatory.'],
+                ] as const
+              ).map(([field, label, hint]) => (
+                <div key={field}>
+                  <label className="mb-1 block text-xs font-bold text-graphite">{label}</label>
+                  <div className="flex flex-wrap items-center gap-4">
+                    {form[field] ? (
+                      <img
+                        src={form[field] || ''}
+                        alt={label}
+                        className="h-14 max-w-[160px] rounded-lg border border-line bg-white p-1 object-contain"
+                      />
+                    ) : (
+                      <span className="text-xs text-muted">Not uploaded</span>
+                    )}
+                    {canEdit && (
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-2 text-xs font-bold text-graphite hover:bg-sand/40">
+                        <Upload className="h-3.5 w-3.5" />
+                        Upload PNG/JPG
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={handleImageUpload(field, label)}
+                          className="hidden"
+                        />
+                      </label>
+                    )}
+                    {canEdit && form[field] && (
+                      <button
+                        type="button"
+                        onClick={() => setForm((prev) => ({ ...prev, [field]: '' }))}
+                        className="text-xs font-bold text-muted underline hover:text-graphite"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted">{hint}</p>
                 </div>
-              </div>
+              ))}
             </div>
 
             {canEdit && (

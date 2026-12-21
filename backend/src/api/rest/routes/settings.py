@@ -41,6 +41,7 @@ DEFAULT_ORGANIZATION_DETAILS = {
     "upi_id": "",
     "default_terms": "1. Goods once sold will not be taken back unless defective.\n2. Subject to local jurisdiction.",
     "signature_image": None,
+    "logo_image": None,
 }
 
 DEFAULT_GENERAL_SETTINGS = {
@@ -79,6 +80,7 @@ class OrganizationDetailsPayload(BaseModel):
     upi_id: str | None = ""
     default_terms: str | None = ""
     signature_image: str | None = None
+    logo_image: str | None = None
 
 
 class GeneralSettingsPayload(BaseModel):

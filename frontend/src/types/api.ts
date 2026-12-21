@@ -274,7 +274,21 @@ export interface BillItem extends BillItemInput {
   amount: number;
 }
 
-export interface BillInput {
+/** Ship To, reverse charge and transport details printed on the invoice. */
+export interface BillDispatchDetails {
+  shipping_name?: string | null;
+  shipping_address?: string | null;
+  shipping_city?: string | null;
+  shipping_pincode?: string | null;
+  shipping_state?: string | null;
+  shipping_gstin?: string | null;
+  reverse_charge?: boolean;
+  transport_name?: string | null;
+  vehicle_number?: string | null;
+  eway_bill_no?: string | null;
+}
+
+export interface BillInput extends BillDispatchDetails {
   bill_number?: string | null;
   doc_type?: BillDocType;
   is_gst: boolean;
@@ -303,7 +317,7 @@ export interface BillInput {
   items: BillItemInput[];
 }
 
-export interface Bill {
+export interface Bill extends BillDispatchDetails {
   id: number;
   bill_number: string;
   doc_type: BillDocType | string;
@@ -632,6 +646,7 @@ export interface OrganizationSettings {
   upi_id?: string | null;
   default_terms: string;
   signature_image?: string | null;
+  logo_image?: string | null;
 }
 
 export interface GeneralSettings {

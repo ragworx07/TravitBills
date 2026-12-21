@@ -131,6 +131,15 @@ function Line({ label, children }: { label: string; children?: ReactNode }) {
   );
 }
 
+interface PartyBlock {
+  name: string;
+  attn?: string | null;
+  address?: string | null;
+  cityLine?: string | null;
+  gstin?: string | null;
+  state?: string | null;
+}
+
 function initials(name: string) {
   const words = name.replace(/[^A-Za-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
   if (words.length === 0) return 'B';
@@ -140,6 +149,38 @@ function initials(name: string) {
     .map((w) => w[0])
     .join('')
     .toUpperCase();
+}
+
+/** Round black-and-white badge built from the company's initials, used when no logo is uploaded. */
+function Monogram({ name }: { name: string }) {
+  return (
+    <div
+      style={{
+        width: '74px',
+        height: '74px',
+        flexShrink: 0,
+        borderRadius: '50%',
+        border: '3px solid #000',
+        boxShadow: 'inset 0 0 0 2px #fff, inset 0 0 0 3px #000',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        textAlign: 'center',
+      }}
+    >
+      <div style={{ fontSize: '19px', fontWeight: 800, lineHeight: 1.2 }}>{initials(name)}</div>
+      <div style={{ width: '44px', borderTop: '1px solid #000', margin: '2px 0' }} />
+      <div style={{ fontSize: '6px', letterSpacing: '0.06em', lineHeight: 1.3, maxWidth: '58px', overflow: 'hidden' }}>
+        {name.split(/\s+/).slice(1).join(' ').toUpperCase() || 'INVOICE'}
+      </div>
+    </div>
+  );
+}
+
+/** Keeps only the label/value pairs that have a value. */
+function optional(rows: [string, string | null | undefined][]): [string, string][] {
+  return rows.filter((row): row is [string, string] => Boolean(row[1]));
 }
 
 function rateLabel(rate: number | undefined | null) {
@@ -171,6 +212,26 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
   const partyAttn = bill.company_name && bill.company_name !== bill.client_name ? bill.client_name : null;
   const partyCityLine = [bill.billing_city, bill.billing_pincode].filter(Boolean).join(' – ');
   const signature = bill.signature_image || organization?.signature_image;
+  const logo = organization?.logo_image;
+
+  const billTo: PartyBlock = {
+    name: partyName,
+    attn: partyAttn,
+    address: bill.billing_address,
+    cityLine: partyCityLine,
+    gstin: bill.party_gstin,
+    state: bill.place_of_supply,
+  };
+  const hasShipTo = Boolean(bill.shipping_name || bill.shipping_address || bill.shipping_city);
+  const shipTo: PartyBlock = hasShipTo
+    ? {
+        name: bill.shipping_name || partyName,
+        address: bill.shipping_address,
+        cityLine: [bill.shipping_city, bill.shipping_pincode].filter(Boolean).join(' – '),
+        gstin: bill.shipping_gstin,
+        state: bill.shipping_state,
+      }
+    : billTo;
   const terms = bill.terms_and_conditions || organization?.default_terms || '';
 
   const items = bill.items || [];
@@ -253,27 +314,11 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
       {/* ---------- Supplier | invoice meta ---------- */}
       <div style={{ display: 'flex', gap: '10px' }}>
         <div style={{ ...box, flex: '1 1 0', display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 12px' }}>
-          <div
-            style={{
-              width: '74px',
-              height: '74px',
-              flexShrink: 0,
-              borderRadius: '50%',
-              border: '3px solid #000',
-              boxShadow: 'inset 0 0 0 2px #fff, inset 0 0 0 3px #000',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              textAlign: 'center',
-            }}
-          >
-            <div style={{ fontSize: '19px', fontWeight: 800, lineHeight: 1.2 }}>{initials(orgName)}</div>
-            <div style={{ width: '44px', borderTop: '1px solid #000', margin: '2px 0' }} />
-            <div style={{ fontSize: '6px', letterSpacing: '0.06em', lineHeight: 1.3, maxWidth: '58px', overflow: 'hidden' }}>
-              {orgName.split(/\s+/).slice(1).join(' ').toUpperCase() || 'INVOICE'}
-            </div>
-          </div>
+          {isSafeRasterImageUri(logo) ? (
+            <img src={logo} alt={orgName} style={{ width: '80px', height: '80px', objectFit: 'contain', flexShrink: 0 }} />
+          ) : (
+            <Monogram name={orgName} />
+          )}
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: '20px', fontWeight: 800, letterSpacing: '0.02em', lineHeight: 1.25 }}>{orgName.toUpperCase()}</div>
             {organization?.trade_name && organization.trade_name !== orgName && (
@@ -298,8 +343,13 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
                   ['Due Date', bill.due_date ? formatDate(bill.due_date) : '—'],
                   ['Supplier State', supplierState || '—'],
                   ['Place of Supply', placeOfSupply || '—'],
-                  ...(bill.reference_no ? [['Reference No.', bill.reference_no]] : []),
-                  ['Reverse Charge', 'No'],
+                  ...optional([
+                    ['Reference No.', bill.reference_no],
+                    ['Transport', bill.transport_name],
+                    ['Vehicle No.', bill.vehicle_number],
+                    ['e-Way Bill No.', bill.eway_bill_no],
+                  ]),
+                  ['Reverse Charge', bill.reverse_charge ? 'Yes' : 'No'],
                 ] as [string, string][]
               ).map(([label, value], i, rows) => (
                 <tr key={label}>
@@ -323,15 +373,20 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
 
       {/* ---------- Bill to | Ship to ---------- */}
       <div style={{ ...box, display: 'flex', marginTop: '12px' }}>
-        {(['Bill To (Buyer)', 'Ship To (Consignee)'] as const).map((title, i) => (
+        {(
+          [
+            ['Bill To (Buyer)', billTo],
+            ['Ship To (Consignee)', shipTo],
+          ] as const
+        ).map(([title, party], i) => (
           <div key={title} style={{ flex: '1 1 0', padding: '6px 10px 8px', borderLeft: i === 1 ? LINE : 0 }}>
             <div style={heading}>{title}</div>
-            <div style={{ fontWeight: 700 }}>{partyName}</div>
-            {partyAttn && <div>Attn: {partyAttn}</div>}
-            {bill.billing_address && <div>{bill.billing_address}</div>}
-            {partyCityLine && <div>{partyCityLine}</div>}
-            {isGst && <Line label="GSTIN">{bill.party_gstin || 'Unregistered'}</Line>}
-            {bill.place_of_supply && <Line label="State">{bill.place_of_supply}</Line>}
+            <div style={{ fontWeight: 700 }}>{party.name}</div>
+            {party.attn && <div>Attn: {party.attn}</div>}
+            {party.address && <div>{party.address}</div>}
+            {party.cityLine && <div>{party.cityLine}</div>}
+            {isGst && <Line label="GSTIN">{party.gstin || 'Unregistered'}</Line>}
+            {party.state && <Line label="State">{party.state}</Line>}
           </div>
         ))}
       </div>

@@ -42,6 +42,16 @@ class BillBase(BaseModel):
     billing_address: str | None = None
     billing_city: str | None = None
     billing_pincode: str | None = None
+    shipping_name: str | None = Field(default=None, max_length=150)
+    shipping_address: str | None = Field(default=None, max_length=255)
+    shipping_city: str | None = Field(default=None, max_length=120)
+    shipping_pincode: str | None = Field(default=None, max_length=12)
+    shipping_state: str | None = Field(default=None, max_length=80)
+    shipping_gstin: str | None = Field(default=None, max_length=30)
+    reverse_charge: bool = False
+    transport_name: str | None = Field(default=None, max_length=120)
+    vehicle_number: str | None = Field(default=None, max_length=40)
+    eway_bill_no: str | None = Field(default=None, max_length=40)
     seal_type: str = "primary"
     invoice_discount_amount: float = Field(default=0, ge=0)
     discount_amount: float = Field(default=0, ge=0)
@@ -111,6 +121,16 @@ class BillResponse(ORMModel):
     billing_address: str | None = None
     billing_city: str | None = None
     billing_pincode: str | None = None
+    shipping_name: str | None = None
+    shipping_address: str | None = None
+    shipping_city: str | None = None
+    shipping_pincode: str | None = None
+    shipping_state: str | None = None
+    shipping_gstin: str | None = None
+    reverse_charge: bool = False
+    transport_name: str | None = None
+    vehicle_number: str | None = None
+    eway_bill_no: str | None = None
     subtotal: float = 0
     item_discount_total: float = 0
     invoice_discount_amount: float = 0

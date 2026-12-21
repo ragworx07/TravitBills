@@ -27,6 +27,7 @@ import {
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { BillDispatchFields, dispatchPayload, EMPTY_DISPATCH, type DispatchForm } from '../components/BillDispatchFields';
 import { downloadInvoicePdf, InvoicePDF, printInvoiceElement } from '../components/InvoicePDF';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
@@ -163,6 +164,8 @@ export function GeneralBillingPage() {
   const [referenceNo, setReferenceNo] = useState('');
   const [initialPaidAmount, setInitialPaidAmount] = useState<string>('');
   const [notes, setNotes] = useState('');
+  const [dispatch, setDispatch] = useState<DispatchForm>(EMPTY_DISPATCH);
+  const updateDispatch = (patch: Partial<DispatchForm>) => setDispatch((prev) => ({ ...prev, ...patch }));
 
   const [showAdvancedMeta, setShowAdvancedMeta] = useState(false);
   const [printMenuOpen, setPrintMenuOpen] = useState(false);
@@ -565,6 +568,7 @@ export function GeneralBillingPage() {
         payment_mode: paymentMode,
         reference_no: referenceNo.trim() || undefined,
         notes: notes.trim() || undefined,
+        ...dispatchPayload(dispatch),
         initial_paid_amount: initialPaidAmount ? Number(initialPaidAmount) : 0,
         items: lines.map((l) => ({
           product_id: l.product_id,
@@ -594,6 +598,7 @@ export function GeneralBillingPage() {
       setInitialPaidAmount('');
       setReferenceNo('');
       setNotes('');
+      setDispatch(EMPTY_DISPATCH);
       void queryClient.invalidateQueries({ queryKey: ['products-active'] });
       void queryClient.invalidateQueries({ queryKey: ['products-list'] });
       void queryClient.invalidateQueries({ queryKey: ['stock-movements'] });
@@ -918,6 +923,7 @@ export function GeneralBillingPage() {
                     className="h-[36px] rounded-[9px] border border-[#E2E8F0] bg-white px-2.5 text-[12.5px]"
                   />
                 </div>
+                <BillDispatchFields value={dispatch} onChange={updateDispatch} />
               </div>
             )}
 

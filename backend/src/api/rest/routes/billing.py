@@ -136,6 +136,31 @@ def _hydrate_customer_details(db: Session, payload: BillCreate | BillUpdate) -> 
     }
 
 
+DISPATCH_TEXT_FIELDS = (
+    "shipping_name",
+    "shipping_address",
+    "shipping_city",
+    "shipping_pincode",
+    "shipping_state",
+    "shipping_gstin",
+    "transport_name",
+    "vehicle_number",
+    "eway_bill_no",
+)
+
+
+def _dispatch_details(payload: BillCreate | BillUpdate) -> dict:
+    """Ship To, reverse charge and transport fields, with blank text stored as NULL."""
+    details: dict = {}
+    for field in DISPATCH_TEXT_FIELDS:
+        value = getattr(payload, field, None)
+        details[field] = (value.strip() or None) if isinstance(value, str) else None
+    if details["shipping_gstin"]:
+        details["shipping_gstin"] = details["shipping_gstin"].upper()
+    details["reverse_charge"] = bool(payload.reverse_charge)
+    return details
+
+
 def _enforce_item_permissions(db: Session, user: User, payload: BillCreate | BillUpdate) -> None:
     perms_map = get_role_permissions_map(db)
     has_discount = to_decimal(payload.invoice_discount_amount or payload.discount_amount) > Decimal("0") or any(
@@ -415,6 +440,7 @@ async def create_bill(
         notes=payload.notes,
         signature_image=payload.signature_image,
         stock_posted=True,
+        **_dispatch_details(payload),
     )
     db.add(bill)
     db.flush()
@@ -591,6 +617,8 @@ async def update_bill(
     bill.terms_and_conditions = payload.terms_and_conditions
     bill.notes = payload.notes
     bill.signature_image = payload.signature_image
+    for field, value in _dispatch_details(payload).items():
+        setattr(bill, field, value)
     bill.stock_posted = True
 
     allow_neg = allow_negative_stock(db)
