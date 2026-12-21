@@ -47,6 +47,8 @@ DEFAULT_ORGANIZATION_DETAILS = {
     "bank_account_type": "",
     "signatory_name": "",
     "signatory_designation": "",
+    "branches": "",
+    "certifications": "",
 }
 
 DEFAULT_GENERAL_SETTINGS = {
@@ -55,6 +57,7 @@ DEFAULT_GENERAL_SETTINGS = {
     "credit_note_prefix": "CN",
     "purchase_prefix": "PB",
     "quotation_prefix": "QTN",
+    "letter_prefix": "LTR",
     "default_bill_type": "gst_tax_invoice",
     "default_tax_rate": 18.0,
     "default_supply_type": "intra_state",
@@ -92,6 +95,8 @@ class OrganizationDetailsPayload(BaseModel):
     bank_account_type: str | None = Field(default="", max_length=30)
     signatory_name: str | None = Field(default="", max_length=100)
     signatory_designation: str | None = Field(default="", max_length=100)
+    branches: str | None = Field(default="", max_length=200)
+    certifications: str | None = Field(default="", max_length=150)
 
 
 class GeneralSettingsPayload(BaseModel):
@@ -100,6 +105,7 @@ class GeneralSettingsPayload(BaseModel):
     credit_note_prefix: str = Field(default="CN", min_length=1, max_length=15)
     purchase_prefix: str = Field(default="PB", min_length=1, max_length=15)
     quotation_prefix: str = Field(default="QTN", min_length=1, max_length=15)
+    letter_prefix: str = Field(default="LTR", min_length=1, max_length=15)
     default_bill_type: str = "gst_tax_invoice"
     default_tax_rate: float = Field(default=18.0, ge=0, le=100)
     default_supply_type: str = "intra_state"

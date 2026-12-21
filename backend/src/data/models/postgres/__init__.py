@@ -25,6 +25,7 @@ from .project_shareholder import *  # noqa: F401,F403
 from .project_supervisor import *  # noqa: F401,F403
 from .purchase_bill import *  # noqa: F401,F403
 from .quotation import *  # noqa: F401,F403
+from .letter import *  # noqa: F401,F403
 from .shareholder_payment import *  # noqa: F401,F403
 from .shareholder_payment_schedule import *  # noqa: F401,F403
 from .stock_movement import *  # noqa: F401,F403

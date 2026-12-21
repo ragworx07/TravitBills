@@ -684,6 +684,35 @@ export interface OrganizationSettings {
   bank_account_type?: string | null;
   signatory_name?: string | null;
   signatory_designation?: string | null;
+  /** Branch cities printed in the letterhead footer. */
+  branches?: string | null;
+  certifications?: string | null;
+}
+
+/** A letter written on the company letter pad. */
+export interface LetterInput {
+  letter_number?: string | null;
+  letter_date: string;
+  client_id?: number | null;
+  recipient_name?: string | null;
+  recipient_designation?: string | null;
+  recipient_company?: string | null;
+  recipient_address?: string | null;
+  subject?: string | null;
+  salutation?: string | null;
+  body: string;
+  closing?: string | null;
+  signatory_name?: string | null;
+  signatory_designation?: string | null;
+  enclosures?: string | null;
+  cc?: string | null;
+}
+
+export interface Letter extends LetterInput {
+  id: number;
+  letter_number: string;
+  created_at: string;
+  updated_at?: string | null;
 }
 
 export interface GeneralSettings {
@@ -692,6 +721,7 @@ export interface GeneralSettings {
   credit_note_prefix: string;
   purchase_prefix: string;
   quotation_prefix?: string;
+  letter_prefix?: string;
   default_bill_type: 'gst_tax_invoice' | 'non_gst_bill';
   default_tax_rate: number;
   default_supply_type: SupplyType;

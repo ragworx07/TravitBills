@@ -17,6 +17,7 @@ const DEFAULT_SETTINGS: GeneralSettings = {
   credit_note_prefix: 'CN',
   purchase_prefix: 'PUR',
   quotation_prefix: 'QTN',
+  letter_prefix: 'LTR',
   default_bill_type: 'gst_tax_invoice',
   default_tax_rate: 18,
   default_supply_type: 'intra_state',
@@ -125,6 +126,17 @@ export function GeneralSettingsPage() {
                   maxLength={15}
                   value={form.quotation_prefix || ''}
                   onChange={(e) => setForm({ ...form, quotation_prefix: e.target.value.toUpperCase() })}
+                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-graphite">Letter Reference Prefix</label>
+                <input
+                  type="text"
+                  disabled={!canEdit}
+                  maxLength={15}
+                  value={form.letter_prefix || ''}
+                  onChange={(e) => setForm({ ...form, letter_prefix: e.target.value.toUpperCase() })}
                   className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
                 />
               </div>

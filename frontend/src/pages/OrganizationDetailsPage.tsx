@@ -34,6 +34,8 @@ const EMPTY_ORG: OrganizationSettings = {
   logo_image: '',
   tagline: '',
   registration_no: '',
+  branches: '',
+  certifications: '',
   bank_account_type: '',
   signatory_name: '',
   signatory_designation: '',
@@ -219,6 +221,8 @@ export function OrganizationDetailsPage() {
                   ['website', 'Website', 120, ''],
                   ['tagline', 'Tagline / Nature of Business', 150, 'sm:col-span-2'],
                   ['registration_no', 'CIN / Udyam No.', 60, ''],
+                  ['branches', 'Branches (letterhead footer)', 200, 'sm:col-span-2'],
+                  ['certifications', 'ISO / Certifications', 150, ''],
                 ] as const
               ).map(([field, label, max, span]) => (
                 <div key={field} className={span}>

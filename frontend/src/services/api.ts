@@ -30,6 +30,8 @@ import type {
   PurchaseBillInput,
   PurchasePayment,
   Quotation,
+  Letter,
+  LetterInput,
   StockAdjustmentInput,
   StockMovement,
   StoredNotes,
@@ -140,6 +142,17 @@ export const api = {
     (await http.put<Quotation>(`/quotations/${quotationId}`, payload)).data,
   cancelQuotation: async (quotationId: number, reason: string) =>
     (await http.post<Quotation>(`/quotations/${quotationId}/cancel`, { reason })).data,
+
+  // Letter Pad (letters on the company letterhead; no accounting effect)
+  getNextLetterNumber: async () => (await http.get<{ letter_number: string }>('/letters/next-number')).data,
+  getLetters: async (params?: { search?: string; client_id?: number }) =>
+    (await http.get<Letter[]>('/letters', { params })).data,
+  createLetter: async (payload: LetterInput) => (await http.post<Letter>('/letters', payload)).data,
+  updateLetter: async (letterId: number, payload: LetterInput) =>
+    (await http.put<Letter>(`/letters/${letterId}`, payload)).data,
+  deleteLetter: async (letterId: number) => {
+    await http.delete(`/letters/${letterId}`);
+  },
 
   // Products & Inventory
   getInventoryDashboard: async () =>

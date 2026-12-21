@@ -10,6 +10,7 @@ import { canAccessPath } from '../utils/access';
 import { ProtectedRoute } from './ProtectedRoute';
 
 const AISearchPage = lazy(() => import('../pages/AISearchPage').then((m) => ({ default: m.AISearchPage })));
+const LetterPadPage = lazy(() => import('../pages/LetterPadPage').then((m) => ({ default: m.LetterPadPage })));
 const QuotationsPage = lazy(() => import('../pages/QuotationsPage').then((m) => ({ default: m.QuotationsPage })));
 const AllBillsPage = lazy(() => import('../pages/AllBillsPage').then((m) => ({ default: m.AllBillsPage })));
 const FinanceAnalyticsPage = lazy(() => import('../pages/FinanceAnalyticsPage').then((m) => ({ default: m.FinanceAnalyticsPage })));
@@ -71,6 +72,7 @@ export function AppRoutes() {
             {/* Section 1: Billing */}
             <Route path="/billing" element={<RoleRoute path="/billing"><GeneralBillingPage /></RoleRoute>} />
             <Route path="/billing/quotations" element={<RoleRoute path="/billing/quotations"><QuotationsPage /></RoleRoute>} />
+            <Route path="/billing/letter-pad" element={<RoleRoute path="/billing/letter-pad"><LetterPadPage /></RoleRoute>} />
             <Route path="/billing/all-bills" element={<RoleRoute path="/billing/all-bills"><AllBillsPage contextSection="billing" /></RoleRoute>} />
 
             {/* Section 2: Inventory Management */}

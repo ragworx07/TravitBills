@@ -11,6 +11,7 @@ import {
   FilePlus2,
   FileSpreadsheet,
   FileText,
+  NotebookPen,
   IndianRupee,
   LayoutDashboard,
   LogOut,
@@ -40,6 +41,7 @@ import { isSafeRasterImageUri } from '../utils/sanitize';
 const ITEM_ICONS: Record<string, typeof Settings> = {
   '/billing': FilePlus2,
   '/billing/quotations': ClipboardList,
+  '/billing/letter-pad': NotebookPen,
   '/billing/all-bills': FileText,
   '/finance/all-bills': FileText,
   '/inventory': Warehouse,
