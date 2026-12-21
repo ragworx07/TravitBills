@@ -113,26 +113,26 @@ export function printInvoiceElement(element: HTMLElement, title: string) {
   return printHtmlDocument(html);
 }
 
-/* ---------- Theme (inline styles so screen, print and PDF all match) ---------- */
+/* ---------- Black & white theme: no fills or colour, so it prints cleanly on any printer ---------- */
 
 const C = {
-  ink: '#111827',
-  text: '#1f2937',
-  label: '#6b7280',
-  brand: '#1e3a5f',
-  brandSoft: '#eef2f7',
-  rule: '#c7cdd6',
-  frame: '#1e3a5f',
+  ink: '#000000',
+  text: '#000000',
+  label: '#333333',
+  brand: '#000000',
+  brandSoft: '#ffffff',
+  rule: '#000000',
+  frame: '#000000',
 };
 
 const FONT = '"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const RULE = `1px solid ${C.rule}`;
-const FRAME = `1px solid ${C.frame}`;
+const FRAME = `1.5px solid ${C.frame}`;
 const NUM: CSSProperties = { fontVariantNumeric: 'tabular-nums', textAlign: 'right', whiteSpace: 'nowrap' };
 
 const sectionBar: CSSProperties = {
-  background: C.brand,
-  color: '#ffffff',
+  color: C.ink,
+  borderBottom: RULE,
   fontSize: '9px',
   fontWeight: 700,
   letterSpacing: '0.12em',
@@ -223,15 +223,15 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
 
   /* Item table cells */
   const th: CSSProperties = {
-    background: C.brand,
-    color: '#ffffff',
+    color: C.ink,
+    borderBottom: FRAME,
     fontSize: '9px',
     fontWeight: 700,
     letterSpacing: '0.06em',
     textTransform: 'uppercase',
     padding: '5px 6px',
     lineHeight: 1.5,
-    borderLeft: '1px solid #3b5679',
+    borderLeft: RULE,
     textAlign: 'left',
   };
   const thR: CSSProperties = { ...th, textAlign: 'right' };
@@ -282,7 +282,7 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
 
       <div style={{ ...sectionBar, textAlign: 'center', fontSize: '11px', letterSpacing: '0.24em', padding: '5px 8px' }}>
         {docHeading}
-        {bill.status === 'cancelled' && <span style={{ color: '#fecaca', marginLeft: '10px' }}>(Cancelled)</span>}
+        {bill.status === 'cancelled' && <span style={{ color: C.ink, marginLeft: '10px' }}>(Cancelled)</span>}
       </div>
 
       {/* ---------- Firm tax block | transport ---------- */}
@@ -468,7 +468,7 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
                 </>
               )}
               {summaryRow('Round Off (+/−)', '', money(bill.round_off))}
-              <tr style={{ background: C.brand, color: '#ffffff' }}>
+              <tr style={{ borderTop: FRAME, color: C.ink }}>
                 <td colSpan={2} style={{ padding: '7px 8px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', fontSize: '10px' }}>
                   {isCredit ? 'Note Amount' : 'Invoice Amount'}
                 </td>
