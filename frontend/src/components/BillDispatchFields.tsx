@@ -122,15 +122,18 @@ function SubHeading({ children }: { children: string }) {
 export function BillDispatchFields({
   value,
   onChange,
+  idSuffix = '',
 }: {
   value: DispatchForm;
   onChange: (patch: Partial<DispatchForm>) => void;
+  /** Keeps element ids unique when several invoice tabs are open. */
+  idSuffix?: string;
 }) {
   return (
     <>
       <SubHeading>Transport &amp; order</SubHeading>
       <TextField
-        id="billing-transport"
+        id={`billing-transport${idSuffix}`}
         label="Transport / mode"
         value={value.transport_name}
         maxLength={120}
@@ -138,7 +141,7 @@ export function BillDispatchFields({
         onChange={(v) => onChange({ transport_name: v })}
       />
       <TextField
-        id="billing-vehicle"
+        id={`billing-vehicle${idSuffix}`}
         label="Vehicle number"
         value={value.vehicle_number}
         maxLength={40}
@@ -146,7 +149,7 @@ export function BillDispatchFields({
         onChange={(v) => onChange({ vehicle_number: v })}
       />
       <TextField
-        id="billing-eway"
+        id={`billing-eway${idSuffix}`}
         label="e-Way bill no."
         value={value.eway_bill_no}
         maxLength={40}
@@ -154,7 +157,7 @@ export function BillDispatchFields({
         onChange={(v) => onChange({ eway_bill_no: v })}
       />
       <TextField
-        id="billing-po-date"
+        id={`billing-po-date${idSuffix}`}
         label="PO date"
         type="date"
         value={value.po_date}
@@ -163,7 +166,7 @@ export function BillDispatchFields({
 
       <SubHeading>e-Invoice (only if your business is registered for e-invoicing)</SubHeading>
       <TextField
-        id="billing-irn"
+        id={`billing-irn${idSuffix}`}
         label="IRN"
         value={value.irn}
         maxLength={80}
@@ -172,25 +175,25 @@ export function BillDispatchFields({
         onChange={(v) => onChange({ irn: v.trim() })}
       />
       <TextField
-        id="billing-ack-no"
+        id={`billing-ack-no${idSuffix}`}
         label="Ack. no."
         value={value.ack_no}
         maxLength={40}
         onChange={(v) => onChange({ ack_no: v })}
       />
       <TextField
-        id="billing-ack-date"
+        id={`billing-ack-date${idSuffix}`}
         label="Ack. date"
         type="date"
         value={value.ack_date}
         onChange={(v) => onChange({ ack_date: v })}
       />
       <div className="sm:col-span-2 lg:col-span-6">
-        <label htmlFor="billing-einvoice-qr" className={labelCls}>
+        <label htmlFor={`billing-einvoice-qr${idSuffix}`} className={labelCls}>
           Signed QR code text from the e-invoice portal
         </label>
         <textarea
-          id="billing-einvoice-qr"
+          id={`billing-einvoice-qr${idSuffix}`}
           rows={2}
           maxLength={4000}
           value={value.einvoice_qr}

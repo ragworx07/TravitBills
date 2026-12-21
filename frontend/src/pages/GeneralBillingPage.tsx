@@ -79,6 +79,9 @@ interface HeldInvoice {
   dispatch: DispatchForm;
   isQuotation?: boolean;
   quoteGst?: boolean;
+  /** Kept only in an open tab's draft: the quotation it edits or bills. */
+  editingQuotation?: LinkedQuotation | null;
+  sourceQuotation?: LinkedQuotation | null;
 }
 
 /** A quotation linked to the form: being edited, or being turned into an invoice. */
@@ -87,7 +90,44 @@ interface LinkedQuotation {
   number: string;
 }
 
+/** What an invoice tab shows in the tab strip. */
+export interface BillingTabSummary {
+  customer: string;
+  total: number;
+  lines: number;
+  kind: 'gst' | 'non_gst' | 'quotation';
+  dirty: boolean;
+  number: string;
+}
+
+export interface GeneralBillingPageProps {
+  /** Set when the screen runs inside an invoice tab: its draft is kept in this browser. */
+  tabId?: string;
+  /** Only the visible tab reacts to keyboard shortcuts and links. */
+  active?: boolean;
+  /** Changes whenever any tab saves, so the others pick up the next free number. */
+  numberEpoch?: number;
+  onSaved?: () => void;
+  onSummary?: (summary: BillingTabSummary) => void;
+  /** A link asked to open a quotation while this tab holds work: open it in a new tab instead. */
+  onNeedFreshTab?: () => void;
+}
+
 const HOLD_KEY = 'travitbills.heldSalesInvoice';
+const TAB_DRAFT_PREFIX = 'travitbills.billingTab.';
+
+export function readTabDraft(tabId: string): HeldInvoice | null {
+  try {
+    const raw = window.localStorage.getItem(TAB_DRAFT_PREFIX + tabId);
+    return raw ? (JSON.parse(raw) as HeldInvoice) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearTabDraft(tabId: string) {
+  window.localStorage.removeItem(TAB_DRAFT_PREFIX + tabId);
+}
 const GST_RATES = [0, 0.25, 3, 5, 12, 18, 28];
 const PAYMENT_MODES = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Cheque', 'Credit'];
 const TERM_DAYS = [7, 15, 30, 45, 60];
@@ -199,7 +239,18 @@ const cellInput =
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
 
-export function GeneralBillingPage() {
+export function GeneralBillingPage({
+  tabId,
+  active = true,
+  numberEpoch = 0,
+  onSaved,
+  onSummary,
+  onNeedFreshTab,
+}: GeneralBillingPageProps = {}) {
+  const idSfx = tabId ? `-${tabId}` : '';
+  const rootRef = useRef<HTMLDivElement>(null);
+  const restoredRef = useRef(false);
+  const autoNumberRef = useRef('');
   const { user } = useAuth();
   const notify = useNotify();
   const navigate = useNavigate();
@@ -283,6 +334,11 @@ export function GeneralBillingPage() {
   useEffect(() => {
     if (!generalSettings || settingsAppliedRef.current) return;
     settingsAppliedRef.current = true;
+    if (restoredRef.current) {
+      // A restored tab keeps its own invoice type and options.
+      setEntryGst(Number(generalSettings.default_tax_rate ?? 18));
+      return;
+    }
     setDocType(generalSettings.default_bill_type || 'gst_tax_invoice');
     setSupplyType(generalSettings.default_supply_type || 'intra_state');
     setAutoRound(generalSettings.auto_round_off ?? true);
@@ -299,23 +355,38 @@ export function GeneralBillingPage() {
       setBillNumber(editingNumber);
       return undefined;
     }
-    let active = true;
+    if (!active) return undefined;
+    let live = true;
     const next = isQuotation
       ? api.getNextQuotationNumber().then((res) => res.quotation_number)
       : api.getNextBillNumber(docType).then((res) => res.bill_number);
-    next.then((n) => active && setBillNumber(n)).catch(() => {});
+    next
+      .then((n) => {
+        if (!live) return;
+        // Keep a number the user typed; replace only the one filled in automatically.
+        const lastAuto = autoNumberRef.current;
+        autoNumberRef.current = n;
+        setBillNumber((prev) => (!prev || prev === lastAuto ? n : prev));
+      })
+      .catch(() => {});
     return () => {
-      active = false;
+      live = false;
     };
-  }, [docType, isQuotation, editingNumber]);
+  }, [docType, isQuotation, editingNumber, active, numberEpoch]);
 
   /* Open a saved quotation from the Quotations page: ?quotation=<id>&mode=edit|convert, or ?quotation=new */
-  const rawQuotationParam = searchParams.get('quotation');
+  const rawQuotationParam = active ? searchParams.get('quotation') : null;
   const quotationParam = Number(rawQuotationParam) || 0;
+  const busyWithOtherWork = () => Boolean(onNeedFreshTab) && (keys.current.isDirty || (tabId ? readTabDraft(tabId) !== null : false));
   useEffect(() => {
     if (rawQuotationParam !== 'new') return;
+    if (busyWithOtherWork()) {
+      onNeedFreshTab?.();
+      return;
+    }
     setIsQuotation(true);
     setSearchParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rawQuotationParam, setSearchParams]);
   const quotationMode = searchParams.get('mode') === 'convert' ? 'convert' : 'edit';
   const { data: linkedQuotation } = useQuery({
@@ -325,6 +396,10 @@ export function GeneralBillingPage() {
   });
   useEffect(() => {
     if (!linkedQuotation || linkedQuotation.id !== quotationParam) return;
+    if (busyWithOtherWork()) {
+      onNeedFreshTab?.();
+      return;
+    }
     loadQuotation(linkedQuotation, quotationMode);
     setSearchParams({}, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -650,7 +725,16 @@ export function GeneralBillingPage() {
       return;
     }
     if (held && !window.confirm('Another invoice is already on hold. Replace it with this one?')) return;
-    const snapshot: HeldInvoice = {
+    const snapshot = makeSnapshot();
+    window.localStorage.setItem(HOLD_KEY, JSON.stringify(snapshot));
+    setHeld(snapshot);
+    resetForm();
+    notify.success('Invoice put on hold. Resume it from the banner when you are ready.');
+  }
+
+  /** The whole form, for Hold (F8) and for keeping an open tab's draft. */
+  function makeSnapshot(): HeldInvoice {
+    return {
       savedAt: new Date().toISOString(),
       docType,
       billDate,
@@ -670,38 +754,38 @@ export function GeneralBillingPage() {
       isQuotation,
       quoteGst,
     };
-    window.localStorage.setItem(HOLD_KEY, JSON.stringify(snapshot));
-    setHeld(snapshot);
-    resetForm();
-    notify.success('Invoice put on hold. Resume it from the banner when you are ready.');
+  }
+
+  function applySnapshot(s: HeldInvoice) {
+    setEditingQuotation(s.editingQuotation ?? null);
+    setSourceQuotation(s.sourceQuotation ?? null);
+    setDocType(s.docType);
+    setIsQuotation(Boolean(s.isQuotation));
+    setQuoteGst(s.quoteGst ?? true);
+    setBillDate(s.billDate);
+    setTerms(s.terms);
+    setDueDate(s.dueDate);
+    setPlaceOfSupply(s.placeOfSupply);
+    setSupplyType(s.supplyType);
+    setSelectedCustomer(s.customer);
+    setCustomerSearch(s.customer?.name || '');
+    setLines(s.lines);
+    setInvoiceDiscount(s.invoiceDiscount);
+    setDiscountInput(s.invoiceDiscount ? String(s.invoiceDiscount) : '');
+    setAutoRound(s.autoRound);
+    setPaymentMode(s.paymentMode);
+    setAmountReceived(s.amountReceived);
+    setReferenceNo(s.referenceNo);
+    setNotes(s.notes);
+    const restoredDispatch = { ...EMPTY_DISPATCH, ...s.dispatch };
+    setDispatch(restoredDispatch);
+    setShowDispatch(hasDispatchDetails(restoredDispatch));
   }
 
   function resumeHeld() {
     if (!held) return;
     if (isDirty && !window.confirm('Replace the invoice you are working on with the one on hold?')) return;
-    setEditingQuotation(null);
-    setSourceQuotation(null);
-    setDocType(held.docType);
-    setIsQuotation(Boolean(held.isQuotation));
-    setQuoteGst(held.quoteGst ?? true);
-    setBillDate(held.billDate);
-    setTerms(held.terms);
-    setDueDate(held.dueDate);
-    setPlaceOfSupply(held.placeOfSupply);
-    setSupplyType(held.supplyType);
-    setSelectedCustomer(held.customer);
-    setCustomerSearch(held.customer?.name || '');
-    setLines(held.lines);
-    setInvoiceDiscount(held.invoiceDiscount);
-    setDiscountInput(held.invoiceDiscount ? String(held.invoiceDiscount) : '');
-    setAutoRound(held.autoRound);
-    setPaymentMode(held.paymentMode);
-    setAmountReceived(held.amountReceived);
-    setReferenceNo(held.referenceNo);
-    setNotes(held.notes);
-    const heldDispatch = { ...EMPTY_DISPATCH, ...held.dispatch };
-    setDispatch(heldDispatch);
-    setShowDispatch(hasDispatchDetails(heldDispatch));
+    applySnapshot({ ...held, editingQuotation: null, sourceQuotation: null });
     discardHeld();
   }
 
@@ -709,6 +793,74 @@ export function GeneralBillingPage() {
     window.localStorage.removeItem(HOLD_KEY);
     setHeld(null);
   }
+
+  /* ---------- invoice tabs: restore, keep and summarise this tab's draft ---------- */
+  useEffect(() => {
+    if (!tabId) return;
+    const draft = readTabDraft(tabId);
+    if (draft) {
+      restoredRef.current = true;
+      applySnapshot(draft);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabId]);
+
+  useEffect(() => {
+    if (!tabId) return undefined;
+    const t = window.setTimeout(() => {
+      if (isDirty || editingQuotation || sourceQuotation) {
+        window.localStorage.setItem(
+          TAB_DRAFT_PREFIX + tabId,
+          JSON.stringify({ ...makeSnapshot(), editingQuotation, sourceQuotation }),
+        );
+      } else {
+        clearTabDraft(tabId);
+      }
+    }, 400);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    tabId,
+    isDirty,
+    docType,
+    isQuotation,
+    quoteGst,
+    billDate,
+    terms,
+    dueDate,
+    placeOfSupply,
+    supplyType,
+    selectedCustomer,
+    lines,
+    invoiceDiscount,
+    autoRound,
+    paymentMode,
+    amountReceived,
+    referenceNo,
+    notes,
+    dispatch,
+    editingQuotation,
+    sourceQuotation,
+  ]);
+
+  const summaryCustomer = selectedCustomer?.company_name || selectedCustomer?.name || '';
+  const summaryKind: BillingTabSummary['kind'] = isQuotation ? 'quotation' : docType === 'gst_tax_invoice' ? 'gst' : 'non_gst';
+  useEffect(() => {
+    onSummary?.({
+      customer: summaryCustomer,
+      total: totals.total,
+      lines: lines.length,
+      kind: summaryKind,
+      dirty: isDirty,
+      number: billNumber,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [summaryCustomer, totals.total, lines.length, summaryKind, isDirty, billNumber]);
+
+  /* Another tab may have put an invoice on hold. */
+  useEffect(() => {
+    if (active && tabId) setHeld(readHeld());
+  }, [active, tabId]);
 
   function cancelInvoice() {
     if (isDirty && !window.confirm('Clear this invoice? Anything not saved will be lost.')) return;
@@ -851,8 +1003,12 @@ export function GeneralBillingPage() {
       }
       api
         .getNextBillNumber(docType)
-        .then((r) => setBillNumber(r.bill_number))
+        .then((r) => {
+          autoNumberRef.current = r.bill_number;
+          setBillNumber(r.bill_number);
+        })
         .catch(() => {});
+      onSaved?.();
     },
     onError: (err) => {
       setPendingPrint(null);
@@ -871,8 +1027,12 @@ export function GeneralBillingPage() {
       void queryClient.invalidateQueries({ queryKey: ['quotations'] });
       api
         .getNextQuotationNumber()
-        .then((r) => setBillNumber(r.quotation_number))
+        .then((r) => {
+          autoNumberRef.current = r.quotation_number;
+          setBillNumber(r.quotation_number);
+        })
         .catch(() => {});
+      onSaved?.();
     },
     onError: (err) => {
       setPendingPrint(null);
@@ -921,11 +1081,12 @@ export function GeneralBillingPage() {
   }
 
   /* ---------- keyboard shortcuts (latest handlers via ref) ---------- */
-  const keys = useRef({ save, holdInvoice, cancelInvoice, modalOpen: false, closeModal: () => {} });
+  const keys = useRef({ save, holdInvoice, cancelInvoice, isDirty, modalOpen: false, closeModal: () => {} });
   keys.current = {
     save,
     holdInvoice,
     cancelInvoice,
+    isDirty,
     modalOpen: customerModalOpen || productModalOpen || viewer !== null,
     closeModal: () => {
       setCustomerModalOpen(false);
@@ -935,6 +1096,7 @@ export function GeneralBillingPage() {
   };
 
   useEffect(() => {
+    if (!active) return undefined;
     const onKeyDown = (e: KeyboardEvent) => {
       const k = keys.current;
       if (e.key === 'Escape') {
@@ -947,7 +1109,7 @@ export function GeneralBillingPage() {
         F2: () => customerInputRef.current?.focus(),
         F3: () => itemInputRef.current?.focus(),
         F4: () => {
-          const qtys = document.querySelectorAll<HTMLInputElement>('[data-line-qty]');
+          const qtys = (rootRef.current ?? document).querySelectorAll<HTMLInputElement>('[data-line-qty]');
           qtys[qtys.length - 1]?.select();
         },
         F8: () => k.holdInvoice(),
@@ -962,7 +1124,7 @@ export function GeneralBillingPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [active]);
 
   /* ---------- render ---------- */
   const fillerRows = Math.max(0, MIN_GRID_ROWS - lines.length);
@@ -972,7 +1134,7 @@ export function GeneralBillingPage() {
     : '';
 
   return (
-    <div className="space-y-4">
+    <div ref={rootRef} className="space-y-4">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
@@ -1117,13 +1279,13 @@ export function GeneralBillingPage() {
         }
       >
         <div className="grid grid-cols-1 gap-x-4 gap-y-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
-          <Field label="Customer name" hint="F2" htmlFor="billing-customer" required className="relative sm:col-span-2">
+          <Field label="Customer name" hint="F2" htmlFor={`billing-customer${idSfx}`} required className="relative sm:col-span-2">
             <div className="flex gap-1.5">
               <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
                 <input
                   ref={customerInputRef}
-                  id="billing-customer"
+                  id={`billing-customer${idSfx}`}
                   autoComplete="off"
                   value={customerSearch}
                   onFocus={() => setCustomerOpen(true)}
@@ -1197,8 +1359,8 @@ export function GeneralBillingPage() {
           <Field label="Customer GSTIN">
             <div className={readOnlyCls}>{selectedCustomer?.gst_number || <span className="text-[#94A3B8]">Unregistered</span>}</div>
           </Field>
-          <Field label="Place of supply" htmlFor="billing-pos" required>
-            <select id="billing-pos" value={placeOfSupply} onChange={(e) => applyPlace(e.target.value)} className={inputCls}>
+          <Field label="Place of supply" htmlFor={`billing-pos${idSfx}`} required>
+            <select id={`billing-pos${idSfx}`} value={placeOfSupply} onChange={(e) => applyPlace(e.target.value)} className={inputCls}>
               <option value="">Select state</option>
               {placeOptions.map((o) => (
                 <option key={o.value} value={o.value}>
@@ -1207,12 +1369,12 @@ export function GeneralBillingPage() {
               ))}
             </select>
           </Field>
-          <Field label={isQuotation ? 'Quotation date' : 'Invoice date'} htmlFor="billing-date" required>
-            <input id="billing-date" type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} className={inputCls} />
+          <Field label={isQuotation ? 'Quotation date' : 'Invoice date'} htmlFor={`billing-date${idSfx}`} required>
+            <input id={`billing-date${idSfx}`} type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} className={inputCls} />
           </Field>
-          <Field label={isQuotation ? 'Valid until' : 'Due date'} htmlFor="billing-due">
+          <Field label={isQuotation ? 'Valid until' : 'Due date'} htmlFor={`billing-due${idSfx}`}>
             <input
-              id="billing-due"
+              id={`billing-due${idSfx}`}
               type="date"
               value={dueDate}
               min={billDate}
@@ -1229,8 +1391,8 @@ export function GeneralBillingPage() {
               {customerAddress(selectedCustomer) || <span className="text-[#94A3B8]">Filled from the customer</span>}
             </div>
           </Field>
-          <Field label={isQuotation ? 'Validity' : 'Payment terms'} htmlFor="billing-terms">
-            <select id="billing-terms" value={terms} onChange={(e) => setTerms(e.target.value)} className={inputCls}>
+          <Field label={isQuotation ? 'Validity' : 'Payment terms'} htmlFor={`billing-terms${idSfx}`}>
+            <select id={`billing-terms${idSfx}`} value={terms} onChange={(e) => setTerms(e.target.value)} className={inputCls}>
               <option value="">{isQuotation ? 'No validity date' : 'No due date'}</option>
               <option value="0">{isQuotation ? 'Same day only' : 'Due on receipt'}</option>
               {TERM_DAYS.map((d) => (
@@ -1244,9 +1406,9 @@ export function GeneralBillingPage() {
               <option value="custom">Custom date</option>
             </select>
           </Field>
-          <Field label={isQuotation ? 'Enquiry / Reference no.' : 'PO / Reference no.'} htmlFor="billing-ref">
+          <Field label={isQuotation ? 'Enquiry / Reference no.' : 'PO / Reference no.'} htmlFor={`billing-ref${idSfx}`}>
             <input
-              id="billing-ref"
+              id={`billing-ref${idSfx}`}
               value={referenceNo}
               maxLength={60}
               onChange={(e) => setReferenceNo(e.target.value)}
@@ -1254,9 +1416,9 @@ export function GeneralBillingPage() {
               className={inputCls}
             />
           </Field>
-          <Field label="Reverse charge" htmlFor="billing-rcm">
+          <Field label="Reverse charge" htmlFor={`billing-rcm${idSfx}`}>
             <select
-              id="billing-rcm"
+              id={`billing-rcm${idSfx}`}
               value={dispatch.reverse_charge ? 'yes' : 'no'}
               onChange={(e) => setDispatch((d) => ({ ...d, reverse_charge: e.target.value === 'yes' }))}
               className={inputCls}
@@ -1265,9 +1427,9 @@ export function GeneralBillingPage() {
               <option value="yes">Yes</option>
             </select>
           </Field>
-          <Field label="Supply type" htmlFor="billing-supply">
+          <Field label="Supply type" htmlFor={`billing-supply${idSfx}`}>
             <select
-              id="billing-supply"
+              id={`billing-supply${idSfx}`}
               value={supplyType}
               disabled={!isGst}
               onChange={(e) => setSupplyType(e.target.value as SupplyType)}
@@ -1293,7 +1455,7 @@ export function GeneralBillingPage() {
           </button>
           {showDispatch && (
             <div className="mt-3 grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-6">
-              <BillDispatchFields value={dispatch} onChange={(patch) => setDispatch((d) => ({ ...d, ...patch }))} />
+              <BillDispatchFields value={dispatch} idSuffix={idSfx} onChange={(patch) => setDispatch((d) => ({ ...d, ...patch }))} />
             </div>
           )}
         </div>
@@ -1307,10 +1469,10 @@ export function GeneralBillingPage() {
           className="min-w-0"
         >
           <div className="grid grid-cols-2 gap-x-3 gap-y-3 p-4 sm:grid-cols-[repeat(4,minmax(0,1fr))_auto] sm:items-end 2xl:grid-cols-[minmax(0,1fr)_84px_116px_84px_92px_auto]">
-            <Field label="Item / barcode" hint="F3" htmlFor="billing-item" className="relative col-span-2 sm:col-span-5 2xl:col-span-1">
+            <Field label="Item / barcode" hint="F3" htmlFor={`billing-item${idSfx}`} className="relative col-span-2 sm:col-span-5 2xl:col-span-1">
               <input
                 ref={itemInputRef}
-                id="billing-item"
+                id={`billing-item${idSfx}`}
                 autoComplete="off"
                 value={entryQuery}
                 onFocus={() => setEntryOpen(true)}
@@ -1360,10 +1522,10 @@ export function GeneralBillingPage() {
                 </div>
               )}
             </Field>
-            <Field label="Qty" htmlFor="entry-qty">
+            <Field label="Qty" htmlFor={`entry-qty${idSfx}`}>
               <input
                 ref={entryQtyRef}
-                id="entry-qty"
+                id={`entry-qty${idSfx}`}
                 type="number"
                 min="0"
                 step="any"
@@ -1373,9 +1535,9 @@ export function GeneralBillingPage() {
                 className={`${inputCls} text-right tabular-nums`}
               />
             </Field>
-            <Field label="Rate (₹)" htmlFor="entry-rate">
+            <Field label="Rate (₹)" htmlFor={`entry-rate${idSfx}`}>
               <input
-                id="entry-rate"
+                id={`entry-rate${idSfx}`}
                 type="number"
                 min="0"
                 step="0.01"
@@ -1387,9 +1549,9 @@ export function GeneralBillingPage() {
                 className={`${inputCls} text-right tabular-nums`}
               />
             </Field>
-            <Field label="Disc %" htmlFor="entry-disc">
+            <Field label="Disc %" htmlFor={`entry-disc${idSfx}`}>
               <input
-                id="entry-disc"
+                id={`entry-disc${idSfx}`}
                 type="number"
                 min="0"
                 max="100"
@@ -1403,8 +1565,8 @@ export function GeneralBillingPage() {
               />
             </Field>
             {isGst ? (
-              <Field label="GST %" htmlFor="entry-gst">
-                <select id="entry-gst" value={entryGst} onChange={(e) => setEntryGst(Number(e.target.value))} className={inputCls}>
+              <Field label="GST %" htmlFor={`entry-gst${idSfx}`}>
+                <select id={`entry-gst${idSfx}`} value={entryGst} onChange={(e) => setEntryGst(Number(e.target.value))} className={inputCls}>
                   {Array.from(new Set([...GST_RATES, entryGst]))
                     .sort((a, b) => a - b)
                     .map((r) => (
@@ -1593,9 +1755,9 @@ export function GeneralBillingPage() {
           </div>
 
           <div className="grid grid-cols-1 gap-4 p-4 md:grid-cols-2">
-            <Field label="Narration / notes" htmlFor="billing-notes">
+            <Field label="Narration / notes" htmlFor={`billing-notes${idSfx}`}>
               <input
-                id="billing-notes"
+                id={`billing-notes${idSfx}`}
                 value={notes}
                 maxLength={500}
                 onChange={(e) => setNotes(e.target.value)}
@@ -1637,11 +1799,11 @@ export function GeneralBillingPage() {
             />
             {canApplyDiscount && (
               <div className="flex items-center justify-between gap-2 border-b border-[#EEF1F5] px-4 py-1.5">
-                <label htmlFor="billing-inv-disc" className="text-[11.5px] text-[#64748B]">
+                <label htmlFor={`billing-inv-disc${idSfx}`} className="text-[11.5px] text-[#64748B]">
                   Bill discount (₹ or %)
                 </label>
                 <input
-                  id="billing-inv-disc"
+                  id={`billing-inv-disc${idSfx}`}
                   value={discountInput}
                   onChange={(e) => setDiscountInput(e.target.value)}
                   onBlur={applyInvoiceDiscount}
@@ -1703,10 +1865,10 @@ export function GeneralBillingPage() {
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Amount received" htmlFor="billing-received">
+                <Field label="Amount received" htmlFor={`billing-received${idSfx}`}>
                   <div className="relative">
                     <input
-                      id="billing-received"
+                      id={`billing-received${idSfx}`}
                       type="number"
                       min="0"
                       step="0.01"
