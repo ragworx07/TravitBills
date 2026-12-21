@@ -52,6 +52,14 @@ class BillBase(BaseModel):
     transport_name: str | None = Field(default=None, max_length=120)
     vehicle_number: str | None = Field(default=None, max_length=40)
     eway_bill_no: str | None = Field(default=None, max_length=40)
+    billing_state: str | None = Field(default=None, max_length=80)
+    billing_phone: str | None = Field(default=None, max_length=30)
+    shipping_phone: str | None = Field(default=None, max_length=30)
+    po_date: date | None = None
+    irn: str | None = Field(default=None, max_length=80)
+    ack_no: str | None = Field(default=None, max_length=40)
+    ack_date: date | None = None
+    einvoice_qr: str | None = Field(default=None, max_length=4000)
     seal_type: str = "primary"
     invoice_discount_amount: float = Field(default=0, ge=0)
     discount_amount: float = Field(default=0, ge=0)
@@ -131,6 +139,14 @@ class BillResponse(ORMModel):
     transport_name: str | None = None
     vehicle_number: str | None = None
     eway_bill_no: str | None = None
+    billing_state: str | None = None
+    billing_phone: str | None = None
+    shipping_phone: str | None = None
+    po_date: date | None = None
+    irn: str | None = None
+    ack_no: str | None = None
+    ack_date: date | None = None
+    einvoice_qr: str | None = None
     subtotal: float = 0
     item_discount_total: float = 0
     invoice_discount_amount: float = 0

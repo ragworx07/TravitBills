@@ -32,6 +32,11 @@ const EMPTY_ORG: OrganizationSettings = {
   default_terms: '',
   signature_image: '',
   logo_image: '',
+  tagline: '',
+  registration_no: '',
+  bank_account_type: '',
+  signatory_name: '',
+  signatory_designation: '',
 };
 
 export function OrganizationDetailsPage() {
@@ -208,11 +213,31 @@ export function OrganizationDetailsPage() {
                   className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
                 />
               </div>
+              {(
+                [
+                  ['address_line2', 'Address Line 2', 120, 'sm:col-span-2'],
+                  ['website', 'Website', 120, ''],
+                  ['tagline', 'Tagline / Nature of Business', 150, 'sm:col-span-2'],
+                  ['registration_no', 'CIN / Udyam No.', 60, ''],
+                ] as const
+              ).map(([field, label, max, span]) => (
+                <div key={field} className={span}>
+                  <label className="mb-1 block text-xs font-bold text-graphite">{label}</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    maxLength={max}
+                    value={form[field] || ''}
+                    onChange={(e) => setForm({ ...form, [field]: e.target.value })}
+                    className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                  />
+                </div>
+              ))}
             </div>
 
             <div className="border-t border-line pt-4">
               <h3 className="mb-3 text-sm font-extrabold text-graphite">Bank & UPI Details</h3>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-graphite">Bank Name</label>
                   <input
@@ -263,6 +288,46 @@ export function OrganizationDetailsPage() {
                     className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
                   />
                 </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-graphite">Account Type</label>
+                  <select
+                    disabled={!canEdit}
+                    value={form.bank_account_type || ''}
+                    onChange={(e) => setForm({ ...form, bank_account_type: e.target.value })}
+                    className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                  >
+                    <option value="">Not shown</option>
+                    <option value="Current">Current</option>
+                    <option value="Savings">Savings</option>
+                    <option value="Cash Credit">Cash Credit</option>
+                    <option value="Overdraft">Overdraft</option>
+                  </select>
+                </div>
+              </div>
+              <p className="mt-2 text-xs text-slate-500">With a UPI ID set, the invoice prints a scan-to-pay QR code for the invoice amount.</p>
+            </div>
+
+            <div className="border-t border-line pt-4">
+              <h3 className="mb-3 text-sm font-extrabold text-graphite">Authorised Signatory</h3>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {(
+                  [
+                    ['signatory_name', 'Name'],
+                    ['signatory_designation', 'Designation'],
+                  ] as const
+                ).map(([field, label]) => (
+                  <div key={field}>
+                    <label className="mb-1 block text-xs font-bold text-graphite">{label}</label>
+                    <input
+                      type="text"
+                      disabled={!canEdit}
+                      maxLength={100}
+                      value={form[field] || ''}
+                      onChange={(e) => setForm({ ...form, [field]: e.target.value })}
+                      className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                    />
+                  </div>
+                ))}
               </div>
             </div>
 

@@ -286,6 +286,15 @@ export interface BillDispatchDetails {
   transport_name?: string | null;
   vehicle_number?: string | null;
   eway_bill_no?: string | null;
+  billing_state?: string | null;
+  billing_phone?: string | null;
+  shipping_phone?: string | null;
+  po_date?: string | null;
+  irn?: string | null;
+  ack_no?: string | null;
+  ack_date?: string | null;
+  /** Signed QR payload returned by the e-invoice portal (IRP). */
+  einvoice_qr?: string | null;
 }
 
 export interface BillInput extends BillDispatchDetails {
@@ -647,6 +656,12 @@ export interface OrganizationSettings {
   default_terms: string;
   signature_image?: string | null;
   logo_image?: string | null;
+  tagline?: string | null;
+  /** CIN or Udyam registration number printed in the invoice header. */
+  registration_no?: string | null;
+  bank_account_type?: string | null;
+  signatory_name?: string | null;
+  signatory_designation?: string | null;
 }
 
 export interface GeneralSettings {

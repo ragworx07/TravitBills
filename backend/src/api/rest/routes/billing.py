@@ -146,11 +146,17 @@ DISPATCH_TEXT_FIELDS = (
     "transport_name",
     "vehicle_number",
     "eway_bill_no",
+    "billing_state",
+    "billing_phone",
+    "shipping_phone",
+    "irn",
+    "ack_no",
+    "einvoice_qr",
 )
 
 
 def _dispatch_details(payload: BillCreate | BillUpdate) -> dict:
-    """Ship To, reverse charge and transport fields, with blank text stored as NULL."""
+    """Ship To, transport, buyer contact and e-invoice fields, with blank text stored as NULL."""
     details: dict = {}
     for field in DISPATCH_TEXT_FIELDS:
         value = getattr(payload, field, None)
@@ -158,6 +164,8 @@ def _dispatch_details(payload: BillCreate | BillUpdate) -> dict:
     if details["shipping_gstin"]:
         details["shipping_gstin"] = details["shipping_gstin"].upper()
     details["reverse_charge"] = bool(payload.reverse_charge)
+    details["po_date"] = payload.po_date
+    details["ack_date"] = payload.ack_date
     return details
 
 

@@ -3,7 +3,7 @@ import { AlertTriangle, ChevronDown, ChevronRight, Download, Eye, PauseCircle, P
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import { BillDispatchFields, dispatchPayload, EMPTY_DISPATCH, type DispatchForm } from '../components/BillDispatchFields';
+import { BillDispatchFields, dispatchPayload, EMPTY_DISPATCH, hasDispatchDetails, type DispatchForm } from '../components/BillDispatchFields';
 import { downloadInvoicePdf, InvoicePDF, printInvoiceElement } from '../components/InvoicePDF';
 import { NewCustomerModal, NewProductModal } from '../components/billing/QuickCreateModals';
 import { btnOutline, btnPrimary, Card, Field, inputCls, readOnlyCls } from '../components/billing/ui';
@@ -535,8 +535,9 @@ export function GeneralBillingPage() {
     setAmountReceived(held.amountReceived);
     setReferenceNo(held.referenceNo);
     setNotes(held.notes);
-    setDispatch(held.dispatch);
-    setShowDispatch(Boolean(held.dispatch.transport_name || held.dispatch.vehicle_number || held.dispatch.eway_bill_no || held.dispatch.shipToDifferent));
+    const heldDispatch = { ...EMPTY_DISPATCH, ...held.dispatch };
+    setDispatch(heldDispatch);
+    setShowDispatch(hasDispatchDetails(heldDispatch));
     discardHeld();
   }
 
@@ -583,6 +584,8 @@ export function GeneralBillingPage() {
       billing_address: c?.address_line1,
       billing_city: c?.city,
       billing_pincode: c?.pincode,
+      billing_state: c?.state,
+      billing_phone: c?.phone,
       subtotal: r2(totals.gross - totals.itemDiscount),
       item_discount_total: totals.itemDiscount,
       invoice_discount_amount: totals.invoiceDiscount,
@@ -643,6 +646,8 @@ export function GeneralBillingPage() {
         billing_address: selectedCustomer?.address_line1 || undefined,
         billing_city: selectedCustomer?.city || undefined,
         billing_pincode: selectedCustomer?.pincode || undefined,
+        billing_state: selectedCustomer?.state || undefined,
+        billing_phone: selectedCustomer?.phone || undefined,
         invoice_discount_amount: totals.invoiceDiscount,
         auto_round: autoRound,
         round_off: autoRound ? 0 : totals.roundOff,
@@ -1031,8 +1036,8 @@ export function GeneralBillingPage() {
             className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#1E3A8A] hover:underline"
           >
             {showDispatch ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-            Transport, e-Way bill &amp; Ship To
-            {!showDispatch && (dispatch.transport_name || dispatch.vehicle_number || dispatch.eway_bill_no || dispatch.shipToDifferent) && (
+            Transport, PO date, e-Invoice &amp; Ship To
+            {!showDispatch && hasDispatchDetails(dispatch) && (
               <span className="ml-1 font-normal text-[#64748B]">(filled)</span>
             )}
           </button>

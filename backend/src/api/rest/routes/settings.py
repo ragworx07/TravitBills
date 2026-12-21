@@ -42,6 +42,11 @@ DEFAULT_ORGANIZATION_DETAILS = {
     "default_terms": "1. Goods once sold will not be taken back unless defective.\n2. Subject to local jurisdiction.",
     "signature_image": None,
     "logo_image": None,
+    "tagline": "",
+    "registration_no": "",
+    "bank_account_type": "",
+    "signatory_name": "",
+    "signatory_designation": "",
 }
 
 DEFAULT_GENERAL_SETTINGS = {
@@ -81,6 +86,11 @@ class OrganizationDetailsPayload(BaseModel):
     default_terms: str | None = ""
     signature_image: str | None = None
     logo_image: str | None = None
+    tagline: str | None = Field(default="", max_length=150)
+    registration_no: str | None = Field(default="", max_length=60)
+    bank_account_type: str | None = Field(default="", max_length=30)
+    signatory_name: str | None = Field(default="", max_length=100)
+    signatory_designation: str | None = Field(default="", max_length=100)
 
 
 class GeneralSettingsPayload(BaseModel):
