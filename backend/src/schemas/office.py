@@ -32,5 +32,21 @@ class BusinessExpenseResponse(ORMModel):
     created_at: datetime
 
 
+class ExpenseSummaryRow(BaseModel):
+    label: str
+    count: int = 0
+    amount: float = 0
+    gst_itc: float = 0
+    # Amount less GST claimed as input credit: what Profit & Loss counts.
+    net: float = 0
+
+
+class ExpenseSummaryResponse(BaseModel):
+    total: ExpenseSummaryRow
+    by_category: list[ExpenseSummaryRow] = Field(default_factory=list)
+    by_payment_mode: list[ExpenseSummaryRow] = Field(default_factory=list)
+    by_month: list[ExpenseSummaryRow] = Field(default_factory=list)
+
+
 OfficeExpenseBase = BusinessExpenseCreate
 OfficeExpenseResponse = BusinessExpenseResponse

@@ -12,6 +12,8 @@ import type {
   BillRecordPaymentInput,
   BusinessExpense,
   BusinessExpenseInput,
+  ExpenseFilters,
+  ExpenseSummary,
   ChatMessage,
   Customer,
   CustomerLedgerSummaryItem,
@@ -205,8 +207,10 @@ export const api = {
     (await http.get<PurchasePayment[]>('/purchase-bills/payments', { params: billId ? { bill_id: billId } : undefined })).data,
 
   // Business Expenses
-  getExpenses: async (params?: { category?: string; date_from?: string; date_to?: string }) =>
-    (await http.get<BusinessExpense[]>('/expenses/', { params })).data,
+  getExpenses: async (params?: ExpenseFilters) => (await http.get<BusinessExpense[]>('/expenses/', { params })).data,
+  getExpenseSummary: async (params?: ExpenseFilters) =>
+    (await http.get<ExpenseSummary>('/expenses/summary', { params })).data,
+  getExpenseCategories: async () => (await http.get<string[]>('/expenses/categories')).data,
   createExpense: async (payload: BusinessExpenseInput) =>
     (await http.post<BusinessExpense>('/expenses/', payload)).data,
   updateExpense: async (expenseId: number, payload: BusinessExpenseInput) =>

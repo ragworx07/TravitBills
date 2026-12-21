@@ -10,6 +10,7 @@ import { canAccessPath } from '../utils/access';
 import { ProtectedRoute } from './ProtectedRoute';
 
 const AISearchPage = lazy(() => import('../pages/AISearchPage').then((m) => ({ default: m.AISearchPage })));
+const ExpensesPage = lazy(() => import('../pages/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
 const LetterPadPage = lazy(() => import('../pages/LetterPadPage').then((m) => ({ default: m.LetterPadPage })));
 const QuotationsPage = lazy(() => import('../pages/QuotationsPage').then((m) => ({ default: m.QuotationsPage })));
 const AllBillsPage = lazy(() => import('../pages/AllBillsPage').then((m) => ({ default: m.AllBillsPage })));
@@ -85,6 +86,7 @@ export function AppRoutes() {
             {/* Section 3: Finance */}
             <Route path="/finance" element={<RoleRoute path="/finance"><FinanceDashboardPage /></RoleRoute>} />
             <Route path="/finance/all-bills" element={<RoleRoute path="/finance/all-bills"><AllBillsPage contextSection="finance" /></RoleRoute>} />
+            <Route path="/finance/expenses" element={<RoleRoute path="/finance/expenses"><ExpensesPage /></RoleRoute>} />
             <Route path="/finance/profit-loss" element={<RoleRoute path="/finance/profit-loss"><ProfitLossPage /></RoleRoute>} />
             <Route path="/finance/gst" element={<RoleRoute path="/finance/gst"><GSTFilingPage /></RoleRoute>} />
             <Route path="/finance/analytics" element={<RoleRoute path="/finance/analytics"><FinanceAnalyticsPage /></RoleRoute>} />

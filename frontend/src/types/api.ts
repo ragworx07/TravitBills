@@ -533,6 +533,31 @@ export interface BusinessExpenseInput {
 
 export type OfficeExpense = BusinessExpense;
 
+export interface ExpenseSummaryRow {
+  label: string;
+  count: number;
+  amount: number;
+  gst_itc: number;
+  /** Amount less GST claimed as input credit: what Profit & Loss counts. */
+  net: number;
+}
+
+export interface ExpenseSummary {
+  total: ExpenseSummaryRow;
+  by_category: ExpenseSummaryRow[];
+  by_payment_mode: ExpenseSummaryRow[];
+  by_month: ExpenseSummaryRow[];
+}
+
+export interface ExpenseFilters {
+  category?: string;
+  date_from?: string;
+  date_to?: string;
+  search?: string;
+  payment_mode?: string;
+  gst_only?: boolean;
+}
+
 export interface MonthlyTrendPoint {
   month: string;
   sales: number;

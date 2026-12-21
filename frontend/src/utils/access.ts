@@ -248,6 +248,7 @@ export const routeRequiredPermissions: Array<{ match: string; anyOf: PermissionK
   { match: '/inventory/stock', anyOf: ['tab_stock', 'tab_inventory'] },
   { match: '/inventory', anyOf: ['tab_inventory'] },
   { match: '/finance/all-bills', anyOf: ['tab_all_bills', 'tab_finance'] },
+  { match: '/finance/expenses', anyOf: ['tab_finance', 'expense_manage', 'finance_dashboard_view', 'pl_view'] },
   { match: '/finance/profit-loss', anyOf: ['tab_profit_loss', 'pl_view'] },
   { match: '/finance/gst', anyOf: ['tab_gst', 'gst_reports_view'] },
   { match: '/finance/analytics', anyOf: ['tab_analytics', 'tab_finance'] },
