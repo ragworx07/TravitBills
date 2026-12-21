@@ -1,6 +1,5 @@
-import { forwardRef } from 'react';
+import { forwardRef, type CSSProperties, type ReactNode } from 'react';
 
-import { BUSINESS_ERP_LOGO_DATA_URI } from './BrandMark';
 import type { Bill, OrganizationSettings } from '../types/api';
 import { formatDate } from '../utils/format';
 import { printHtmlDocument } from '../utils/fileActions';
@@ -18,6 +17,12 @@ function money(val: number | undefined | null) {
     maximumFractionDigits: 2,
   });
 }
+
+function plain(val: number | undefined | null, digits = 2) {
+  return Number(val || 0).toFixed(digits);
+}
+
+const METER_UNITS = /^(m|mt|mtr|mtrs|meter|meters|metre|metres)$/i;
 
 export async function downloadInvoicePdf(element: HTMLElement, filename: string) {
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
@@ -60,10 +65,10 @@ export function printInvoiceElement(element: HTMLElement, title: string) {
   <meta charset="utf-8" />
   <title>${escapeHtml(title)}</title>
   <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 14mm; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #0f172a; background: #fff; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { margin: 0; padding: 0; font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; }
     table { width: 100%; border-collapse: collapse; }
-    @page { size: A4; margin: 10mm; }
+    @page { size: A4; margin: 8mm; }
   </style>
 </head>
 <body>${element.outerHTML}</body>
@@ -71,19 +76,65 @@ export function printInvoiceElement(element: HTMLElement, title: string) {
   return printHtmlDocument(html);
 }
 
+/* ---------- Layout helpers (inline styles so html2canvas and print match) ---------- */
+
+const LINE = '1px solid #000';
+const BAR_BG = '#d9d9d9';
+
+const cell: CSSProperties = { border: LINE, padding: '3px 5px', verticalAlign: 'top' };
+const bar: CSSProperties = {
+  background: BAR_BG,
+  borderTop: LINE,
+  borderBottom: LINE,
+  textAlign: 'center',
+  fontWeight: 700,
+  padding: '2px 0',
+};
+
+function Field({ label, value, labelWidth = 92, bold = false }: { label: string; value?: ReactNode; labelWidth?: number; bold?: boolean }) {
+  return (
+    <div style={{ display: 'flex', minHeight: '17px' }}>
+      <span style={{ width: `${labelWidth}px`, flexShrink: 0 }}>{label}</span>
+      <span style={{ fontWeight: bold ? 700 : 600 }}>: {value ?? ''}</span>
+    </div>
+  );
+}
+
+function daysBetween(from?: string | null, to?: string | null) {
+  if (!from || !to) return 0;
+  const a = new Date(from).getTime();
+  const b = new Date(to).getTime();
+  if (Number.isNaN(a) || Number.isNaN(b)) return 0;
+  return Math.max(0, Math.round((b - a) / 86_400_000));
+}
+
+function uniformRate(values: number[]) {
+  const unique = Array.from(new Set(values.map((v) => Number(v || 0))));
+  return unique.length === 1 ? unique[0] : null;
+}
+
 export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function InvoicePDF(
   { bill, organization },
   ref,
 ) {
   const orgName = organization?.company_name || 'Business ERP';
-  const addressParts = [
+  const orgAddress = [
     organization?.address_line1,
     organization?.address_line2,
-    [organization?.city, organization?.state, organization?.pincode].filter(Boolean).join(', '),
-  ].filter(Boolean);
+    organization?.city,
+    organization?.state,
+    organization?.pincode,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const contactLine = [
+    organization?.email && `Email - ${organization.email}`,
+    organization?.phone && `Ph - ${organization.phone}`,
+  ]
+    .filter(Boolean)
+    .join(' / ');
 
   const isGst = Boolean(bill.is_gst && bill.doc_type !== 'non_gst_bill');
-  const isInterstate = bill.supply_type === 'inter_state' || bill.supply_type === 'interstate';
   const docHeading =
     bill.doc_type === 'credit_note'
       ? 'CREDIT NOTE'
@@ -91,264 +142,284 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
         ? 'TAX INVOICE'
         : 'BILL OF SUPPLY / CASH MEMO (NON-GST)';
 
+  const orgStateCode = [organization?.state_code, organization?.state].filter(Boolean).join('-');
+  const partyName = bill.company_name || bill.client_name;
+  const partyAttn = bill.company_name && bill.company_name !== bill.client_name ? bill.client_name : null;
+  const partyState = bill.place_of_supply || '';
+  const placeOfSupply = bill.place_of_supply || organization?.state || '';
+
   const items = bill.items || [];
-  const totalQty = items.reduce((acc, item) => acc + Number(item.quantity || 0), 0);
-  const netTaxable = Number(bill.subtotal || 0);
-  const grossAfterItemDisc = netTaxable + Number(bill.invoice_discount_amount || 0);
+  const isMeterUnit = (unit?: string | null) => METER_UNITS.test(String(unit || '').trim());
+  const totalPcs = items.reduce((acc, it) => acc + (isMeterUnit(it.unit) ? 0 : Number(it.quantity || 0)), 0);
+  const totalMeters = items.reduce((acc, it) => acc + (isMeterUnit(it.unit) ? Number(it.quantity || 0) : 0), 0);
+
+  const taxable = Number(bill.subtotal || 0);
+  const cgstRate = uniformRate(items.map((it) => it.cgst_rate));
+  const sgstRate = uniformRate(items.map((it) => it.sgst_rate));
+  const igstRate = uniformRate(items.map((it) => it.igst_rate));
+  const creditDays = daysBetween(bill.bill_date, bill.due_date);
+  const jurisdiction = organization?.city ? organization.city.toUpperCase() : '';
+  const terms = bill.terms_and_conditions || organization?.default_terms || '';
+  const signature = bill.signature_image || organization?.signature_image;
+
+  const th: CSSProperties = { ...cell, fontWeight: 700, textAlign: 'right', borderTop: 0 };
+  const td: CSSProperties = { borderLeft: LINE, borderRight: LINE, padding: '2px 5px', verticalAlign: 'top' };
+  const tdR: CSSProperties = { ...td, textAlign: 'right' };
+
+  const summaryRow = (label: ReactNode, rate: ReactNode, amount: ReactNode, strong = false) => (
+    <tr>
+      <td style={{ ...cell, borderLeft: 0, fontWeight: strong ? 700 : 600 }}>{label}</td>
+      <td style={{ ...cell, textAlign: 'right', width: '58px' }}>{rate}</td>
+      <td style={{ ...cell, borderRight: 0, textAlign: 'right', width: '92px', fontWeight: strong ? 700 : 600 }}>{amount}</td>
+    </tr>
+  );
 
   return (
     <div
       ref={ref}
       style={{
         backgroundColor: '#ffffff',
-        color: '#0f172a',
-        padding: '22px',
-        fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-        fontSize: '11.5px',
-        lineHeight: 1.45,
-        border: '1px solid #cbd5e1',
+        color: '#000000',
+        fontFamily: 'Arial, Helvetica, sans-serif',
+        fontSize: '11px',
+        lineHeight: 1.35,
+        border: '1.5px solid #000',
       }}
     >
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid #0f172a', paddingBottom: '12px', marginBottom: '12px' }}>
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center', maxWidth: '62%' }}>
-          <img src={BUSINESS_ERP_LOGO_DATA_URI} alt={orgName} style={{ width: '54px', height: '54px', objectFit: 'contain' }} />
-          <div>
-            <div style={{ fontSize: '18px', fontWeight: 800, letterSpacing: '0.02em', color: '#0f172a' }}>{orgName}</div>
-            {organization?.trade_name && organization.trade_name !== orgName && (
-              <div style={{ fontSize: '11px', color: '#475569', fontWeight: 600 }}>Trade Name: {organization.trade_name}</div>
-            )}
-            {addressParts.map((line, idx) => (
-              <div key={idx} style={{ fontSize: '10.5px', color: '#334155' }}>{line}</div>
-            ))}
-            <div style={{ fontSize: '10.5px', color: '#334155', marginTop: '2px' }}>
-              {[organization?.phone && `Ph: ${organization.phone}`, organization?.email].filter(Boolean).join(' | ')}
-            </div>
-            {isGst && (
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#0f172a', marginTop: '3px' }}>
-                {organization?.gstin ? `GSTIN: ${organization.gstin}` : 'GSTIN: Not Configured'}
-                {organization?.state_code ? ` (State Code: ${organization.state_code})` : ''}
-              </div>
-            )}
-          </div>
-        </div>
+      {/* Firm header */}
+      <div style={{ textAlign: 'center', padding: '8px 8px 4px' }}>
+        <div style={{ fontSize: '24px', fontWeight: 800, letterSpacing: '0.02em' }}>{orgName.toUpperCase()}</div>
+        {organization?.trade_name && organization.trade_name !== orgName && (
+          <div style={{ fontWeight: 600 }}>({organization.trade_name})</div>
+        )}
+        {orgAddress && <div style={{ fontWeight: 700, marginTop: '4px' }}>{orgAddress.toUpperCase()}</div>}
+        {contactLine && <div style={{ fontWeight: 600 }}>{contactLine}</div>}
+      </div>
+      <div style={bar}>
+        {docHeading}
+        {bill.status === 'cancelled' && <span style={{ color: '#b91c1c', marginLeft: '10px' }}>(CANCELLED)</span>}
+      </div>
 
-        <div style={{ textAlign: 'right' }}>
-          <div style={{ fontSize: '15px', fontWeight: 900, letterSpacing: '0.06em', color: isGst ? '#9a3412' : '#1e293b' }}>
-            {docHeading}
-          </div>
-          {bill.status === 'cancelled' && (
-            <div style={{ display: 'inline-block', marginTop: '4px', padding: '2px 8px', background: '#fee2e2', color: '#991b1b', fontWeight: 800, fontSize: '10px', borderRadius: '4px' }}>
-              CANCELLED
-            </div>
-          )}
-          <div style={{ marginTop: '8px', fontSize: '11px' }}>
-            <div><span style={{ color: '#64748b' }}>Document #:</span> <strong>{bill.bill_number}</strong></div>
-            <div><span style={{ color: '#64748b' }}>Date:</span> <strong>{formatDate(bill.bill_date)}</strong></div>
-            {bill.due_date && <div><span style={{ color: '#64748b' }}>Due Date:</span> <strong>{formatDate(bill.due_date)}</strong></div>}
-            {isGst && (
-              <div><span style={{ color: '#64748b' }}>Place of Supply:</span> <strong>{bill.place_of_supply || organization?.state || 'Same State'}</strong></div>
-            )}
-          </div>
+      {/* Firm tax block | transport */}
+      <div style={{ display: 'grid', gridTemplateColumns: '58% 42%', borderBottom: LINE }}>
+        <div style={{ padding: '4px 6px', borderRight: LINE }}>
+          {isGst && <Field label="Firm GST No" value={organization?.gstin || 'Not Configured'} />}
+          <Field label="Firm Pan No" value={organization?.pan || ''} />
+          <Field label="State & Code" value={orgStateCode} />
+        </div>
+        <div style={{ padding: '4px 6px' }}>
+          <Field label="Transport Name" value="" labelWidth={110} />
+          <Field label="Veh.No & L.R No" value="" labelWidth={110} />
+          <Field label="Place To Supply" value={placeOfSupply} labelWidth={110} />
         </div>
       </div>
 
-      {/* Customer & Payment Block */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
-        <div style={{ border: '1px solid #cbd5e1', borderRadius: '6px', padding: '8px 10px', backgroundColor: '#f8fafc' }}>
-          <div style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#64748b', marginBottom: '4px' }}>
-            Bill To
+      {/* Party | invoice details */}
+      <div style={{ display: 'grid', gridTemplateColumns: '58% 42%' }}>
+        <div style={{ padding: '4px 6px', borderRight: LINE }}>
+          <div style={{ display: 'flex', fontSize: '13px', fontWeight: 700 }}>
+            <span style={{ width: '50px' }}>M/s</span>
+            <span>: {partyName}</span>
           </div>
-          <div style={{ fontWeight: 800, fontSize: '12.5px', color: '#0f172a' }}>{bill.client_name}</div>
-          {bill.company_name && bill.company_name !== bill.client_name && (
-            <div style={{ fontWeight: 600, fontSize: '11px', color: '#334155' }}>{bill.company_name}</div>
-          )}
-          {(bill.billing_address || bill.billing_city || bill.billing_pincode) && (
-            <div style={{ fontSize: '10.5px', color: '#475569', marginTop: '2px' }}>
-              {[bill.billing_address, bill.billing_city, bill.billing_pincode].filter(Boolean).join(', ')}
-            </div>
-          )}
-          {isGst && bill.party_gstin && (
-            <div style={{ fontSize: '10.5px', fontWeight: 700, marginTop: '3px' }}>Customer GSTIN: {bill.party_gstin}</div>
-          )}
+          {partyAttn && <Field label="Contact" value={partyAttn} labelWidth={50} />}
+          <div style={{ display: 'flex' }}>
+            <span style={{ width: '50px', flexShrink: 0 }}>Address</span>
+            <span style={{ fontWeight: 600 }}>: {(bill.billing_address || '').toUpperCase()}</span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '8px', marginTop: '4px' }}>
+            <Field label="City" value={[bill.billing_city, bill.billing_pincode].filter(Boolean).join(' - ')} labelWidth={50} />
+            <Field label="State" value={partyState} labelWidth={50} />
+            {isGst && <Field label="GST No" value={bill.party_gstin || ''} labelWidth={50} />}
+            <Field label="Ref No" value={bill.reference_no || ''} labelWidth={50} />
+          </div>
         </div>
-
-        <div style={{ border: '1px solid #cbd5e1', borderRadius: '6px', padding: '8px 10px' }}>
-          <div style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#64748b', marginBottom: '4px' }}>
-            Payment & Supply Info
+        <div style={{ padding: '4px 6px' }}>
+          <div style={{ display: 'flex', fontSize: '14px', fontWeight: 700, marginBottom: '4px' }}>
+            <span style={{ width: '110px' }}>{bill.doc_type === 'credit_note' ? 'Note No' : 'Invoice No'}</span>
+            <span>: {bill.bill_number}</span>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', fontSize: '11px' }}>
-            <div><span style={{ color: '#64748b' }}>Status:</span> <strong style={{ textTransform: 'uppercase' }}>{bill.status}</strong></div>
-            <div><span style={{ color: '#64748b' }}>Mode:</span> <strong>{bill.payment_mode || 'Credit'}</strong></div>
-            <div><span style={{ color: '#64748b' }}>Paid:</span> <strong>₹{money(bill.paid_amount)}</strong></div>
-            <div><span style={{ color: '#64748b' }}>Balance:</span> <strong>₹{money(bill.balance_amount)}</strong></div>
-            {bill.reference_no && (
-              <div style={{ gridColumn: 'span 2' }}><span style={{ color: '#64748b' }}>Ref #:</span> <strong>{bill.reference_no}</strong></div>
-            )}
-          </div>
+          <Field label="Date" value={formatDate(bill.bill_date)} labelWidth={110} />
+          <Field label="Challan No" value="" labelWidth={110} />
+          <Field label="Challan Date" value="" labelWidth={110} />
+          <Field label="eWayBill No" value="" labelWidth={110} />
+          <Field label="LR No" value="" labelWidth={110} />
         </div>
       </div>
 
-      {/* Line Items Table */}
-      <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '12px' }}>
+      {/* Items */}
+      <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+        <colgroup>
+          <col style={{ width: '30px' }} />
+          <col />
+          <col style={{ width: '62px' }} />
+          <col style={{ width: '46px' }} />
+          <col style={{ width: '56px' }} />
+          <col style={{ width: '56px' }} />
+          <col style={{ width: '46px' }} />
+          <col style={{ width: '74px' }} />
+          <col style={{ width: '88px' }} />
+        </colgroup>
         <thead>
-          <tr style={{ backgroundColor: '#1e293b', color: '#ffffff', fontSize: '10.5px' }}>
-            <th style={{ border: '1px solid #1e293b', padding: '6px', textAlign: 'center', width: '32px' }}>#</th>
-            <th style={{ border: '1px solid #1e293b', padding: '6px', textAlign: 'left' }}>Product / Description</th>
-            {isGst && <th style={{ border: '1px solid #1e293b', padding: '6px', textAlign: 'center', width: '70px' }}>HSN/SAC</th>}
-            <th style={{ border: '1px solid #1e293b', padding: '6px', textAlign: 'right', width: '64px' }}>Qty</th>
-            <th style={{ border: '1px solid #1e293b', padding: '6px', textAlign: 'right', width: '78px' }}>Rate (₹)</th>
-            <th style={{ border: '1px solid #1e293b', padding: '6px', textAlign: 'right', width: '68px' }}>Disc (₹)</th>
-            {isGst && (
-              <>
-                <th style={{ border: '1px solid #1e293b', padding: '6px', textAlign: 'right', width: '54px' }}>GST %</th>
-                <th style={{ border: '1px solid #1e293b', padding: '6px', textAlign: 'right', width: '76px' }}>Tax (₹)</th>
-              </>
-            )}
-            <th style={{ border: '1px solid #1e293b', padding: '6px', textAlign: 'right', width: '92px' }}>Line Total (₹)</th>
+          <tr>
+            <th style={{ ...th, borderLeft: 0, textAlign: 'left' }}>Sr.</th>
+            <th style={{ ...th, textAlign: 'left' }}>Description of Goods</th>
+            <th style={{ ...th, textAlign: 'center' }}>{isGst ? 'HSN' : 'Code'}</th>
+            <th style={th}>Taka</th>
+            <th style={th}>Pcs</th>
+            <th style={th}>Meters</th>
+            <th style={{ ...th, textAlign: 'left' }}>Unit</th>
+            <th style={th}>Rate</th>
+            <th style={{ ...th, borderRight: 0 }}>Amount</th>
           </tr>
         </thead>
         <tbody>
           {items.map((item, idx) => {
-            const lineTax = Number(item.cgst_amount || 0) + Number(item.sgst_amount || 0) + Number(item.igst_amount || 0);
-            const lineTotal = Number(item.amount || 0) + (isGst ? lineTax : 0);
+            const meters = isMeterUnit(item.unit);
+            const qty = Number(item.quantity || 0);
             return (
-              <tr key={item.id ?? idx} style={{ borderBottom: '1px solid #cbd5e1' }}>
-                <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'center' }}>{idx + 1}</td>
-                <td style={{ border: '1px solid #cbd5e1', padding: '6px' }}>
-                  <div style={{ fontWeight: 600 }}>{item.description}</div>
-                  <div style={{ fontSize: '9.5px', color: '#64748b' }}>Unit: {item.unit || 'pcs'}</div>
+              <tr key={item.id ?? idx}>
+                <td style={{ ...td, borderLeft: 0 }}>{idx + 1}</td>
+                <td style={td}>
+                  <div style={{ fontWeight: 600 }}>{(item.description || '').toUpperCase()}</div>
+                  {Number(item.discount_amount || 0) > 0 && (
+                    <div style={{ fontSize: '9.5px' }}>
+                      Disc {Number(item.discount_percent || 0) > 0 ? `${plain(item.discount_percent)}% ` : ''}(-{money(item.discount_amount)})
+                    </div>
+                  )}
                 </td>
-                {isGst && <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'center' }}>{item.hsn_code || '-'}</td>}
-                <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'right' }}>{Number(item.quantity || 0)}</td>
-                <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'right' }}>{money(item.rate)}</td>
-                <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'right' }}>{money(item.discount_amount)}</td>
-                {isGst && (
-                  <>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'right' }}>{Number(item.tax_rate || 0)}%</td>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'right' }}>{money(lineTax)}</td>
-                  </>
-                )}
-                <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'right', fontWeight: 700 }}>{money(lineTotal)}</td>
+                <td style={{ ...td, textAlign: 'center' }}>{item.hsn_code || ''}</td>
+                <td style={tdR}></td>
+                <td style={tdR}>{meters ? '' : plain(qty)}</td>
+                <td style={tdR}>{meters ? plain(qty, 3) : ''}</td>
+                <td style={td}>{item.unit || ''}</td>
+                <td style={tdR}>{plain(item.rate, 3)}</td>
+                <td style={{ ...tdR, borderRight: 0 }}>{plain(item.amount)}</td>
               </tr>
             );
           })}
+          {/* Filler keeps the column rules running down the page like a printed bill book */}
+          <tr style={{ height: `${Math.max(60, 340 - items.length * 22)}px` }}>
+            <td style={{ ...td, borderLeft: 0 }} />
+            <td style={td} />
+            <td style={td} />
+            <td style={td} />
+            <td style={td} />
+            <td style={td} />
+            <td style={td} />
+            <td style={td} />
+            <td style={{ ...td, borderRight: 0 }} />
+          </tr>
+          <tr style={{ fontWeight: 700 }}>
+            <td colSpan={3} style={{ ...cell, borderLeft: 0 }}>
+              Credit Days:{creditDays}
+              {bill.due_date ? ` & Due Date:${formatDate(bill.due_date)}` : ''}
+            </td>
+            <td style={{ ...cell, textAlign: 'right' }}></td>
+            <td style={{ ...cell, textAlign: 'right' }}>{plain(totalPcs)}</td>
+            <td style={{ ...cell, textAlign: 'right' }}>{plain(totalMeters, 3)}</td>
+            <td colSpan={3} style={{ ...cell, borderRight: 0 }}>
+              Status : {String(bill.status || '').toUpperCase()}
+              {bill.payment_mode ? ` / ${bill.payment_mode}` : ''}
+            </td>
+          </tr>
         </tbody>
       </table>
 
-      {/* Totals & Words */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: '14px', alignItems: 'start' }}>
-        <div style={{ border: '1px solid #cbd5e1', borderRadius: '6px', padding: '10px', backgroundColor: '#f8fafc' }}>
-          <div style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', color: '#64748b' }}>Amount in Words</div>
-          <div style={{ fontWeight: 700, fontSize: '11.5px', marginTop: '2px', color: '#0f172a' }}>
-            {amountToIndianRupeesWords(Number(bill.total_amount || 0))}
+      {/* Note + bank | tax summary */}
+      <div style={{ display: 'grid', gridTemplateColumns: '58% 42%' }}>
+        <div style={{ borderRight: LINE, display: 'flex', flexDirection: 'column' }}>
+          <div style={{ padding: '3px 6px', minHeight: '40px' }}>
+            <span style={{ fontWeight: 700 }}>Note</span>
+            {bill.notes && <div style={{ whiteSpace: 'pre-line' }}>{bill.notes}</div>}
           </div>
-          <div style={{ fontSize: '10.5px', color: '#475569', marginTop: '6px' }}>Total Quantity: <strong>{totalQty}</strong></div>
-          {(organization?.bank_name || organization?.upi_id) && (
-            <div style={{ marginTop: '8px', borderTop: '1px dashed #cbd5e1', paddingTop: '6px', fontSize: '10.5px', color: '#334155' }}>
-              <div style={{ fontWeight: 700, marginBottom: '2px' }}>Bank / UPI Details</div>
-              {organization.bank_name && <div>Bank: {organization.bank_name} ({organization.bank_branch || ''})</div>}
-              {organization.bank_account_no && <div>A/C: {organization.bank_account_no} | IFSC: {organization.bank_ifsc || '-'}</div>}
-              {organization.upi_id && <div>UPI ID: {organization.upi_id}</div>}
-            </div>
-          )}
-          {(bill.terms_and_conditions || organization?.default_terms) && (
-            <div style={{ marginTop: '8px', borderTop: '1px dashed #cbd5e1', paddingTop: '6px', fontSize: '10px', color: '#475569', whiteSpace: 'pre-line' }}>
-              <strong>Terms & Conditions:</strong>
-              <div>{bill.terms_and_conditions || organization?.default_terms}</div>
-            </div>
-          )}
+          <div style={{ padding: '3px 6px', flex: 1 }}>
+            {organization?.bank_name && <Field label="Bank" value={organization.bank_name.toUpperCase()} labelWidth={70} bold />}
+            {organization?.bank_account_no && <Field label="A/c No." value={organization.bank_account_no} labelWidth={70} bold />}
+            {organization?.bank_ifsc && <Field label="IFSC Code" value={organization.bank_ifsc} labelWidth={70} bold />}
+            {organization?.bank_branch && <Field label="Branch" value={organization.bank_branch.toUpperCase()} labelWidth={70} bold />}
+            {organization?.upi_id && <Field label="UPI ID" value={organization.upi_id} labelWidth={70} bold />}
+          </div>
         </div>
-
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <tbody>
-            <tr>
-              <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', color: '#475569' }}>Subtotal (After Item Disc)</td>
-              <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', textAlign: 'right', fontWeight: 600 }}>₹{money(grossAfterItemDisc)}</td>
-            </tr>
-            {Number(bill.item_discount_total || 0) > 0 && (
-              <tr>
-                <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', color: '#475569' }}>Item Discounts Saved</td>
-                <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', textAlign: 'right', color: '#047857' }}>-₹{money(bill.item_discount_total)}</td>
-              </tr>
-            )}
-            {Number(bill.invoice_discount_amount || 0) > 0 && (
-              <tr>
-                <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', color: '#475569' }}>Invoice Discount</td>
-                <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', textAlign: 'right', color: '#047857' }}>-₹{money(bill.invoice_discount_amount)}</td>
-              </tr>
-            )}
+            {Number(bill.invoice_discount_amount || 0) > 0 &&
+              summaryRow('Invoice Discount (-)', '', plain(bill.invoice_discount_amount))}
+            {summaryRow(isGst ? 'Taxable Amt :' : 'Sub Total :', '', plain(taxable), true)}
             {isGst && (
               <>
-                <tr>
-                  <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', color: '#475569' }}>Taxable Value</td>
-                  <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', textAlign: 'right', fontWeight: 600 }}>₹{money(netTaxable)}</td>
-                </tr>
-                {isInterstate ? (
-                  <tr>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', color: '#475569' }}>IGST</td>
-                    <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', textAlign: 'right' }}>₹{money(bill.igst_amount)}</td>
-                  </tr>
-                ) : (
-                  <>
-                    <tr>
-                      <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', color: '#475569' }}>CGST</td>
-                      <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', textAlign: 'right' }}>₹{money(bill.cgst_amount)}</td>
-                    </tr>
-                    <tr>
-                      <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', color: '#475569' }}>SGST</td>
-                      <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', textAlign: 'right' }}>₹{money(bill.sgst_amount)}</td>
-                    </tr>
-                  </>
-                )}
+                {summaryRow('SGST', sgstRate !== null ? plain(sgstRate) : '', plain(bill.sgst_amount))}
+                {summaryRow('CGST', cgstRate !== null ? plain(cgstRate) : '', plain(bill.cgst_amount))}
+                {summaryRow('IGST', igstRate !== null ? plain(igstRate) : '', plain(bill.igst_amount))}
               </>
             )}
-            {Math.abs(Number(bill.round_off || 0)) > 0.001 && (
-              <tr>
-                <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', color: '#475569' }}>Round Off</td>
-                <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', textAlign: 'right' }}>
-                  {Number(bill.round_off) >= 0 ? '+' : ''}₹{money(bill.round_off)}
-                </td>
-              </tr>
-            )}
-            <tr style={{ backgroundColor: '#1e293b', color: '#ffffff', fontSize: '13px', fontWeight: 800 }}>
-              <td style={{ border: '1px solid #1e293b', padding: '7px 8px' }}>Grand Total</td>
-              <td style={{ border: '1px solid #1e293b', padding: '7px 8px', textAlign: 'right' }}>₹{money(bill.total_amount)}</td>
-            </tr>
-            <tr>
-              <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', color: '#475569' }}>Paid Amount</td>
-              <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', textAlign: 'right', fontWeight: 600 }}>₹{money(bill.paid_amount)}</td>
-            </tr>
-            <tr>
-              <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', fontWeight: 700 }}>Balance Due</td>
-              <td style={{ border: '1px solid #cbd5e1', padding: '5px 8px', textAlign: 'right', fontWeight: 800, color: Number(bill.balance_amount) > 0 ? '#b91c1c' : '#047857' }}>
-                ₹{money(bill.balance_amount)}
-              </td>
-            </tr>
+            {summaryRow('Round off (+/-)', '', plain(bill.round_off))}
+            {summaryRow(bill.doc_type === 'credit_note' ? 'Note Amt :' : 'Invoice Amt :', '', plain(bill.total_amount), true)}
           </tbody>
         </table>
       </div>
 
-      {/* Signature */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: '24px', paddingTop: '10px', borderTop: '1px solid #e2e8f0' }}>
-        <div style={{ fontSize: '10px', color: '#64748b' }}>
-          {isGst ? 'Certified that the particulars given above are true and correct.' : 'Non-GST Bill / Cash Receipt generated via Business ERP.'}
-        </div>
-        <div style={{ textAlign: 'center', minWidth: '170px' }}>
-          {(() => {
-            const sig = bill.signature_image || organization?.signature_image;
-            return isSafeRasterImageUri(sig) ? (
-              <img
-                src={sig}
-                alt="Authorized Signatory"
-                style={{ maxHeight: '46px', margin: '0 auto 4px', objectFit: 'contain' }}
-              />
-            ) : null;
-          })()}
-          <div style={{ borderTop: '1px solid #334155', paddingTop: '3px', fontSize: '10.5px', fontWeight: 700 }}>
-            For {orgName}
+      {/* Amount in words */}
+      <div style={{ borderTop: LINE, padding: '3px 6px', fontWeight: 700, fontSize: '12px' }}>
+        {amountToIndianRupeesWords(Number(bill.total_amount || 0))}
+      </div>
+
+      {/* Deliver to | paid details */}
+      <div style={{ display: 'grid', gridTemplateColumns: '58% 42%' }}>
+        <div style={{ borderRight: LINE }}>
+          <div style={bar}>Deliver To</div>
+          <div style={{ padding: '3px 6px' }}>
+            <Field label="Party" value={partyName.toUpperCase()} labelWidth={60} bold />
+            <div style={{ display: 'flex' }}>
+              <span style={{ width: '60px', flexShrink: 0 }}>Address</span>
+              <span style={{ fontWeight: 700 }}>: {(bill.billing_address || '').toUpperCase()}</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '8px', marginTop: '3px' }}>
+              <Field label="City" value={bill.billing_city || ''} labelWidth={60} bold />
+              <Field label="State" value={partyState} labelWidth={50} bold />
+              {isGst && <Field label="GST No" value={bill.party_gstin || ''} labelWidth={60} bold />}
+            </div>
           </div>
-          <div style={{ fontSize: '9.5px', color: '#64748b' }}>Authorized Signatory</div>
+        </div>
+        <div>
+          <div style={bar}>Paid Details</div>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <tbody>
+              {[
+                ['Mode', bill.payment_mode || ''],
+                ['Paid Amt', money(bill.paid_amount)],
+                ['Balance', money(bill.balance_amount)],
+                ['Ref No', bill.reference_no || ''],
+              ].map(([label, value], i) => (
+                <tr key={label}>
+                  <td style={{ ...cell, borderLeft: 0, borderTop: i === 0 ? 0 : LINE, width: '72px' }}>{label}</td>
+                  <td style={{ ...cell, borderRight: 0, borderTop: i === 0 ? 0 : LINE, fontWeight: 700 }}>{value}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Terms | receiver | signatory */}
+      <div style={{ display: 'grid', gridTemplateColumns: '45% 20% 35%', borderTop: LINE, minHeight: '120px' }}>
+        <div style={{ borderRight: LINE }}>
+          <div style={{ ...bar, borderTop: 0 }}>Terms and Conditions</div>
+          <div style={{ padding: '3px 6px' }}>
+            <div style={{ fontWeight: 700, fontSize: '12px' }}>
+              {jurisdiction ? `Subject to ${jurisdiction} Jurisdiction Only. ` : ''}E. & O. E.
+            </div>
+            {terms && <div style={{ fontSize: '9.5px', whiteSpace: 'pre-line', marginTop: '2px' }}>{terms}</div>}
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'center', padding: '4px', fontWeight: 700 }}>
+          Receiver's Sign
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignItems: 'flex-end', padding: '6px 8px 4px' }}>
+          <div style={{ fontWeight: 700, fontSize: '13px' }}>For, {orgName.toUpperCase()}</div>
+          {isSafeRasterImageUri(signature) ? (
+            <img src={signature} alt="Authorized Signatory" style={{ maxHeight: '46px', objectFit: 'contain' }} />
+          ) : null}
+          <div style={{ fontWeight: 700 }}>Authorized Signatory</div>
         </div>
       </div>
     </div>
