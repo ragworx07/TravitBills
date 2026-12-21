@@ -221,6 +221,39 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
   const terms = bill.terms_and_conditions || organization?.default_terms || '';
   const signature = bill.signature_image || organization?.signature_image;
 
+  const lineTax = (it: (typeof items)[number]) =>
+    Number(it.cgst_amount || 0) + Number(it.sgst_amount || 0) + Number(it.igst_amount || 0);
+  const totalLineTax = items.reduce((acc, it) => acc + lineTax(it), 0);
+  const totalLineAmount = items.reduce((acc, it) => acc + Number(it.amount || 0) + lineTax(it), 0);
+  const totalItemTaxable = items.reduce((acc, it) => acc + Number(it.amount || 0), 0);
+  const isInterstate =
+    bill.supply_type === 'inter_state' || bill.supply_type === 'interstate' || Number(bill.igst_amount || 0) > 0;
+
+  /* HSN-wise tax summary, grouped by HSN code and GST rate */
+  const hsnRows = Array.from(
+    items
+      .reduce((map, it) => {
+        const key = `${it.hsn_code || '-'}|${Number(it.tax_rate || 0)}`;
+        const row = map.get(key) ?? {
+          hsn: it.hsn_code || '-',
+          taxable: 0,
+          cgstRate: Number(it.cgst_rate || 0),
+          sgstRate: Number(it.sgst_rate || 0),
+          igstRate: Number(it.igst_rate || 0),
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+        };
+        row.taxable += Number(it.amount || 0);
+        row.cgst += Number(it.cgst_amount || 0);
+        row.sgst += Number(it.sgst_amount || 0);
+        row.igst += Number(it.igst_amount || 0);
+        map.set(key, row);
+        return map;
+      }, new Map<string, { hsn: string; taxable: number; cgstRate: number; sgstRate: number; igstRate: number; cgst: number; sgst: number; igst: number }>())
+      .values(),
+  );
+
   /* Item table cells */
   const th: CSSProperties = {
     color: C.ink,
@@ -269,7 +302,22 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
       }}
     >
       {/* ---------- Firm header ---------- */}
-      <div style={{ textAlign: 'center', padding: '14px 12px 10px', borderBottom: `2px solid ${C.brand}` }}>
+      <div style={{ position: 'relative', textAlign: 'center', padding: '14px 12px 10px', borderBottom: `2px solid ${C.brand}` }}>
+        <div
+          style={{
+            position: 'absolute',
+            top: '5px',
+            right: '8px',
+            fontSize: '8px',
+            fontWeight: 700,
+            letterSpacing: '0.1em',
+            textTransform: 'uppercase',
+            border: RULE,
+            padding: '0 5px',
+          }}
+        >
+          Original for Recipient
+        </div>
         <div style={{ fontSize: '22px', fontWeight: 700, letterSpacing: '0.06em', color: C.brand, lineHeight: 1.35 }}>
           {orgName.toUpperCase()}
         </div>
@@ -347,29 +395,33 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
       </div>
 
       {/* ---------- Items ---------- */}
-      <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed', fontSize: isGst ? '10px' : undefined }}>
         <colgroup>
-          <col style={{ width: '30px' }} />
+          <col style={{ width: isGst ? '26px' : '30px' }} />
           <col />
-          <col style={{ width: '60px' }} />
-          <col style={{ width: '42px' }} />
-          <col style={{ width: '52px' }} />
-          <col style={{ width: '58px' }} />
-          <col style={{ width: '42px' }} />
-          <col style={{ width: '70px' }} />
-          <col style={{ width: '86px' }} />
+          <col style={{ width: isGst ? '56px' : '60px' }} />
+          <col style={{ width: isGst ? '34px' : '42px' }} />
+          <col style={{ width: isGst ? '42px' : '52px' }} />
+          <col style={{ width: isGst ? '50px' : '58px' }} />
+          <col style={{ width: isGst ? '34px' : '42px' }} />
+          <col style={{ width: isGst ? '62px' : '70px' }} />
+          <col style={{ width: isGst ? '72px' : '86px' }} />
+          {isGst && <col style={{ width: '70px' }} />}
+          {isGst && <col style={{ width: '76px' }} />}
         </colgroup>
         <thead>
           <tr>
             <th style={{ ...th, borderLeft: 0, textAlign: 'center' }}>Sr.</th>
             <th style={th}>Description of Goods</th>
-            <th style={{ ...th, textAlign: 'center' }}>{isGst ? 'HSN' : 'Code'}</th>
+            <th style={{ ...th, textAlign: 'center' }}>{isGst ? 'HSN/SAC' : 'Code'}</th>
             <th style={thR}>Taka</th>
             <th style={thR}>Pcs</th>
             <th style={thR}>Meters</th>
             <th style={th}>Unit</th>
             <th style={thR}>Rate</th>
-            <th style={thR}>Amount</th>
+            <th style={thR}>{isGst ? 'Taxable' : 'Amount'}</th>
+            {isGst && <th style={thR}>GST</th>}
+            {isGst && <th style={thR}>Amount</th>}
           </tr>
         </thead>
         <tbody>
@@ -393,34 +445,49 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
                 <td style={tdR}>{meters ? plain(qty, 3) : ''}</td>
                 <td style={td}>{item.unit || ''}</td>
                 <td style={tdR}>{money(item.rate)}</td>
-                <td style={{ ...tdR, fontWeight: 600, color: C.ink }}>{money(item.amount)}</td>
+                <td style={{ ...tdR, fontWeight: isGst ? 400 : 600, color: C.ink }}>{money(item.amount)}</td>
+                {isGst && (
+                  <td style={tdR}>
+                    <div>{money(lineTax(item))}</div>
+                    <div style={{ fontSize: '8.5px', color: C.label }}>({plain(item.tax_rate, Number.isInteger(Number(item.tax_rate)) ? 0 : 2)}%)</div>
+                  </td>
+                )}
+                {isGst && (
+                  <td style={{ ...tdR, fontWeight: 600, color: C.ink }}>{money(Number(item.amount || 0) + lineTax(item))}</td>
+                )}
               </tr>
             );
           })}
           {/* Filler keeps the column rules running down the page like a printed bill book */}
-          <tr style={{ height: `${Math.max(48, 255 - items.length * 22)}px` }}>
-            <td style={{ ...td, borderLeft: 0 }} />
-            <td style={td} />
-            <td style={td} />
-            <td style={td} />
-            <td style={td} />
-            <td style={td} />
-            <td style={td} />
-            <td style={td} />
-            <td style={td} />
+          <tr style={{ height: `${Math.max(40, (isGst ? 170 : 255) - items.length * 24)}px` }}>
+            {Array.from({ length: isGst ? 11 : 9 }, (_, i) => (
+              <td key={i} style={i === 0 ? { ...td, borderLeft: 0 } : td} />
+            ))}
           </tr>
           <tr>
             <td colSpan={3} style={{ ...tfoot, borderLeft: 0, color: C.text }}>
-              Credit Days: {creditDays}
-              {bill.due_date ? `   ·   Due: ${formatDate(bill.due_date)}` : ''}
+              Total
+              <span style={{ fontWeight: 400, color: C.label }}>
+                {`   ·   Credit Days: ${creditDays}`}
+                {bill.due_date ? `   ·   Due: ${formatDate(bill.due_date)}` : ''}
+              </span>
             </td>
             <td style={{ ...tfoot, ...NUM }}></td>
             <td style={{ ...tfoot, ...NUM }}>{plain(totalPcs)}</td>
             <td style={{ ...tfoot, ...NUM }}>{plain(totalMeters, 3)}</td>
-            <td colSpan={3} style={{ ...tfoot, textAlign: 'right', fontWeight: 600, color: C.label }}>
-              {String(bill.status || '').toUpperCase()}
-              {bill.payment_mode ? ` · ${bill.payment_mode}` : ''}
-            </td>
+            {isGst ? (
+              <>
+                <td colSpan={2} style={tfoot}></td>
+                <td style={{ ...tfoot, ...NUM }}>{money(totalItemTaxable)}</td>
+                <td style={{ ...tfoot, ...NUM }}>{money(totalLineTax)}</td>
+                <td style={{ ...tfoot, ...NUM }}>{money(totalLineAmount)}</td>
+              </>
+            ) : (
+              <td colSpan={3} style={{ ...tfoot, textAlign: 'right', fontWeight: 600, color: C.label }}>
+                {String(bill.status || '').toUpperCase()}
+                {bill.payment_mode ? ` · ${bill.payment_mode}` : ''}
+              </td>
+            )}
           </tr>
         </tbody>
       </table>
@@ -462,9 +529,13 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
               {summaryRow(isGst ? 'Taxable Amount' : 'Sub Total', '', money(taxable))}
               {isGst && (
                 <>
-                  {summaryRow('SGST', sgstRate !== null ? `${plain(sgstRate)}%` : '', money(bill.sgst_amount))}
-                  {summaryRow('CGST', cgstRate !== null ? `${plain(cgstRate)}%` : '', money(bill.cgst_amount))}
-                  {summaryRow('IGST', igstRate !== null ? `${plain(igstRate)}%` : '', money(bill.igst_amount))}
+                  {!isInterstate &&
+                    summaryRow('SGST', sgstRate !== null ? `${plain(sgstRate)}%` : '', money(bill.sgst_amount))}
+                  {!isInterstate &&
+                    summaryRow('CGST', cgstRate !== null ? `${plain(cgstRate)}%` : '', money(bill.cgst_amount))}
+                  {isInterstate &&
+                    summaryRow('IGST', igstRate !== null ? `${plain(igstRate)}%` : '', money(bill.igst_amount))}
+                  {summaryRow('Total Tax', '', money(bill.tax_amount))}
                 </>
               )}
               {summaryRow('Round Off (+/−)', '', money(bill.round_off))}
@@ -484,6 +555,73 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
         <span style={{ color: C.label, flexShrink: 0 }}>Amount in words:</span>
         <span style={{ fontWeight: 700, color: C.ink }}>{amountToIndianRupeesWords(Number(bill.total_amount || 0))}</span>
       </div>
+
+      {/* ---------- HSN-wise tax summary ---------- */}
+      {isGst && hsnRows.length > 0 && (
+        <table style={{ width: '100%', borderCollapse: 'collapse', borderTop: FRAME, fontSize: '9.5px' }}>
+          <thead>
+            <tr>
+              <th rowSpan={2} style={{ ...th, borderLeft: 0, borderBottom: RULE, verticalAlign: 'middle' }}>HSN/SAC</th>
+              <th rowSpan={2} style={{ ...thR, borderBottom: RULE, verticalAlign: 'middle' }}>Taxable Amount</th>
+              {isInterstate ? (
+                <th colSpan={2} style={{ ...th, borderBottom: RULE, textAlign: 'center' }}>IGST</th>
+              ) : (
+                <>
+                  <th colSpan={2} style={{ ...th, borderBottom: RULE, textAlign: 'center' }}>CGST</th>
+                  <th colSpan={2} style={{ ...th, borderBottom: RULE, textAlign: 'center' }}>SGST</th>
+                </>
+              )}
+              <th rowSpan={2} style={{ ...thR, borderBottom: RULE, verticalAlign: 'middle' }}>Total Tax</th>
+            </tr>
+            <tr>
+              {(isInterstate ? ['Rate', 'Amount'] : ['Rate', 'Amount', 'Rate', 'Amount']).map((h, i) => (
+                <th key={i} style={{ ...thR, borderBottom: RULE, padding: '2px 6px', fontWeight: 600 }}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {hsnRows.map((row) => {
+              const cells = isInterstate
+                ? [`${plain(row.igstRate)}%`, money(row.igst)]
+                : [`${plain(row.cgstRate)}%`, money(row.cgst), `${plain(row.sgstRate)}%`, money(row.sgst)];
+              return (
+                <tr key={`${row.hsn}-${row.cgstRate}-${row.igstRate}`}>
+                  <td style={{ ...td, borderLeft: 0, borderBottom: RULE, padding: '2px 6px' }}>{row.hsn}</td>
+                  <td style={{ ...tdR, borderBottom: RULE, padding: '2px 6px' }}>{money(row.taxable)}</td>
+                  {cells.map((c, i) => (
+                    <td key={i} style={{ ...tdR, borderBottom: RULE, padding: '2px 6px' }}>
+                      {c}
+                    </td>
+                  ))}
+                  <td style={{ ...tdR, borderBottom: RULE, padding: '2px 6px', fontWeight: 600 }}>
+                    {money(row.cgst + row.sgst + row.igst)}
+                  </td>
+                </tr>
+              );
+            })}
+            <tr style={{ fontWeight: 700 }}>
+              <td style={{ ...td, borderLeft: 0, padding: '2px 6px' }}>Total</td>
+              <td style={{ ...tdR, padding: '2px 6px' }}>{money(hsnRows.reduce((a, r) => a + r.taxable, 0))}</td>
+              {isInterstate ? (
+                <>
+                  <td style={{ ...tdR, padding: '2px 6px' }} />
+                  <td style={{ ...tdR, padding: '2px 6px' }}>{money(hsnRows.reduce((a, r) => a + r.igst, 0))}</td>
+                </>
+              ) : (
+                <>
+                  <td style={{ ...tdR, padding: '2px 6px' }} />
+                  <td style={{ ...tdR, padding: '2px 6px' }}>{money(hsnRows.reduce((a, r) => a + r.cgst, 0))}</td>
+                  <td style={{ ...tdR, padding: '2px 6px' }} />
+                  <td style={{ ...tdR, padding: '2px 6px' }}>{money(hsnRows.reduce((a, r) => a + r.sgst, 0))}</td>
+                </>
+              )}
+              <td style={{ ...tdR, padding: '2px 6px' }}>{money(totalLineTax)}</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
 
       {/* ---------- Deliver to | paid details ---------- */}
       <div style={{ display: 'flex', borderTop: FRAME }}>
