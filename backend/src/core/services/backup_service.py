@@ -140,6 +140,7 @@ class BackupService:
             "bills",
             "bill_items",
             "bill_payments",
+            "quotations",
             "purchase_bills",
             "purchase_bill_items",
             "purchase_bill_payments",

@@ -300,7 +300,9 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
 
   const isGst = Boolean(bill.is_gst && bill.doc_type !== 'non_gst_bill');
   const isCredit = bill.doc_type === 'credit_note';
-  const docHeading = isCredit ? 'Credit Note' : isGst ? 'Tax Invoice' : 'Bill of Supply';
+  const isQuote = bill.doc_type === 'quotation';
+  const docHeading = isQuote ? 'Quotation' : isCredit ? 'Credit Note' : isGst ? 'Tax Invoice' : 'Bill of Supply';
+  const docWord = isQuote ? 'Quotation' : isCredit ? 'Credit Note' : 'Invoice';
 
   /* ---------- Supplier ---------- */
   const orgAddress = [
@@ -345,23 +347,33 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
   const transport = [bill.transport_name, bill.vehicle_number].filter(Boolean).join(' · ');
 
   type Cell = { label: string; value: string; full?: boolean };
-  const cells: Cell[] = [
-    { label: isCredit ? 'Note No.' : 'Invoice No.', value: bill.bill_number },
-    { label: isCredit ? 'Note Date' : 'Invoice Date', value: invoiceDate(bill.bill_date) },
-    { label: 'Due Date', value: invoiceDate(bill.due_date) || '—' },
-    { label: 'Place of Supply', value: pos ? `${pos}${posCode ? ` (${posCode})` : ''}` : '—' },
-    { label: "Buyer's PO No.", value: bill.reference_no || '—' },
-    { label: 'PO Date', value: invoiceDate(bill.po_date) || '—' },
-    { label: 'e-Way Bill No.', value: bill.eway_bill_no || '—' },
-    { label: 'Reverse Charge', value: bill.reverse_charge ? 'Yes' : 'No' },
-    { label: 'Payment Terms', value: paymentTerms },
-  ];
-  if (bill.irn) {
+  const placeCell: Cell = { label: 'Place of Supply', value: pos ? `${pos}${posCode ? ` (${posCode})` : ''}` : '—' };
+  const cells: Cell[] = isQuote
+    ? [
+        { label: 'Quotation No.', value: bill.bill_number },
+        { label: 'Quotation Date', value: invoiceDate(bill.bill_date) },
+        { label: 'Valid Until', value: invoiceDate(bill.due_date) || '—' },
+        placeCell,
+        { label: 'Your Enquiry / Ref. No.', value: bill.reference_no || '—' },
+        { label: 'Validity', value: termDays === null ? '—' : termDays <= 0 ? 'Same day' : `${termDays} days` },
+      ]
+    : [
+        { label: isCredit ? 'Note No.' : 'Invoice No.', value: bill.bill_number },
+        { label: isCredit ? 'Note Date' : 'Invoice Date', value: invoiceDate(bill.bill_date) },
+        { label: 'Due Date', value: invoiceDate(bill.due_date) || '—' },
+        placeCell,
+        { label: "Buyer's PO No.", value: bill.reference_no || '—' },
+        { label: 'PO Date', value: invoiceDate(bill.po_date) || '—' },
+        { label: 'e-Way Bill No.', value: bill.eway_bill_no || '—' },
+        { label: 'Reverse Charge', value: bill.reverse_charge ? 'Yes' : 'No' },
+        { label: 'Payment Terms', value: paymentTerms },
+      ];
+  if (bill.irn && !isQuote) {
     cells.push({ label: 'IRN', value: bill.irn, full: true });
     cells.push({ label: 'Ack No.', value: bill.ack_no || '—' });
     cells.push({ label: 'Ack Date', value: invoiceDate(bill.ack_date) || '—' });
   }
-  cells.push({ label: 'Transport / Vehicle', value: transport || '—' });
+  if (!isQuote) cells.push({ label: 'Transport / Vehicle', value: transport || '—' });
   // Rows of three; an IRN cell takes a row of its own and a short last row stretches its final cell.
   const cellRows: Cell[][] = [];
   for (const cell of cells) {
@@ -391,17 +403,17 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
   const taxTotal = r2(cgst + sgst + igst);
   const itemsTotal = r2(taxable + items.reduce((a, it) => a + lineTax(it), 0));
   const total = Number(bill.total_amount || 0);
-  const paid = Number(bill.paid_amount || 0);
+  const paid = isQuote ? 0 : Number(bill.paid_amount || 0);
   const balance = Number(bill.balance_amount ?? total - paid);
   const fillerRows = Math.max(0, MIN_ITEM_ROWS - items.length);
   const colCount = isGst ? 10 : 8;
   const hsnRows = isGst ? hsnSummary(items) : [];
 
   /* ---------- QR codes ---------- */
-  const einvoiceQr = useQrCode(bill.einvoice_qr, 'L');
+  const einvoiceQr = useQrCode(isQuote ? null : bill.einvoice_qr, 'L');
   const upiAmount = balance > 0 ? balance : total;
   const upiText =
-    org?.upi_id && !isCredit && upiAmount > 0
+    org?.upi_id && !isCredit && !isQuote && upiAmount > 0
       ? `upi://pay?pa=${encodeURIComponent(org.upi_id.trim())}&pn=${encodeURIComponent(orgName)}&am=${upiAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(bill.bill_number)}`
       : '';
   const upiQr = useQrCode(upiText, 'M');
@@ -499,14 +511,18 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
         <div style={{ textAlign: 'right', flexShrink: 0 }}>
           <div style={{ fontSize: '25px', fontWeight: 800, letterSpacing: '0.01em', lineHeight: 1.1 }}>{docHeading.toUpperCase()}</div>
           {bill.status === 'cancelled' && <div style={{ fontWeight: 800, fontSize: '11px', marginTop: '2px' }}>CANCELLED</div>}
-          <div style={{ fontSize: '8.5px', marginTop: '6px', lineHeight: 1.5 }}>
-            {['Original for Recipient', 'Duplicate for Transporter', 'Triplicate for Supplier'].map((copy) => (
-              <div key={copy}>
-                <TickBox />
-                {copy}
-              </div>
-            ))}
-          </div>
+          {isQuote ? (
+            <div style={{ fontSize: '8.5px', marginTop: '6px', color: MUTED }}>Not a tax invoice</div>
+          ) : (
+            <div style={{ fontSize: '8.5px', marginTop: '6px', lineHeight: 1.5 }}>
+              {['Original for Recipient', 'Duplicate for Transporter', 'Triplicate for Supplier'].map((copy) => (
+                <div key={copy}>
+                  <TickBox />
+                  {copy}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -545,7 +561,7 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
             ))}
           </tbody>
         </table>
-        {(bill.einvoice_qr || bill.irn) && (
+        {!isQuote && (bill.einvoice_qr || bill.irn) && (
           <div style={{ width: '128px', flexShrink: 0, paddingTop: '2px' }}>
             <QrSlot src={einvoiceQr} size={118} alt="e-Invoice QR code" caption="Signed QR from IRP" />
           </div>
@@ -741,7 +757,7 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
               {sumRow('Round Off', signedMoney(Number(bill.round_off || 0)))}
               <tr style={{ background: SHADE }}>
                 <td style={{ padding: '8px 10px', fontWeight: 800, fontSize: '11px', borderTop: `1px solid ${INK}` }}>
-                  {isCredit ? 'NOTE TOTAL (₹)' : 'INVOICE TOTAL (₹)'}
+                  {`${docWord === 'Credit Note' ? 'NOTE' : docWord.toUpperCase()} TOTAL (₹)`}
                 </td>
                 <td style={{ padding: '8px 10px', fontWeight: 800, fontSize: '15px', borderTop: `1px solid ${INK}`, ...NUM }}>
                   {money(total)}
@@ -845,11 +861,20 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
 
       {/* ---------- Declaration & footer ---------- */}
       <div style={{ fontSize: '8.5px', marginTop: '8px', textAlign: 'center' }}>
-        <b>Declaration:</b> We declare that this invoice shows the actual price of the goods/services described and that all
-        particulars are true and correct.
+        {isQuote ? (
+          <>
+            <b>Note:</b> This quotation is an offer of prices and is not a tax invoice.
+            {bill.due_date ? ` Prices are valid until ${invoiceDate(bill.due_date)}.` : ''}
+          </>
+        ) : (
+          <>
+            <b>Declaration:</b> We declare that this invoice shows the actual price of the goods/services described and that
+            all particulars are true and correct.
+          </>
+        )}
       </div>
       <div style={{ fontSize: '8.5px', fontStyle: 'italic', color: MUTED, textAlign: 'center', marginTop: '2px' }}>
-        This is a computer-generated invoice.
+        This is a computer-generated {docWord.toLowerCase()}.
       </div>
       <div
         style={{
@@ -865,7 +890,7 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
       >
         <span>{[orgUpper, org?.city, isGst && org?.gstin ? `GSTIN ${org.gstin}` : ''].filter(Boolean).join(' · ')}</span>
         <span>
-          {isCredit ? 'Credit Note' : 'Invoice'} {bill.bill_number} · Page 1 of 1
+          {docWord} {bill.bill_number} · Page 1 of 1
         </span>
       </div>
     </div>

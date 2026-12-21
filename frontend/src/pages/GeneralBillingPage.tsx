@@ -1,7 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ChevronDown, ChevronRight, Download, Eye, PauseCircle, Plus, Printer, Search, Trash2, UserPlus, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  ClipboardList,
+  Download,
+  Eye,
+  PauseCircle,
+  Plus,
+  Printer,
+  Search,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { BillDispatchFields, dispatchPayload, EMPTY_DISPATCH, hasDispatchDetails, type DispatchForm } from '../components/BillDispatchFields';
 import { downloadInvoicePdf, InvoicePDF, printInvoiceElement } from '../components/InvoicePDF';
@@ -10,7 +24,7 @@ import { btnOutline, btnPrimary, Card, Field, inputCls, readOnlyCls } from '../c
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
 import { api } from '../services/api';
-import type { Bill, BillDocType, Customer, Product, SupplyType } from '../types/api';
+import type { Bill, BillDocType, BillInput, Customer, Product, Quotation, SupplyType } from '../types/api';
 import { hasPermission } from '../utils/access';
 import { getApiErrorMessage } from '../utils/errors';
 import { addDaysToDateKey, localDateKey } from '../utils/format';
@@ -63,6 +77,14 @@ interface HeldInvoice {
   referenceNo: string;
   notes: string;
   dispatch: DispatchForm;
+  isQuotation?: boolean;
+  quoteGst?: boolean;
+}
+
+/** A quotation linked to the form: being edited, or being turned into an invoice. */
+interface LinkedQuotation {
+  id: number;
+  number: string;
 }
 
 const HOLD_KEY = 'travitbills.heldSalesInvoice';
@@ -142,6 +164,27 @@ function computeInvoice(
   };
 }
 
+/** Rebuilds the fold-out dispatch fields from a saved quotation entry. */
+function dispatchFromPayload(p: BillInput): DispatchForm {
+  const s = (v?: string | null) => v || '';
+  return {
+    ...EMPTY_DISPATCH,
+    shipToDifferent: Boolean(p.shipping_name || p.shipping_address || p.shipping_city),
+    shipping_name: s(p.shipping_name),
+    shipping_address: s(p.shipping_address),
+    shipping_city: s(p.shipping_city),
+    shipping_pincode: s(p.shipping_pincode),
+    shipping_state: s(p.shipping_state),
+    shipping_gstin: s(p.shipping_gstin),
+    shipping_phone: s(p.shipping_phone),
+    reverse_charge: Boolean(p.reverse_charge),
+    transport_name: s(p.transport_name),
+    vehicle_number: s(p.vehicle_number),
+    eway_bill_no: s(p.eway_bill_no),
+    po_date: s(p.po_date),
+  };
+}
+
 function customerAddress(c: Customer | null) {
   if (!c) return '';
   return [c.address_line1, c.address_line2, c.city, c.state && c.pincode ? `${c.state} – ${c.pincode}` : c.state || c.pincode]
@@ -160,6 +203,7 @@ export function GeneralBillingPage() {
   const { user } = useAuth();
   const notify = useNotify();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
 
   const canCreateBill = hasPermission(user?.role, 'bill_create');
@@ -184,6 +228,10 @@ export function GeneralBillingPage() {
 
   /* ---------- invoice state ---------- */
   const [docType, setDocType] = useState<BillDocType>('gst_tax_invoice');
+  const [isQuotation, setIsQuotation] = useState(false);
+  const [quoteGst, setQuoteGst] = useState(true);
+  const [editingQuotation, setEditingQuotation] = useState<LinkedQuotation | null>(null);
+  const [sourceQuotation, setSourceQuotation] = useState<LinkedQuotation | null>(null);
   const [billNumber, setBillNumber] = useState('');
   const [billDate, setBillDate] = useState(localDateKey());
   const [terms, setTerms] = useState(''); // '' none, number of days, or 'custom'
@@ -218,7 +266,7 @@ export function GeneralBillingPage() {
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [viewer, setViewer] = useState<{ bill: Bill; preview: boolean } | null>(null);
-  const [pendingPrintId, setPendingPrintId] = useState<number | null>(null);
+  const [pendingPrint, setPendingPrint] = useState<string | null>(null);
   const [held, setHeld] = useState<HeldInvoice | null>(() => readHeld());
 
   const customerInputRef = useRef<HTMLInputElement>(null);
@@ -227,7 +275,8 @@ export function GeneralBillingPage() {
   const printRef = useRef<HTMLDivElement>(null);
   const settingsAppliedRef = useRef(false);
 
-  const isGst = docType === 'gst_tax_invoice';
+  const isGst = isQuotation ? quoteGst : docType === 'gst_tax_invoice';
+  const docLabel = isQuotation ? 'Quotation' : isGst ? 'Sales Invoice' : 'Bill of Supply';
   const orgState = organization?.state || '';
 
   /* ---------- effects ---------- */
@@ -244,16 +293,42 @@ export function GeneralBillingPage() {
     if (orgState && !placeOfSupply) setPlaceOfSupply(orgState);
   }, [orgState, placeOfSupply]);
 
+  const editingNumber = editingQuotation?.number;
   useEffect(() => {
+    if (editingNumber) {
+      setBillNumber(editingNumber);
+      return undefined;
+    }
     let active = true;
-    api
-      .getNextBillNumber(docType)
-      .then((res) => active && setBillNumber(res.bill_number))
-      .catch(() => {});
+    const next = isQuotation
+      ? api.getNextQuotationNumber().then((res) => res.quotation_number)
+      : api.getNextBillNumber(docType).then((res) => res.bill_number);
+    next.then((n) => active && setBillNumber(n)).catch(() => {});
     return () => {
       active = false;
     };
-  }, [docType]);
+  }, [docType, isQuotation, editingNumber]);
+
+  /* Open a saved quotation from the Quotations page: ?quotation=<id>&mode=edit|convert, or ?quotation=new */
+  const rawQuotationParam = searchParams.get('quotation');
+  const quotationParam = Number(rawQuotationParam) || 0;
+  useEffect(() => {
+    if (rawQuotationParam !== 'new') return;
+    setIsQuotation(true);
+    setSearchParams({}, { replace: true });
+  }, [rawQuotationParam, setSearchParams]);
+  const quotationMode = searchParams.get('mode') === 'convert' ? 'convert' : 'edit';
+  const { data: linkedQuotation } = useQuery({
+    queryKey: ['quotation', quotationParam],
+    queryFn: () => api.getQuotation(quotationParam),
+    enabled: quotationParam > 0,
+  });
+  useEffect(() => {
+    if (!linkedQuotation || linkedQuotation.id !== quotationParam) return;
+    loadQuotation(linkedQuotation, quotationMode);
+    setSearchParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedQuotation, quotationParam]);
 
   useEffect(() => {
     if (terms === '') setDueDate('');
@@ -261,11 +336,11 @@ export function GeneralBillingPage() {
   }, [billDate, terms]);
 
   useEffect(() => {
-    if (pendingPrintId && viewer?.bill.id === pendingPrintId && printRef.current) {
-      setPendingPrintId(null);
+    if (pendingPrint && viewer?.bill.bill_number === pendingPrint && printRef.current) {
+      setPendingPrint(null);
       printInvoiceElement(printRef.current, viewer.bill.bill_number);
     }
-  }, [pendingPrintId, viewer]);
+  }, [pendingPrint, viewer]);
 
   /* ---------- derived ---------- */
   const totals = useMemo(
@@ -280,7 +355,7 @@ export function GeneralBillingPage() {
     [lines, invoiceDiscount, isGst, supplyType, autoRound, canApplyDiscount],
   );
 
-  const received = paymentMode === 'Credit' ? 0 : Math.max(0, Number(amountReceived || 0));
+  const received = isQuotation || paymentMode === 'Credit' ? 0 : Math.max(0, Number(amountReceived || 0));
   const balanceDue = r2(Math.max(0, totals.total - received));
 
   const filteredCustomers = useMemo(() => {
@@ -468,7 +543,90 @@ export function GeneralBillingPage() {
     setInvoiceDiscount(amount);
   }
 
+  /** Switches between GST invoice, non-GST bill and quotation. Leaving a quotation for an invoice converts it. */
+  function setMode(mode: 'gst_tax_invoice' | 'non_gst_bill' | 'quotation') {
+    if (mode === 'quotation') {
+      if (sourceQuotation) {
+        setEditingQuotation(sourceQuotation);
+        setSourceQuotation(null);
+      }
+      setIsQuotation(true);
+      return;
+    }
+    if (editingQuotation) {
+      setSourceQuotation(editingQuotation);
+      setEditingQuotation(null);
+    }
+    setIsQuotation(false);
+    setDocType(mode);
+  }
+
+  /** Fills the form from a saved quotation, to edit it or to turn it into an invoice. */
+  function loadQuotation(q: Quotation, mode: 'edit' | 'convert') {
+    const p = q.payload;
+    const customer =
+      customers.find((c) => c.id === p.client_id) ??
+      ({
+        id: p.client_id ?? 0,
+        name: p.client_name || q.client_name,
+        company_name: p.company_name,
+        phone: p.billing_phone || '',
+        gst_number: p.party_gstin,
+        state: p.billing_state || p.place_of_supply,
+        address_line1: p.billing_address,
+        city: p.billing_city,
+        pincode: p.billing_pincode,
+        opening_balance: 0,
+        credit_limit: 0,
+        payment_terms_days: 0,
+        active: true,
+        created_at: q.created_at,
+      } as Customer);
+    const converting = mode === 'convert';
+    setIsQuotation(!converting);
+    setQuoteGst(q.is_gst);
+    if (converting) setDocType(q.is_gst ? 'gst_tax_invoice' : 'non_gst_bill');
+    setEditingQuotation(converting ? null : { id: q.id, number: q.quotation_number });
+    setSourceQuotation(converting ? { id: q.id, number: q.quotation_number } : null);
+    setSelectedCustomer(customer);
+    setCustomerSearch(customer.name);
+    setBillDate(converting ? localDateKey() : p.bill_date);
+    setTerms(!converting && p.due_date ? 'custom' : '');
+    setDueDate(!converting && p.due_date ? p.due_date : '');
+    setPlaceOfSupply(p.place_of_supply || orgState);
+    setSupplyType(p.supply_type === 'inter_state' ? 'inter_state' : 'intra_state');
+    setInvoiceDiscount(Number(p.invoice_discount_amount || 0));
+    setDiscountInput(p.invoice_discount_amount ? String(p.invoice_discount_amount) : '');
+    setAutoRound(p.auto_round ?? true);
+    setReferenceNo(p.reference_no || '');
+    setNotes(p.notes || '');
+    const loadedDispatch = dispatchFromPayload(p);
+    setDispatch(loadedDispatch);
+    setShowDispatch(hasDispatchDetails(loadedDispatch));
+    setAmountReceived('');
+    setLines(
+      p.items.map((it) => {
+        const product = it.product_id ? products.find((pr) => pr.id === it.product_id) : undefined;
+        return {
+          key: lineKey(),
+          product_id: it.product_id ?? null,
+          description: it.description,
+          hsn_code: it.hsn_code || '',
+          unit: it.unit || 'pcs',
+          quantity: Number(it.quantity),
+          rate: Number(it.rate),
+          discount_percent: Number(it.discount_percent || 0),
+          tax_rate: Number(it.tax_rate || 0),
+          available_stock: product && product.item_type !== 'service' ? Number(product.current_stock ?? 0) : null,
+        };
+      }),
+    );
+    resetEntry();
+  }
+
   function resetForm() {
+    setEditingQuotation(null);
+    setSourceQuotation(null);
     setLines([]);
     setSelectedCustomer(null);
     setCustomerSearch('');
@@ -509,6 +667,8 @@ export function GeneralBillingPage() {
       referenceNo,
       notes,
       dispatch,
+      isQuotation,
+      quoteGst,
     };
     window.localStorage.setItem(HOLD_KEY, JSON.stringify(snapshot));
     setHeld(snapshot);
@@ -519,7 +679,11 @@ export function GeneralBillingPage() {
   function resumeHeld() {
     if (!held) return;
     if (isDirty && !window.confirm('Replace the invoice you are working on with the one on hold?')) return;
+    setEditingQuotation(null);
+    setSourceQuotation(null);
     setDocType(held.docType);
+    setIsQuotation(Boolean(held.isQuotation));
+    setQuoteGst(held.quoteGst ?? true);
     setBillDate(held.billDate);
     setTerms(held.terms);
     setDueDate(held.dueDate);
@@ -571,7 +735,7 @@ export function GeneralBillingPage() {
     return {
       id: 0,
       bill_number: billNumber || 'Preview',
-      doc_type: docType,
+      doc_type: isQuotation ? 'quotation' : docType,
       is_gst: isGst,
       client_id: c?.id,
       bill_date: billDate,
@@ -629,12 +793,11 @@ export function GeneralBillingPage() {
     };
   }
 
-  const saveBill = useMutation({
-    mutationFn: (_vars: { andPrint: boolean }) =>
-      api.createBill({
-        bill_number: billNumber.trim() || undefined,
-        doc_type: docType,
-        is_gst: isGst,
+  /** Fields shared by invoices and quotations, as the API expects them. */
+  function buildPayload(): BillInput {
+    return {
+      bill_number: billNumber.trim() || undefined,
+      is_gst: isGst,
         client_id: selectedCustomer?.id,
         bill_date: billDate,
         due_date: dueDate || undefined,
@@ -651,18 +814,30 @@ export function GeneralBillingPage() {
         invoice_discount_amount: totals.invoiceDiscount,
         auto_round: autoRound,
         round_off: autoRound ? 0 : totals.roundOff,
-        payment_mode: paymentMode,
+        payment_mode: isQuotation ? undefined : paymentMode,
         reference_no: referenceNo.trim() || undefined,
         notes: notes.trim() || undefined,
         ...dispatchPayload(dispatch),
-        initial_paid_amount: received,
         items: buildPayloadItems(),
+    };
+  }
+
+  const saveBill = useMutation({
+    mutationFn: (_vars: { andPrint: boolean }) =>
+      api.createBill({
+        ...buildPayload(),
+        doc_type: docType,
+        initial_paid_amount: received,
+        source_quotation_id: sourceQuotation?.id,
       }),
     onSuccess: (created, { andPrint }) => {
-      notify.success(`Saved ${created.is_gst ? 'tax invoice' : 'bill'} ${created.bill_number}.`);
+      notify.success(
+        `Saved ${created.is_gst ? 'tax invoice' : 'bill'} ${created.bill_number}${sourceQuotation ? ` from quotation ${sourceQuotation.number}` : ''}.`,
+      );
       setViewer({ bill: created, preview: false });
-      if (andPrint) setPendingPrintId(created.id);
+      if (andPrint) setPendingPrint(created.bill_number);
       resetForm();
+      if (sourceQuotation) void queryClient.invalidateQueries({ queryKey: ['quotations'] });
       for (const key of [
         'products-active',
         'products-list',
@@ -680,10 +855,31 @@ export function GeneralBillingPage() {
         .catch(() => {});
     },
     onError: (err) => {
-      setPendingPrintId(null);
+      setPendingPrint(null);
       notify.error(getApiErrorMessage(err, 'Could not save the invoice'));
     },
   });
+
+  const saveQuote = useMutation({
+    mutationFn: (_vars: { andPrint: boolean }) =>
+      editingQuotation ? api.updateQuotation(editingQuotation.id, buildPayload()) : api.createQuotation(buildPayload()),
+    onSuccess: (saved, { andPrint }) => {
+      notify.success(`${editingQuotation ? 'Updated' : 'Saved'} quotation ${saved.quotation_number}. It does not affect stock or sales.`);
+      setViewer({ bill: saved.document, preview: false });
+      if (andPrint) setPendingPrint(saved.document.bill_number);
+      resetForm();
+      void queryClient.invalidateQueries({ queryKey: ['quotations'] });
+      api
+        .getNextQuotationNumber()
+        .then((r) => setBillNumber(r.quotation_number))
+        .catch(() => {});
+    },
+    onError: (err) => {
+      setPendingPrint(null);
+      notify.error(getApiErrorMessage(err, 'Could not save the quotation'));
+    },
+  });
+  const saving = saveBill.isPending || saveQuote.isPending;
 
   function validate() {
     if (!selectedCustomer) {
@@ -709,16 +905,16 @@ export function GeneralBillingPage() {
 
   function save(andPrint: boolean) {
     if (!canCreateBill) {
-      notify.warning('Your role cannot create invoices.');
+      notify.warning(`Your role cannot create ${isQuotation ? 'quotations' : 'invoices'}.`);
       return;
     }
-    if (saveBill.isPending || !validate()) return;
-    saveBill.mutate({ andPrint: andPrint && canPrint });
+    if (saving || !validate()) return;
+    (isQuotation ? saveQuote : saveBill).mutate({ andPrint: andPrint && canPrint });
   }
 
   function preview() {
     if (lines.length === 0) {
-      notify.warning('Add an item to preview the invoice.');
+      notify.warning(`Add an item to preview the ${isQuotation ? 'quotation' : 'invoice'}.`);
       return;
     }
     setViewer({ bill: buildPreviewBill(), preview: true });
@@ -782,39 +978,66 @@ export function GeneralBillingPage() {
         <div className="min-w-0">
           <p className="text-[11.5px] text-[#64748B]">
             Transactions <ChevronRight className="inline h-3 w-3" /> Sales <ChevronRight className="inline h-3 w-3" />{' '}
-            <span className="text-[#334155]">New {isGst ? 'Sales Invoice' : 'Bill of Supply'}</span>
+            <span className="text-[#334155]">
+              {editingQuotation ? 'Edit' : 'New'} {docLabel}
+            </span>
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-2.5">
-            <h1 className="text-[21px] font-bold tracking-tight text-[#0F172A]">{isGst ? 'Sales Invoice' : 'Bill of Supply'}</h1>
+            <h1 className="text-[21px] font-bold tracking-tight text-[#0F172A]">{docLabel}</h1>
             <span className="rounded-[3px] border border-[#F2C94C] bg-[#FFF8E1] px-1.5 py-0.5 text-[10px] font-bold tracking-[0.08em] text-[#8A6100]">
-              DRAFT
+              {editingQuotation ? 'EDITING' : 'DRAFT'}
             </span>
             <input
-              aria-label="Invoice number"
+              aria-label={isQuotation ? 'Quotation number' : 'Invoice number'}
               value={billNumber}
               onChange={(e) => setBillNumber(e.target.value)}
               className="h-7 w-[170px] rounded-[3px] border border-transparent bg-transparent px-1.5 text-[12.5px] text-[#475569] hover:border-[#CBD3DF] focus:border-[#1E3A8A] focus:bg-white focus:outline-none"
             />
-            <div className="inline-flex rounded-[4px] border border-[#CBD3DF] bg-white p-0.5 text-[11.5px] font-semibold">
+            <div
+              role="group"
+              aria-label="Document type"
+              className="inline-flex rounded-[4px] border border-[#CBD3DF] bg-white p-0.5 text-[11.5px] font-semibold"
+            >
               {(
                 [
                   ['gst_tax_invoice', 'GST invoice'],
                   ['non_gst_bill', 'Non-GST bill'],
+                  ['quotation', 'Quotation'],
                 ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => setDocType(value)}
-                  className={`rounded-[3px] px-2.5 py-1 ${docType === value ? 'bg-[#1E3A8A] text-white' : 'text-[#475569] hover:text-[#0F172A]'}`}
-                >
-                  {label}
-                </button>
-              ))}
+              ).map(([value, label]) => {
+                const active = value === 'quotation' ? isQuotation : !isQuotation && docType === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setMode(value)}
+                    title={value === 'quotation' ? 'Create a price quotation (no stock or sales effect)' : undefined}
+                    className={`inline-flex items-center gap-1 rounded-[3px] px-2.5 py-1 ${active ? 'bg-[#1E3A8A] text-white' : 'text-[#475569] hover:text-[#0F172A]'}`}
+                  >
+                    {value === 'quotation' && <ClipboardList className="h-3.5 w-3.5" />}
+                    {label}
+                  </button>
+                );
+              })}
             </div>
+            {isQuotation && (
+              <label className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#475569]">
+                <input
+                  type="checkbox"
+                  checked={quoteGst}
+                  onChange={(e) => setQuoteGst(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-[#1E3A8A]"
+                />
+                Include GST
+              </label>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={btnOutline} onClick={() => navigate('/billing/quotations')}>
+            <ClipboardList className="h-4 w-4" /> Quotations
+          </button>
           <button type="button" className={btnOutline} onClick={preview}>
             <Eye className="h-4 w-4" /> Preview
           </button>
@@ -822,12 +1045,33 @@ export function GeneralBillingPage() {
             <PauseCircle className="h-4 w-4" /> Hold (F8)
           </button>
           {canCreateBill && (
-            <button type="button" className={btnPrimary} disabled={saveBill.isPending} onClick={() => save(canPrint)}>
+            <button type="button" className={btnPrimary} disabled={saving} onClick={() => save(canPrint)}>
               <Printer className="h-4 w-4" /> {canPrint ? 'Save & Print (F10)' : 'Save (F9)'}
             </button>
           )}
         </div>
       </div>
+
+      {(editingQuotation || sourceQuotation) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[#A7E3C4] bg-[#ECFDF3] px-3 py-2 text-[12px] text-[#166534]">
+          <span className="flex min-w-0 items-center gap-2">
+            <ClipboardList className="h-3.5 w-3.5 shrink-0" />
+            {editingQuotation ? (
+              <span>
+                Editing quotation <b>{editingQuotation.number}</b>. To bill it, switch to GST invoice or Non-GST bill and save.
+              </span>
+            ) : (
+              <span>
+                Converting quotation <b>{sourceQuotation?.number}</b> into an invoice. Check prices and stock, then save. The
+                quotation will be marked as converted.
+              </span>
+            )}
+          </span>
+          <button type="button" onClick={cancelInvoice} className="shrink-0 font-semibold underline">
+            Start a new one instead
+          </button>
+        </div>
+      )}
 
       {isGst && organization && !organization.gstin && (
         <div className="flex items-center justify-between gap-3 rounded-[4px] border border-[#F2C94C] bg-[#FFF8E1] px-3 py-2 text-[12px] text-[#7A5600]">
@@ -864,7 +1108,13 @@ export function GeneralBillingPage() {
       {/* Party & invoice details */}
       <Card
         title="Party & invoice details"
-        aside={isGst ? 'Tax Invoice · Original for Recipient' : 'Bill of Supply · Original for Recipient'}
+        aside={
+          isQuotation
+            ? 'Quotation · not a tax invoice, no stock or sales effect'
+            : isGst
+              ? 'Tax Invoice · Original for Recipient'
+              : 'Bill of Supply · Original for Recipient'
+        }
       >
         <div className="grid grid-cols-1 gap-x-4 gap-y-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
           <Field label="Customer name" hint="F2" htmlFor="billing-customer" required className="relative sm:col-span-2">
@@ -957,10 +1207,10 @@ export function GeneralBillingPage() {
               ))}
             </select>
           </Field>
-          <Field label="Invoice date" htmlFor="billing-date" required>
+          <Field label={isQuotation ? 'Quotation date' : 'Invoice date'} htmlFor="billing-date" required>
             <input id="billing-date" type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} className={inputCls} />
           </Field>
-          <Field label="Due date" htmlFor="billing-due">
+          <Field label={isQuotation ? 'Valid until' : 'Due date'} htmlFor="billing-due">
             <input
               id="billing-due"
               type="date"
@@ -979,22 +1229,22 @@ export function GeneralBillingPage() {
               {customerAddress(selectedCustomer) || <span className="text-[#94A3B8]">Filled from the customer</span>}
             </div>
           </Field>
-          <Field label="Payment terms" htmlFor="billing-terms">
+          <Field label={isQuotation ? 'Validity' : 'Payment terms'} htmlFor="billing-terms">
             <select id="billing-terms" value={terms} onChange={(e) => setTerms(e.target.value)} className={inputCls}>
-              <option value="">No due date</option>
-              <option value="0">Due on receipt</option>
+              <option value="">{isQuotation ? 'No validity date' : 'No due date'}</option>
+              <option value="0">{isQuotation ? 'Same day only' : 'Due on receipt'}</option>
               {TERM_DAYS.map((d) => (
                 <option key={d} value={String(d)}>
-                  Net {d}
+                  {isQuotation ? `Valid ${d} days` : `Net ${d}`}
                 </option>
               ))}
               {terms && terms !== 'custom' && terms !== '0' && !TERM_DAYS.includes(Number(terms)) && (
-                <option value={terms}>Net {terms}</option>
+                <option value={terms}>{isQuotation ? `Valid ${terms} days` : `Net ${terms}`}</option>
               )}
               <option value="custom">Custom date</option>
             </select>
           </Field>
-          <Field label="PO / Reference no." htmlFor="billing-ref">
+          <Field label={isQuotation ? 'Enquiry / Reference no.' : 'PO / Reference no.'} htmlFor="billing-ref">
             <input
               id="billing-ref"
               value={referenceNo}
@@ -1428,75 +1678,86 @@ export function GeneralBillingPage() {
           </div>
 
           <div className="space-y-3 p-4">
-            <div>
-              <p className="mb-1.5 text-[11.5px] font-medium text-[#475569]">Payment mode</p>
-              <div className="grid grid-cols-3 overflow-hidden rounded-[4px] border border-[#CBD3DF]">
-                {PAYMENT_MODES.map((mode, i) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => setPaymentMode(mode)}
-                    className={`h-9 text-[12px] font-medium ${i % 3 !== 0 ? 'border-l border-[#CBD3DF]' : ''} ${i >= 3 ? 'border-t border-[#CBD3DF]' : ''} ${
-                      paymentMode === mode ? 'bg-[#1E3A8A] text-white' : 'bg-white text-[#334155] hover:bg-[#F5F7FA]'
-                    }`}
-                  >
-                    {mode === 'Bank Transfer' ? 'Bank' : mode}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Amount received" htmlFor="billing-received">
-                <div className="relative">
-                  <input
-                    id="billing-received"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={paymentMode === 'Credit' ? '' : amountReceived}
-                    disabled={paymentMode === 'Credit'}
-                    onChange={(e) => setAmountReceived(e.target.value)}
-                    placeholder="0.00"
-                    className={`${inputCls} pr-11 text-right tabular-nums`}
-                  />
-                  <button
-                    type="button"
-                    disabled={paymentMode === 'Credit'}
-                    onClick={() => setAmountReceived(String(totals.total))}
-                    className="absolute right-1 top-1/2 -translate-y-1/2 rounded-[3px] px-1.5 py-0.5 text-[10.5px] font-bold text-[#1E3A8A] hover:bg-[#EEF2FB] disabled:opacity-40"
-                    title="Received in full"
-                  >
-                    Full
-                  </button>
-                </div>
-              </Field>
-              <Field label="Balance due">
-                <div className={`${readOnlyCls} justify-end font-semibold tabular-nums ${balanceDue > 0 ? 'text-[#B45309]' : ''}`}>
-                  {fmt(balanceDue)}
-                </div>
-              </Field>
-            </div>
-            {organization?.bank_name && (
-              <p className="text-[11px] text-[#64748B]">
-                Bank on invoice: {organization.bank_name}
-                {organization.bank_account_no ? ` · A/c ending ${organization.bank_account_no.slice(-4)}` : ''}
+            {isQuotation ? (
+              <p className="rounded-[4px] border border-[#E1E6EE] bg-[#F8FAFC] px-3 py-2 text-[11.5px] leading-relaxed text-[#475569]">
+                A quotation does not take payment, reduce stock or count as a sale. Open it from Quotations later to turn it into
+                an invoice.
               </p>
+            ) : (
+              <>
+              <div>
+                <p className="mb-1.5 text-[11.5px] font-medium text-[#475569]">Payment mode</p>
+                <div className="grid grid-cols-3 overflow-hidden rounded-[4px] border border-[#CBD3DF]">
+                  {PAYMENT_MODES.map((mode, i) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setPaymentMode(mode)}
+                      className={`h-9 text-[12px] font-medium ${i % 3 !== 0 ? 'border-l border-[#CBD3DF]' : ''} ${i >= 3 ? 'border-t border-[#CBD3DF]' : ''} ${
+                        paymentMode === mode ? 'bg-[#1E3A8A] text-white' : 'bg-white text-[#334155] hover:bg-[#F5F7FA]'
+                      }`}
+                    >
+                      {mode === 'Bank Transfer' ? 'Bank' : mode}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Amount received" htmlFor="billing-received">
+                  <div className="relative">
+                    <input
+                      id="billing-received"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={paymentMode === 'Credit' ? '' : amountReceived}
+                      disabled={paymentMode === 'Credit'}
+                      onChange={(e) => setAmountReceived(e.target.value)}
+                      placeholder="0.00"
+                      className={`${inputCls} pr-11 text-right tabular-nums`}
+                    />
+                    <button
+                      type="button"
+                      disabled={paymentMode === 'Credit'}
+                      onClick={() => setAmountReceived(String(totals.total))}
+                      className="absolute right-1 top-1/2 -translate-y-1/2 rounded-[3px] px-1.5 py-0.5 text-[10.5px] font-bold text-[#1E3A8A] hover:bg-[#EEF2FB] disabled:opacity-40"
+                      title="Received in full"
+                    >
+                      Full
+                    </button>
+                  </div>
+                </Field>
+                <Field label="Balance due">
+                  <div className={`${readOnlyCls} justify-end font-semibold tabular-nums ${balanceDue > 0 ? 'text-[#B45309]' : ''}`}>
+                    {fmt(balanceDue)}
+                  </div>
+                </Field>
+              </div>
+              {organization?.bank_name && (
+                <p className="text-[11px] text-[#64748B]">
+                  Bank on invoice: {organization.bank_name}
+                  {organization.bank_account_no ? ` · A/c ending ${organization.bank_account_no.slice(-4)}` : ''}
+                </p>
+              )}
+              </>
             )}
 
             {canCreateBill && (
               <button
                 type="button"
                 className={`${btnPrimary} h-11 w-full text-[13px]`}
-                disabled={saveBill.isPending}
+                disabled={saving}
                 onClick={() => save(canPrint)}
               >
                 <Printer className="h-4 w-4" />
-                {saveBill.isPending ? 'Saving...' : canPrint ? 'Save & Print (F10)' : 'Save (F9)'}
+                {saving
+                  ? 'Saving...'
+                  : `${isQuotation ? 'Save Quotation' : 'Save'}${canPrint ? ' & Print (F10)' : ' (F9)'}`}
               </button>
             )}
             <div className="grid grid-cols-3 gap-2">
               {canCreateBill && (
-                <button type="button" className={btnOutline} disabled={saveBill.isPending} onClick={() => save(false)}>
+                <button type="button" className={btnOutline} disabled={saving} onClick={() => save(false)}>
                   Save (F9)
                 </button>
               )}
@@ -1545,7 +1806,7 @@ export function GeneralBillingPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7EBF1] px-5 py-3">
               <div>
                 <p className={`text-[10.5px] font-bold uppercase tracking-[0.08em] ${viewer.preview ? 'text-[#8A6100]' : 'text-[#15803D]'}`}>
-                  {viewer.preview ? 'Preview · not saved yet' : 'Saved'}
+                  {viewer.preview ? 'Preview · not saved yet' : viewer.bill.doc_type === 'quotation' ? 'Saved quotation' : 'Saved'}
                 </p>
                 <h3 className="text-[16px] font-bold text-[#0F172A]">{viewer.bill.bill_number}</h3>
               </div>

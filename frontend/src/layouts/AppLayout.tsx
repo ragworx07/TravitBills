@@ -39,6 +39,7 @@ import { isSafeRasterImageUri } from '../utils/sanitize';
 
 const ITEM_ICONS: Record<string, typeof Settings> = {
   '/billing': FilePlus2,
+  '/billing/quotations': ClipboardList,
   '/billing/all-bills': FileText,
   '/finance/all-bills': FileText,
   '/inventory': Warehouse,

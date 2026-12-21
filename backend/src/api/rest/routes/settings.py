@@ -54,6 +54,7 @@ DEFAULT_GENERAL_SETTINGS = {
     "non_gst_prefix": "BILL",
     "credit_note_prefix": "CN",
     "purchase_prefix": "PB",
+    "quotation_prefix": "QTN",
     "default_bill_type": "gst_tax_invoice",
     "default_tax_rate": 18.0,
     "default_supply_type": "intra_state",
@@ -98,6 +99,7 @@ class GeneralSettingsPayload(BaseModel):
     non_gst_prefix: str = Field(default="BILL", min_length=1, max_length=15)
     credit_note_prefix: str = Field(default="CN", min_length=1, max_length=15)
     purchase_prefix: str = Field(default="PB", min_length=1, max_length=15)
+    quotation_prefix: str = Field(default="QTN", min_length=1, max_length=15)
     default_bill_type: str = "gst_tax_invoice"
     default_tax_rate: float = Field(default=18.0, ge=0, le=100)
     default_supply_type: str = "intra_state"

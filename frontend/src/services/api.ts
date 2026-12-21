@@ -29,6 +29,7 @@ import type {
   PurchaseBill,
   PurchaseBillInput,
   PurchasePayment,
+  Quotation,
   StockAdjustmentInput,
   StockMovement,
   StoredNotes,
@@ -127,6 +128,18 @@ export const api = {
     (await http.post<Bill>(`/billing/bills/${billId}/record-payment`, payload)).data,
   getBillPayments: async (billId?: number) =>
     (await http.get<BillPayment[]>('/billing/payments', { params: billId ? { bill_id: billId } : undefined })).data,
+
+  // Quotations (kept apart from sales: no stock or ledger effect until converted to an invoice)
+  getNextQuotationNumber: async () =>
+    (await http.get<{ quotation_number: string }>('/quotations/next-number')).data,
+  getQuotations: async (params?: { search?: string; status_filter?: string; client_id?: number }) =>
+    (await http.get<Quotation[]>('/quotations', { params })).data,
+  getQuotation: async (quotationId: number) => (await http.get<Quotation>(`/quotations/${quotationId}`)).data,
+  createQuotation: async (payload: BillInput) => (await http.post<Quotation>('/quotations', payload)).data,
+  updateQuotation: async (quotationId: number, payload: BillInput) =>
+    (await http.put<Quotation>(`/quotations/${quotationId}`, payload)).data,
+  cancelQuotation: async (quotationId: number, reason: string) =>
+    (await http.post<Quotation>(`/quotations/${quotationId}/cancel`, { reason })).data,
 
   // Products & Inventory
   getInventoryDashboard: async () =>

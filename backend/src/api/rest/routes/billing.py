@@ -23,6 +23,7 @@ from src.data.models.postgres.bill import Bill, BillItem
 from src.data.models.postgres.bill_payment import BillPayment
 from src.data.models.postgres.client import Client
 from src.data.models.postgres.material_master import MaterialMaster
+from src.data.models.postgres.quotation import Quotation
 from src.data.models.postgres.system_setting import SystemSetting
 from src.data.models.postgres.user import User
 from src.schemas.billing import (
@@ -169,7 +170,74 @@ def _dispatch_details(payload: BillCreate | BillUpdate) -> dict:
     return details
 
 
-def _enforce_item_permissions(db: Session, user: User, payload: BillCreate | BillUpdate) -> None:
+def calculate_payload_totals(payload: BillCreate | BillUpdate, is_gst: bool, supply_type: str):
+    """Runs the shared GST calculation for an invoice or quotation payload."""
+    inv_disc = payload.invoice_discount_amount if payload.invoice_discount_amount else payload.discount_amount
+    return calculate_document_totals(
+        raw_items=[
+            {
+                "product_id": i.product_id,
+                "description": i.description,
+                "hsn_code": i.hsn_code,
+                "unit": i.unit,
+                "quantity": i.quantity,
+                "unit_price": i.rate,
+                "discount_percent": i.discount_percent,
+                "discount_amount": i.discount_amount,
+                "tax_rate": i.tax_rate,
+                "cgst_rate": i.cgst_rate,
+                "sgst_rate": i.sgst_rate,
+                "igst_rate": i.igst_rate,
+            }
+            for i in payload.items
+        ],
+        is_gst=is_gst,
+        supply_type=supply_type,
+        invoice_discount_amount=inv_disc,
+        round_off=payload.round_off,
+        auto_round=payload.auto_round,
+    )
+
+
+def line_item_fields(line) -> dict:
+    """Column values for one calculated line (shared by bill items and quotation snapshots)."""
+    return {
+        "product_id": line.product_id,
+        "description": line.description,
+        "hsn_code": line.hsn_code,
+        "unit": line.unit,
+        "quantity": float(line.quantity),
+        "rate": float(line.unit_price),
+        "discount_percent": float(line.discount_percent),
+        "discount_amount": float(line.discount_amount),
+        "tax_rate": float(line.tax_rate),
+        "cgst_rate": float(line.cgst_rate),
+        "sgst_rate": float(line.sgst_rate),
+        "igst_rate": float(line.igst_rate),
+        "cgst_amount": float(line.cgst_amount),
+        "sgst_amount": float(line.sgst_amount),
+        "igst_amount": float(line.igst_amount),
+        "amount": float(line.taxable_amount),
+    }
+
+
+def totals_fields(calc) -> dict:
+    """Document-level total columns from a calculation result."""
+    return {
+        "subtotal": float(calc.subtotal),
+        "item_discount_total": float(calc.item_discount_total),
+        "invoice_discount_amount": float(calc.invoice_discount_amount),
+        "discount_amount": float(calc.total_discount_amount),
+        "cgst_amount": float(calc.cgst_amount),
+        "sgst_amount": float(calc.sgst_amount),
+        "igst_amount": float(calc.igst_amount),
+        "tax_amount": float(calc.tax_amount),
+        "round_off": float(calc.round_off),
+        "total_amount": float(calc.total_amount),
+    }
+
+
+def enforce_item_permissions(db: Session, user: User, payload: BillCreate | BillUpdate) -> None:
     perms_map = get_role_permissions_map(db)
     has_discount = to_decimal(payload.invoice_discount_amount or payload.discount_amount) > Decimal("0") or any(
         to_decimal(item.discount_percent) > Decimal("0") or to_decimal(item.discount_amount) > Decimal("0")
@@ -374,35 +442,21 @@ async def create_bill(
     user: User = Depends(require_permission("bill_create")),
 ):
     doc_type, is_gst = _normalize_doc_type(payload.doc_type, payload.is_gst)
-    _enforce_item_permissions(db, user, payload)
+    enforce_item_permissions(db, user, payload)
     hydrated = _hydrate_customer_details(db, payload)
     bill_num = _resolve_bill_number(db, payload.bill_number, doc_type)
 
-    inv_disc = payload.invoice_discount_amount if payload.invoice_discount_amount else payload.discount_amount
-    calc = calculate_document_totals(
-        raw_items=[
-            {
-                "product_id": i.product_id,
-                "description": i.description,
-                "hsn_code": i.hsn_code,
-                "unit": i.unit,
-                "quantity": i.quantity,
-                "unit_price": i.rate,
-                "discount_percent": i.discount_percent,
-                "discount_amount": i.discount_amount,
-                "tax_rate": i.tax_rate,
-                "cgst_rate": i.cgst_rate,
-                "sgst_rate": i.sgst_rate,
-                "igst_rate": i.igst_rate,
-            }
-            for i in payload.items
-        ],
-        is_gst=is_gst,
-        supply_type=hydrated["supply_type"],
-        invoice_discount_amount=inv_disc,
-        round_off=payload.round_off,
-        auto_round=payload.auto_round,
-    )
+    source_quotation = None
+    if payload.source_quotation_id:
+        source_quotation = (
+            db.query(Quotation).filter(Quotation.id == payload.source_quotation_id).with_for_update().first()
+        )
+        if not source_quotation or source_quotation.deleted_at is not None:
+            raise HTTPException(status_code=404, detail="Quotation not found")
+        if source_quotation.status != "open":
+            raise HTTPException(status_code=400, detail=f"Quotation {source_quotation.quotation_number} is already {source_quotation.status}")
+
+    calc = calculate_payload_totals(payload, is_gst, hydrated["supply_type"])
 
     initial_paid = q2(to_decimal(payload.initial_paid_amount))
     if initial_paid > calc.total_amount:
@@ -430,16 +484,7 @@ async def create_bill(
         billing_city=hydrated["billing_city"],
         billing_pincode=hydrated["billing_pincode"],
         seal_type=payload.seal_type,
-        subtotal=float(calc.subtotal),
-        item_discount_total=float(calc.item_discount_total),
-        invoice_discount_amount=float(calc.invoice_discount_amount),
-        discount_amount=float(calc.total_discount_amount),
-        cgst_amount=float(calc.cgst_amount),
-        sgst_amount=float(calc.sgst_amount),
-        igst_amount=float(calc.igst_amount),
-        tax_amount=float(calc.tax_amount),
-        round_off=float(calc.round_off),
-        total_amount=float(calc.total_amount),
+        **totals_fields(calc),
         paid_amount=float(initial_paid),
         status=init_status,
         payment_mode=payload.payment_mode,
@@ -455,27 +500,7 @@ async def create_bill(
 
     allow_neg = allow_negative_stock(db)
     for line in calc.lines:
-        db.add(
-            BillItem(
-                bill_id=bill.id,
-                product_id=line.product_id,
-                description=line.description,
-                hsn_code=line.hsn_code,
-                unit=line.unit,
-                quantity=float(line.quantity),
-                rate=float(line.unit_price),
-                discount_percent=float(line.discount_percent),
-                discount_amount=float(line.discount_amount),
-                tax_rate=float(line.tax_rate),
-                cgst_rate=float(line.cgst_rate),
-                sgst_rate=float(line.sgst_rate),
-                igst_rate=float(line.igst_rate),
-                cgst_amount=float(line.cgst_amount),
-                sgst_amount=float(line.sgst_amount),
-                igst_amount=float(line.igst_amount),
-                amount=float(line.taxable_amount),
-            )
-        )
+        db.add(BillItem(bill_id=bill.id, **line_item_fields(line)))
         if line.product_id:
             if doc_type == "credit_note":
                 mov_type, delta = "sale_return", line.quantity
@@ -509,6 +534,11 @@ async def create_bill(
                 created_by_id=user.id,
             )
         )
+
+    if source_quotation is not None:
+        source_quotation.status = "converted"
+        source_quotation.converted_bill_id = bill.id
+        db.add(source_quotation)
 
     db.commit()
     db.refresh(bill)
@@ -549,36 +579,11 @@ async def update_bill(
         raise HTTPException(status_code=400, detail="Cancelled invoices cannot be edited")
 
     doc_type, is_gst = _normalize_doc_type(payload.doc_type, payload.is_gst)
-    _enforce_item_permissions(db, user, payload)
+    enforce_item_permissions(db, user, payload)
     hydrated = _hydrate_customer_details(db, payload)
+    calc = calculate_payload_totals(payload, is_gst, hydrated["supply_type"])
 
-    inv_disc = payload.invoice_discount_amount if payload.invoice_discount_amount else payload.discount_amount
-    calc = calculate_document_totals(
-        raw_items=[
-            {
-                "product_id": i.product_id,
-                "description": i.description,
-                "hsn_code": i.hsn_code,
-                "unit": i.unit,
-                "quantity": i.quantity,
-                "unit_price": i.rate,
-                "discount_percent": i.discount_percent,
-                "discount_amount": i.discount_amount,
-                "tax_rate": i.tax_rate,
-                "cgst_rate": i.cgst_rate,
-                "sgst_rate": i.sgst_rate,
-                "igst_rate": i.igst_rate,
-            }
-            for i in payload.items
-        ],
-        is_gst=is_gst,
-        supply_type=hydrated["supply_type"],
-        invoice_discount_amount=inv_disc,
-        round_off=payload.round_off,
-        auto_round=payload.auto_round,
-    )
-
-    paid = q2(to_decimal(bill.paid_amount))
+    paid =q2(to_decimal(bill.paid_amount))
     if paid > calc.total_amount:
         raise HTTPException(status_code=400, detail="Invoice total cannot be reduced below already-recorded payments")
 
@@ -609,16 +614,8 @@ async def update_bill(
     bill.billing_address = hydrated["billing_address"]
     bill.billing_city = hydrated["billing_city"]
     bill.billing_pincode = hydrated["billing_pincode"]
-    bill.subtotal = float(calc.subtotal)
-    bill.item_discount_total = float(calc.item_discount_total)
-    bill.invoice_discount_amount = float(calc.invoice_discount_amount)
-    bill.discount_amount = float(calc.total_discount_amount)
-    bill.cgst_amount = float(calc.cgst_amount)
-    bill.sgst_amount = float(calc.sgst_amount)
-    bill.igst_amount = float(calc.igst_amount)
-    bill.tax_amount = float(calc.tax_amount)
-    bill.round_off = float(calc.round_off)
-    bill.total_amount = float(calc.total_amount)
+    for field, value in totals_fields(calc).items():
+        setattr(bill, field, value)
     bill.status = "paid" if paid >= calc.total_amount and calc.total_amount > 0 else ("partial" if paid > 0 else "unpaid")
     bill.payment_mode = payload.payment_mode
     bill.reference_no = payload.reference_no
@@ -632,27 +629,7 @@ async def update_bill(
     allow_neg = allow_negative_stock(db)
     db.query(BillItem).filter(BillItem.bill_id == bill.id).delete()
     for line in calc.lines:
-        db.add(
-            BillItem(
-                bill_id=bill.id,
-                product_id=line.product_id,
-                description=line.description,
-                hsn_code=line.hsn_code,
-                unit=line.unit,
-                quantity=float(line.quantity),
-                rate=float(line.unit_price),
-                discount_percent=float(line.discount_percent),
-                discount_amount=float(line.discount_amount),
-                tax_rate=float(line.tax_rate),
-                cgst_rate=float(line.cgst_rate),
-                sgst_rate=float(line.sgst_rate),
-                igst_rate=float(line.igst_rate),
-                cgst_amount=float(line.cgst_amount),
-                sgst_amount=float(line.sgst_amount),
-                igst_amount=float(line.igst_amount),
-                amount=float(line.taxable_amount),
-            )
-        )
+        db.add(BillItem(bill_id=bill.id, **line_item_fields(line)))
         if line.product_id:
             mov_type, delta = ("sale_return", line.quantity) if doc_type == "credit_note" else ("sale", -line.quantity)
             apply_stock_movement(

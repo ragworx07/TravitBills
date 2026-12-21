@@ -75,6 +75,8 @@ class BillBase(BaseModel):
 class BillCreate(BillBase):
     bill_number: str | None = Field(default=None, max_length=50)
     initial_paid_amount: float = Field(default=0, ge=0)
+    # Set when the invoice is created from a quotation; marks that quotation as converted.
+    source_quotation_id: int | None = None
     items: list[BillItemBase] = Field(min_length=1)
 
 

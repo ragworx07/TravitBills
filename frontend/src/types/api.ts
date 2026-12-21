@@ -323,7 +323,29 @@ export interface BillInput extends BillDispatchDetails {
   notes?: string | null;
   signature_image?: string | null;
   initial_paid_amount?: number;
+  /** Set when this invoice is made from a quotation; the quotation is then marked converted. */
+  source_quotation_id?: number | null;
   items: BillItemInput[];
+}
+
+export type QuotationStatus = 'open' | 'converted' | 'cancelled';
+
+/** A saved quotation. `payload` reloads into the billing screen; `document` is the printable, invoice-shaped copy. */
+export interface Quotation {
+  id: number;
+  quotation_number: string;
+  quotation_date: string;
+  valid_until?: string | null;
+  client_id?: number | null;
+  client_name: string;
+  company_name?: string | null;
+  is_gst: boolean;
+  total_amount: number;
+  status: QuotationStatus;
+  converted_bill_id?: number | null;
+  payload: BillInput;
+  document: Bill;
+  created_at: string;
 }
 
 export interface Bill extends BillDispatchDetails {
@@ -669,6 +691,7 @@ export interface GeneralSettings {
   non_gst_prefix: string;
   credit_note_prefix: string;
   purchase_prefix: string;
+  quotation_prefix?: string;
   default_bill_type: 'gst_tax_invoice' | 'non_gst_bill';
   default_tax_rate: number;
   default_supply_type: SupplyType;
