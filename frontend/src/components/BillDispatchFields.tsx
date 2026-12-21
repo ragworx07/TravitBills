@@ -1,4 +1,5 @@
 import type { BillDispatchDetails } from '../types/api';
+import { inputCls, labelCls } from './billing/ui';
 
 /** Form state for the invoice's Ship To, reverse charge and transport details. */
 export interface DispatchForm {
@@ -48,9 +49,6 @@ export function dispatchPayload(form: DispatchForm): BillDispatchDetails {
   };
 }
 
-const labelCls = 'mb-1 block text-[11.5px] font-semibold text-[#475569]';
-const inputCls = 'h-[36px] w-full rounded-[9px] border border-[#E2E8F0] bg-white px-2.5 text-[12.5px]';
-
 interface TextFieldProps {
   id: string;
   label: string;
@@ -80,7 +78,7 @@ function TextField({ id, label, value, placeholder, maxLength, className, onChan
   );
 }
 
-/** Transport, reverse charge and Ship To inputs shown in the billing form's extra options. */
+/** Transport, e-Way bill and Ship To inputs for the sales invoice (laid out on a 6-column grid). */
 export function BillDispatchFields({
   value,
   onChange,
@@ -114,27 +112,13 @@ export function BillDispatchFields({
         placeholder="Optional"
         onChange={(v) => onChange({ eway_bill_no: v })}
       />
-      <div>
-        <label htmlFor="billing-reverse-charge" className={labelCls}>
-          Reverse Charge
-        </label>
-        <select
-          id="billing-reverse-charge"
-          value={value.reverse_charge ? 'yes' : 'no'}
-          onChange={(e) => onChange({ reverse_charge: e.target.value === 'yes' })}
-          className={inputCls}
-        >
-          <option value="no">No</option>
-          <option value="yes">Yes</option>
-        </select>
-      </div>
 
-      <label className="flex items-center gap-2 text-[12px] font-semibold text-[#334155] sm:col-span-2 lg:col-span-4">
+      <label className="flex items-center gap-2 self-end pb-2 text-[12.5px] font-medium text-[#334155] sm:col-span-2 lg:col-span-3">
         <input
           type="checkbox"
           checked={value.shipToDifferent}
           onChange={(e) => onChange({ shipToDifferent: e.target.checked })}
-          className="h-4 w-4 rounded border-[#CBD5E1]"
+          className="h-4 w-4 rounded-[3px] border-[#CBD3DF] accent-[#1E3A8A]"
         />
         Ship to a different address (otherwise the invoice uses the billing address)
       </label>
