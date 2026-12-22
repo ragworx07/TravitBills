@@ -43,7 +43,7 @@ const BOX = `1.5px solid ${INK}`;
 const CELL = '1px solid #6f6f6f';
 const COLUMNS = [41, 251, 68, 55, 48, 72, 87, 66];
 
-const TICK = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+export const TICK = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 10 10"><path d="M1.6 5.3 4 7.8 8.5 2.3" fill="none" stroke="#000" stroke-width="1.7"/></svg>',
 )}`;
 

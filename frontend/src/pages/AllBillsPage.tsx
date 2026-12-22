@@ -16,12 +16,14 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
+import { InvoiceCopyPicker, NoCopyChosen } from '../components/InvoiceCopyPicker';
 import { downloadInvoicePdf, InvoicePDF, printInvoiceElement } from '../components/InvoicePDF';
 import { PaymentsToReverse } from '../components/PaymentsToReverse';
 import { SectionCard } from '../components/SectionCard';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { useInvoiceCopies } from '../hooks/useInvoiceCopies';
 import { api } from '../services/api';
 import type { Bill } from '../types/api';
 import { hasPermission } from '../utils/access';
@@ -56,6 +58,7 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
   const [page, setPage] = useState(1);
   const pageSize = 20;
 
+  const copies = useInvoiceCopies();
   const [selectedBill, setSelectedBill] = useState<Bill | null>(null);
   const [paymentModalBill, setPaymentModalBill] = useState<Bill | null>(null);
   const [payAmount, setPayAmount] = useState('');
@@ -555,20 +558,23 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
                   <p className="text-xs font-semibold text-rose-700">Cancelled Reason: {selectedBill.cancel_reason}</p>
                 )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {canPrint && (
                   <>
+                    <InvoiceCopyPicker />
                     <button
                       type="button"
+                      disabled={!copies.length}
                       onClick={() => printRef.current && printInvoiceElement(printRef.current, selectedBill.bill_number)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-clay px-3 py-1.5 text-xs font-bold text-white hover:bg-graphite"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-clay px-3 py-1.5 text-xs font-bold text-white hover:bg-graphite disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Printer className="h-3.5 w-3.5" /> Print
                     </button>
                     <button
                       type="button"
+                      disabled={!copies.length}
                       onClick={() => printRef.current && void downloadInvoicePdf(printRef.current, `${selectedBill.bill_number}.pdf`)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-bold text-graphite hover:bg-sand/40"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-bold text-graphite hover:bg-sand/40 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Download className="h-3.5 w-3.5" /> Download PDF
                     </button>
@@ -602,7 +608,11 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
               </div>
             </div>
             <div className="overflow-y-auto p-5 bg-slate-50">
-              <InvoicePDF ref={printRef} bill={selectedBill} organization={organization} />
+              {copies.length ? (
+                <InvoicePDF ref={printRef} bill={selectedBill} organization={organization} copies={copies} />
+              ) : (
+                <NoCopyChosen />
+              )}
             </div>
           </div>
         </div>

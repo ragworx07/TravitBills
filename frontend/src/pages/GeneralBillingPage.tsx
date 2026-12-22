@@ -20,11 +20,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { BillDispatchFields, dispatchPayload, EMPTY_DISPATCH, hasDispatchDetails, type DispatchForm } from '../components/BillDispatchFields';
+import { InvoiceCopyPicker, NoCopyChosen } from '../components/InvoiceCopyPicker';
 import { downloadInvoicePdf, InvoicePDF, printInvoiceElement } from '../components/InvoicePDF';
 import { NewCustomerModal, NewProductModal } from '../components/billing/QuickCreateModals';
 import { btnOutline, btnPrimary, Card, Field, inputCls, readOnlyCls } from '../components/billing/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
+import { useInvoiceCopies } from '../hooks/useInvoiceCopies';
 import { api } from '../services/api';
 import type { Bill, BillDocType, BillInput, Challan, Customer, Product, Quotation, SupplyType } from '../types/api';
 import { hasPermission } from '../utils/access';
@@ -392,6 +394,7 @@ export function GeneralBillingPage({
   /* modals and on-hold invoice */
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [productModalOpen, setProductModalOpen] = useState(false);
+  const copies = useInvoiceCopies();
   const [viewer, setViewer] = useState<{ bill: Bill; preview: boolean } | null>(null);
   const [pendingPrint, setPendingPrint] = useState<string | null>(null);
   const [held, setHeld] = useState<HeldInvoice | null>(() => readHeld());
@@ -553,9 +556,10 @@ export function GeneralBillingPage({
   }, [billDate, terms]);
 
   useEffect(() => {
-    if (pendingPrint && viewer?.bill.bill_number === pendingPrint && printRef.current) {
+    if (pendingPrint && viewer?.bill.bill_number === pendingPrint) {
       setPendingPrint(null);
-      printInvoiceElement(printRef.current, viewer.bill.bill_number);
+      // Nothing is drawn when no copy is ticked; the viewer then asks for one.
+      if (printRef.current) printInvoiceElement(printRef.current, viewer.bill.bill_number);
     }
   }, [pendingPrint, viewer]);
 
@@ -2309,12 +2313,14 @@ export function GeneralBillingPage({
                 </p>
                 <h3 className="text-[16px] font-bold text-[#0F172A]">{viewer.bill.bill_number}</h3>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {viewer.bill.doc_type !== 'quotation' && <InvoiceCopyPicker />}
                 {!viewer.preview && canPrint && (
                   <>
                     <button
                       type="button"
                       className={btnPrimary}
+                      disabled={viewer.bill.doc_type !== 'quotation' && !copies.length}
                       onClick={() => printRef.current && printInvoiceElement(printRef.current, viewer.bill.bill_number)}
                     >
                       <Printer className="h-4 w-4" /> Print
@@ -2322,6 +2328,7 @@ export function GeneralBillingPage({
                     <button
                       type="button"
                       className={btnOutline}
+                      disabled={viewer.bill.doc_type !== 'quotation' && !copies.length}
                       onClick={() => printRef.current && void downloadInvoicePdf(printRef.current, `${viewer.bill.bill_number}.pdf`)}
                     >
                       <Download className="h-4 w-4" /> PDF
@@ -2351,7 +2358,11 @@ export function GeneralBillingPage({
               </div>
             </div>
             <div className="overflow-y-auto bg-[#EEF1F5] p-5">
-              <InvoicePDF ref={printRef} bill={viewer.bill} organization={organization} />
+              {copies.length || viewer.bill.doc_type === 'quotation' ? (
+                <InvoicePDF ref={printRef} bill={viewer.bill} organization={organization} copies={copies} />
+              ) : (
+                <NoCopyChosen />
+              )}
             </div>
           </div>
         </div>
