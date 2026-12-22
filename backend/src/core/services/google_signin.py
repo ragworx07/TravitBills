@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
-import re
+import secrets
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
+import jwt
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
 from google_auth_oauthlib.flow import Flow
-from jose import JWTError, jwt
 
 from src.config import config
 
@@ -22,6 +24,8 @@ SIGNIN_SCOPES = [
     "https://www.googleapis.com/auth/userinfo.profile",
 ]
 STATE_PURPOSE = "google_signin"
+STATE_TTL_SECONDS = 10 * 60
+NONCE_COOKIE = "google_signin_nonce"
 
 
 def signin_redirect_uri() -> str:
@@ -35,7 +39,16 @@ def signin_redirect_uri() -> str:
     return "http://127.0.0.1:8000/api/v1/auth/google/callback"
 
 
+def _is_loopback(url: str) -> bool:
+    return urlparse(url).hostname in {"localhost", "127.0.0.1"}
+
+
 def frontend_origin_allowed(origin: str) -> bool:
+    """The sign-in token is sent to this address, so only exact, configured addresses qualify.
+
+    CORS_ORIGIN_REGEX is deliberately ignored: anyone can register a look-alike name that
+    matches a pattern. Any localhost port is accepted only when the API itself runs locally.
+    """
     cleaned = (origin or "").strip().rstrip("/")
     parsed = urlparse(cleaned)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
@@ -44,10 +57,15 @@ def frontend_origin_allowed(origin: str) -> bool:
         return False
     if cleaned in config.CORS_ORIGINS_LIST:
         return True
-    if parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1"}:
-        return True
-    pattern = config.CORS_ORIGIN_REGEX or ""
-    return bool(pattern and re.fullmatch(pattern, cleaned))
+    return parsed.scheme == "http" and _is_loopback(cleaned) and _is_loopback(signin_redirect_uri())
+
+
+def _nonce_digest(nonce: str) -> str:
+    return hashlib.sha256(nonce.encode("utf-8")).hexdigest()
+
+
+def cookie_is_secure() -> bool:
+    return signin_redirect_uri().startswith("https://")
 
 
 def _client() -> tuple[str, str]:
@@ -72,28 +90,32 @@ def _flow(client_id: str, client_secret: str) -> Flow:
     )
 
 
-def authorization_url(origin: str) -> str:
+def authorization_url(origin: str) -> tuple[str, str]:
+    """Google URL plus the nonce to keep in the browser that started the sign-in."""
     client_id, client_secret = _client()
     if not client_id or not client_secret:
         raise RuntimeError("Google sign-in is not configured.")
     cleaned = origin.strip().rstrip("/")
     if not frontend_origin_allowed(cleaned):
-        raise RuntimeError("This site is not allowed to use Google sign-in.")
-    expire = datetime.now(timezone.utc) + timedelta(minutes=10)
+        raise RuntimeError(
+            "This website address is not set up for Google sign-in. Add it to CORS_ORIGINS on the server."
+        )
+    expire = datetime.now(timezone.utc) + timedelta(seconds=STATE_TTL_SECONDS)
+    nonce = secrets.token_urlsafe(32)
     state = jwt.encode(
-        {"purpose": STATE_PURPOSE, "origin": cleaned, "exp": expire},
+        {"purpose": STATE_PURPOSE, "origin": cleaned, "nonce": _nonce_digest(nonce), "exp": expire},
         config.SECRET_KEY,
         algorithm=config.ALGORITHM,
     )
     flow = _flow(client_id, client_secret)
     url, _ = flow.authorization_url(access_type="online", prompt="select_account", state=state)
-    return url
+    return url, nonce
 
 
 def origin_from_state(state: str) -> str:
     try:
         payload = jwt.decode(state, config.SECRET_KEY, algorithms=[config.ALGORITHM])
-    except JWTError:
+    except jwt.PyJWTError:
         return ""
     if payload.get("purpose") != STATE_PURPOSE:
         return ""
@@ -101,9 +123,17 @@ def origin_from_state(state: str) -> str:
     return origin if frontend_origin_allowed(origin) else ""
 
 
-def verified_claims(code: str, state: str) -> tuple[str, dict]:
+def _started_in_this_browser(state: str, nonce: str) -> bool:
+    try:
+        payload = jwt.decode(state, config.SECRET_KEY, algorithms=[config.ALGORITHM])
+    except jwt.PyJWTError:
+        return False
+    return bool(nonce) and hmac.compare_digest(str(payload.get("nonce") or ""), _nonce_digest(nonce))
+
+
+def verified_claims(code: str, state: str, nonce: str) -> tuple[str, dict]:
     origin = origin_from_state(state)
-    if not origin:
+    if not origin or not _started_in_this_browser(state, nonce):
         raise RuntimeError("This Google sign-in link is not valid. Go back and try again.")
     client_id, client_secret = _client()
     if not client_id or not client_secret:

@@ -64,7 +64,7 @@ def _get(db: Session, letter_id: int) -> Letter:
 
 
 @router.get("", response_model=list[LetterResponse])
-async def list_letters(
+def list_letters(
     search: str | None = None,
     client_id: int | None = None,
     limit: int = 200,
@@ -88,12 +88,12 @@ async def list_letters(
 
 
 @router.get("/next-number", response_model=NextLetterNumberResponse)
-async def next_letter_number(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+def next_letter_number(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
     return NextLetterNumberResponse(letter_number=_next_number(db))
 
 
 @router.get("/{letter_id}", response_model=LetterResponse)
-async def get_letter(
+def get_letter(
     letter_id: int,
     db: Session = Depends(get_db),
     _: User = Depends(require_any_permission(*READ_PERMISSIONS)),
@@ -102,7 +102,7 @@ async def get_letter(
 
 
 @router.post("", response_model=LetterResponse, status_code=status.HTTP_201_CREATED)
-async def create_letter(
+def create_letter(
     payload: LetterInput,
     db: Session = Depends(get_db),
     user: User = Depends(require_any_permission(*WRITE_PERMISSIONS)),
@@ -119,7 +119,7 @@ async def create_letter(
 
 
 @router.put("/{letter_id}", response_model=LetterResponse)
-async def update_letter(
+def update_letter(
     letter_id: int,
     payload: LetterInput,
     db: Session = Depends(get_db),
@@ -140,7 +140,7 @@ async def update_letter(
 
 
 @router.delete("/{letter_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_letter(
+def delete_letter(
     letter_id: int,
     db: Session = Depends(get_db),
     user: User = Depends(require_any_permission(*WRITE_PERMISSIONS)),

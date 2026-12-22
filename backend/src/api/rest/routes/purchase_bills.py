@@ -57,7 +57,7 @@ def _to_response(pb: PurchaseBill) -> PurchaseBillResponse:
 
 
 @router.get("/", response_model=list[PurchaseBillResponse])
-async def list_purchase_bills(
+def list_purchase_bills(
     supplier_id: int | None = None,
     status_filter: str | None = None,
     db: Session = Depends(get_db),
@@ -73,8 +73,9 @@ async def list_purchase_bills(
 
 
 @router.get("/payments", response_model=list[PurchasePaymentResponse])
-async def list_purchase_payments(
+def list_purchase_payments(
     supplier_id: int | None = None,
+    bill_id: int | None = None,
     db: Session = Depends(get_db),
     _: User = Depends(require_any_permission("tab_purchase_bills", "purchase_create", "purchase_payment_record", "tab_finance")),
 ):
@@ -85,6 +86,8 @@ async def list_purchase_payments(
     )
     if supplier_id is not None:
         query = query.filter(PurchaseBillPayment.supplier_id == supplier_id)
+    if bill_id is not None:
+        query = query.filter(PurchaseBillPayment.purchase_bill_id == bill_id)
     rows = query.order_by(PurchaseBillPayment.payment_date.desc(), PurchaseBillPayment.id.desc()).all()
     return [
         PurchasePaymentResponse(
@@ -105,7 +108,7 @@ async def list_purchase_payments(
 
 
 @router.post("/", response_model=PurchaseBillResponse, status_code=status.HTTP_201_CREATED)
-async def create_purchase_bill(
+def create_purchase_bill(
     payload: PurchaseBillCreate,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("purchase_create")),
@@ -245,7 +248,7 @@ async def create_purchase_bill(
 
 
 @router.post("/{bill_id}/record-payment", response_model=PurchasePaymentResponse)
-async def record_purchase_payment(
+def record_purchase_payment(
     bill_id: int,
     payload: PurchasePaymentCreate,
     db: Session = Depends(get_db),
@@ -306,8 +309,40 @@ async def record_purchase_payment(
     )
 
 
+@router.delete("/payments/{payment_id}", status_code=status.HTTP_204_NO_CONTENT)
+def reverse_purchase_payment(
+    payment_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("purchase_payment_record")),
+):
+    bill_id = db.query(PurchaseBillPayment.purchase_bill_id).filter(PurchaseBillPayment.id == payment_id).scalar()
+    if bill_id is None:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    # Lock the bill before the payment, the same order used when recording a payment.
+    pb = db.query(PurchaseBill).filter(PurchaseBill.id == bill_id).with_for_update().one()
+    payment = db.query(PurchaseBillPayment).filter(PurchaseBillPayment.id == payment_id).with_for_update().one()
+    if payment.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Payment not found")
+
+    paid = max(q2(to_decimal(pb.paid_amount)) - q2(to_decimal(payment.amount)), q2(to_decimal(0)))
+    pb.paid_amount = float(paid)
+    if pb.cancelled_at is None:
+        tot = q2(to_decimal(pb.total_amount))
+        pb.status = "paid" if paid >= tot and tot > 0 else ("partial" if paid > 0 else "unpaid")
+    payment.deleted_at = datetime.utcnow()
+    db.commit()
+    log_action(
+        db,
+        user,
+        "delete",
+        "purchase_bill_payments",
+        payment_id,
+        details=f"Reversed payment ₹{float(payment.amount):,.2f} on purchase bill {pb.bill_number}",
+    )
+
+
 @router.post("/{bill_id}/cancel", response_model=PurchaseBillResponse)
-async def cancel_purchase_bill(
+def cancel_purchase_bill(
     bill_id: int,
     payload: CancelDocumentRequest,
     db: Session = Depends(get_db),
@@ -318,6 +353,21 @@ async def cancel_purchase_bill(
         raise HTTPException(status_code=404, detail="Purchase bill not found")
     if pb.cancelled_at is not None:
         raise HTTPException(status_code=400, detail="Purchase bill is already cancelled")
+    paid = q2(
+        to_decimal(
+            db.query(func.sum(PurchaseBillPayment.amount))
+            .filter(PurchaseBillPayment.purchase_bill_id == pb.id, PurchaseBillPayment.deleted_at == None)  # noqa: E711
+            .scalar()
+        )
+    )
+    if paid > 0:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"₹{paid:,.2f} has been paid on this purchase bill. Reverse the payment first, "
+                "so the money is not lost from your records."
+            ),
+        )
 
     if pb.stock_posted:
         reverse_stock_movements_for_reference(

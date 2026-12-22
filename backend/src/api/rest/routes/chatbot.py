@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -11,17 +13,19 @@ router = APIRouter(prefix="/chatbot", tags=["chatbot"])
 
 
 @router.post("/ask", response_model=ChatbotQueryResponse)
-async def ask_chatbot(
+def ask_chatbot(
     payload: ChatbotQueryRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     service = ChatQueryService(db)
-    response = await service.ask(
-        payload.question,
-        current_user,
-        payload.history,
-        payload.pending_clarification,
+    response = asyncio.run(
+        service.ask(
+            payload.question,
+            current_user,
+            payload.history,
+            payload.pending_clarification,
+        )
     )
     answer = response.text or response.summary or response.title
     if response.type in ("table", "chart") and response.rows:

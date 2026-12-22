@@ -546,6 +546,10 @@ export function GeneralBillingPage({
           gst: entryGst,
         }),
       );
+    } else if (entryQuery.trim() && !canOverridePrice) {
+      notify.warning('Choose a saved item from the list. Your role cannot bill one-off items.');
+      itemInputRef.current?.focus();
+      return;
     } else if (entryQuery.trim()) {
       pushLine({
         product_id: null,
@@ -1490,8 +1494,9 @@ export function GeneralBillingPage({
                 <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-[4px] border border-[#DDE3EC] bg-white py-1 shadow-xl">
                   {filteredProducts.length === 0 ? (
                     <p className="px-3 py-2.5 text-[12px] text-[#64748B]">
-                      No item matches. Press Enter to add "{entryQuery.trim()}" as a one-off line
-                      {canManageProduct && ', or use + Item to save it'}.
+                      No item matches.
+                      {canOverridePrice && ` Press Enter to add "${entryQuery.trim()}" as a one-off line.`}
+                      {canManageProduct && ' Use + Item to save it as a product.'}
                     </p>
                   ) : (
                     filteredProducts.map((p) => {

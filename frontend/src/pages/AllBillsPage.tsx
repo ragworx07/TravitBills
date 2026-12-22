@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { downloadInvoicePdf, InvoicePDF, printInvoiceElement } from '../components/InvoicePDF';
+import { PaymentsToReverse } from '../components/PaymentsToReverse';
 import { SectionCard } from '../components/SectionCard';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
@@ -59,6 +60,7 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
   const [payNotes, setPayNotes] = useState('');
 
   const [cancelTarget, setCancelTarget] = useState<Bill | null>(null);
+  const [cancelBlocked, setCancelBlocked] = useState(true);
   const [cancelReason, setCancelReason] = useState('');
   const printRef = useRef<HTMLDivElement>(null);
 
@@ -466,7 +468,10 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
                             {canCancel && bill.status !== 'cancelled' && (
                               <button
                                 type="button"
-                                onClick={() => setCancelTarget(bill)}
+                                onClick={() => {
+                                  setCancelBlocked(true);
+                                  setCancelTarget(bill);
+                                }}
                                 className="rounded-lg p-1.5 text-rose-700 hover:bg-rose-50"
                                 title="Cancel Invoice"
                               >
@@ -659,6 +664,13 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
             <p className="text-xs text-muted">
               Cancelling reverses any posted inventory deductions cleanly with stock movement audit records. Financial history is preserved.
             </p>
+            <PaymentsToReverse
+              key={cancelTarget.id}
+              kind="sale"
+              billId={cancelTarget.id}
+              canReverse={canPay}
+              onBlockedChange={setCancelBlocked}
+            />
             <div>
               <label className="block text-xs font-bold text-graphite mb-1">Cancellation Reason *</label>
               <input
@@ -682,7 +694,7 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
               </button>
               <button
                 type="button"
-                disabled={cancelMutation.isPending || cancelReason.trim().length < 2}
+                disabled={cancelBlocked || cancelMutation.isPending || cancelReason.trim().length < 2}
                 onClick={() => cancelMutation.mutate()}
                 className="rounded-xl bg-rose-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
               >

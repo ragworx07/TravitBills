@@ -1,8 +1,8 @@
 """Validation, scoping, and execution of the read-only SQL the LLM writes.
 
 The model is only ever allowed to produce a single SELECT. Before anything runs we
-strip comments, reject every writing or system keyword, and confirm each referenced
-table exists in the catalog. Row visibility is not left to the model: every scoped
+parse it, reject every writing or system construct and every function that is not on
+the allowlist, and confirm each referenced table exists in the catalog. Row visibility is not left to the model: every scoped
 table is replaced by a CTE of the same name that pre-filters soft-deleted rows and
 restricts project access, so the model's query physically cannot see more than the
 current user may read.
@@ -16,10 +16,14 @@ from decimal import Decimal
 from enum import Enum
 from typing import Any
 
+import sqlglot
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from sqlglot import exp
+from sqlglot.errors import SqlglotError
 
-from src.core.services.schema_catalog import allowed_table_names, schema_tables
+from src.core.services.schema_catalog import HIDDEN_COLUMNS, allowed_table_names, schema_tables
+from src.data.clients.base_class import metadata
 
 MAX_ROWS = 500
 STATEMENT_TIMEOUT_MS = 8000
@@ -84,138 +88,117 @@ _FORBIDDEN_PATTERNS = (
     re.compile(r"\w+\s*\.\s*\w+\s*\.", re.I),  # schema.table.column style qualification
 )
 
-_LINE_COMMENT_RE = re.compile(r"--[^\n]*")
-_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
 _STRING_LITERAL_RE = re.compile(r"'(?:''|[^'])*'")
-_CTE_RE = re.compile(r"(?:\bwith\b|,)\s*([a-zA-Z_][a-zA-Z0-9_$]*)\s+as\s*\(", re.I)
-_QUALIFIED_RE = re.compile(r"\b([a-zA-Z_][a-zA-Z0-9_$]*)\s*\.", re.I)
-_TOKEN_RE = re.compile(r'"(?:""|[^"])*"|[a-zA-Z_][a-zA-Z0-9_$]*|[(),.*]|\S')
-_CLAUSE_STOP_WORDS = frozenset(
+
+# sqlglot gives well-known functions their own node types; anything else arrives as "Anonymous".
+# Only these extra names may run. PostgreSQL ships functions such as query_to_xml() that execute
+# SQL held in a string, which no table check could see.
+_ALLOWED_EXTRA_FUNCTIONS = frozenset(
     {
-        "where",
-        "group",
-        "having",
-        "order",
-        "limit",
-        "offset",
-        "fetch",
-        "union",
-        "intersect",
-        "except",
-        "window",
-        "for",
-        "on",
-        "using",
-        "set",
-        "values",
-        "returning",
+        "age",
+        "btrim",
+        "cardinality",
+        "char_length",
+        "character_length",
+        "clock_timestamp",
+        "cume_dist",
+        "date_part",
+        "date_trunc",
+        "dense_rank",
+        "div",
+        "format",
+        "initcap",
+        "isfinite",
+        "justify_days",
+        "justify_hours",
+        "justify_interval",
+        "lpad",
+        "ltrim",
+        "make_date",
+        "make_interval",
+        "mod",
+        "mode",
+        "nullif",
+        "num_nonnulls",
+        "num_nulls",
+        "octet_length",
+        "percent_rank",
+        "regexp_match",
+        "regexp_replace",
+        "repeat",
+        "reverse",
+        "rpad",
+        "rtrim",
+        "split_part",
+        "statement_timestamp",
+        "string_agg",
+        "strpos",
+        "substr",
+        "timezone",
+        "to_char",
+        "to_date",
+        "to_number",
+        "to_timestamp",
+        "translate",
+        "trunc",
+        "width_bucket",
     }
 )
-_JOIN_PREFIX_WORDS = frozenset({"inner", "left", "right", "full", "cross", "natural", "outer", "lateral"})
-
-
-def _unquote_ident(token: str) -> str:
-    if len(token) >= 2 and token.startswith('"') and token.endswith('"'):
-        return token[1:-1].replace('""', '"').lower()
-    return token.lower()
-
-
-def _is_ident(token: str) -> bool:
-    return bool(token) and (
-        (token.startswith('"') and token.endswith('"') and len(token) >= 2)
-        or (token[0].isalpha() or token[0] == "_")
-    )
-
-
-def _extract_table_references(scrubbed_sql: str) -> set[str]:
-    """Extract all table references from FROM, JOIN, and comma-separated FROM lists."""
-    tokens = _TOKEN_RE.findall(scrubbed_sql)
-    found: set[str] = set()
-    i = 0
-    n = len(tokens)
-
-    def _consume_table_item(pos: int) -> int:
-        if pos >= n:
-            return pos
-        if tokens[pos] in {"(", ")"}:
-            return pos
-        if tokens[pos].lower() == "lateral":
-            pos += 1
-            if pos >= n or tokens[pos] == "(":
-                return pos
-        if not _is_ident(tokens[pos]):
-            return pos
-
-        first = _unquote_ident(tokens[pos])
-        pos += 1
-        if pos + 1 < n and tokens[pos] == "." and _is_ident(tokens[pos + 1]):
-            second = _unquote_ident(tokens[pos + 1])
-            pos += 2
-            found.add(second if first == "public" else f"{first}.{second}")
-        else:
-            found.add(first)
-
-        # Skip optional alias (`AS alias` or `alias`) and column alias list `alias(c1, c2)`
-        if pos < n and tokens[pos].lower() == "as":
-            pos += 1
-        if pos < n and _is_ident(tokens[pos]):
-            low = tokens[pos].lower()
-            if low not in _CLAUSE_STOP_WORDS and low not in _JOIN_PREFIX_WORDS and low != "join":
-                pos += 1
-                if pos < n and tokens[pos] == "(":
-                    depth = 1
-                    pos += 1
-                    while pos < n and depth > 0:
-                        if tokens[pos] == "(":
-                            depth += 1
-                        elif tokens[pos] == ")":
-                            depth -= 1
-                        pos += 1
-        return pos
-
-    while i < n:
-        tok_low = tokens[i].lower()
-        if tok_low in {"from", "join"}:
-            i += 1
-            if i < n and tokens[i] == "(":
-                # Subquery in FROM/JOIN; inner tokens will still be scanned
-                continue
-            i = _consume_table_item(i)
-            # Handle comma-separated tables in FROM (e.g. FROM bills, users)
-            if tok_low == "from":
-                while i < n and tokens[i] == ",":
-                    i += 1
-                    if i < n and tokens[i] == "(":
-                        break
-                    i = _consume_table_item(i)
-            continue
-        i += 1
-
-    return found
+_FORBIDDEN_NODES = (exp.DML, exp.DDL, exp.Command, exp.Into, exp.Lock, exp.XMLTable)
 
 
 class SQLValidationError(ValueError):
     """The generated SQL is unsafe or references something that does not exist."""
 
 
-def _strip_comments(sql: str) -> str:
-    return _BLOCK_COMMENT_RE.sub(" ", _LINE_COMMENT_RE.sub(" ", sql))
+def _parse(sql: str) -> exp.Query:
+    try:
+        statements = sqlglot.parse(sql, read="postgres")
+    except (SqlglotError, RecursionError) as exc:
+        raise SQLValidationError("The query could not be understood. Use simple PostgreSQL SELECT syntax.") from exc
+    statements = [statement for statement in statements if statement is not None]
+    if not statements:
+        raise SQLValidationError("No SQL was produced.")
+    if len(statements) > 1:
+        raise SQLValidationError("Only a single SQL statement is allowed.")
+    if not isinstance(statements[0], exp.Query):
+        raise SQLValidationError("Only SELECT queries are allowed.")
+    return statements[0]
 
 
-def _without_string_literals(sql: str) -> str:
-    return _STRING_LITERAL_RE.sub("''", sql)
+def _render(tree: exp.Query) -> str:
+    return tree.sql(dialect="postgres", comments=False)
 
 
-def referenced_tables(sql: str) -> set[str]:
-    scrubbed = _without_string_literals(_strip_comments(sql))
-    known = allowed_table_names()
-    found = _extract_table_references(scrubbed)
-    return {name for name in found if name in known}
+def _identifier_name(identifier: exp.Identifier) -> str:
+    """PostgreSQL folds unquoted names to lower case and keeps quoted ones as written."""
+    return identifier.name if identifier.args.get("quoted") else identifier.name.lower()
 
 
-def cte_names(sql: str) -> set[str]:
-    scrubbed = _without_string_literals(_strip_comments(sql))
-    return {match.group(1).lower() for match in _CTE_RE.finditer(scrubbed)}
+def _cte_names(tree: exp.Query) -> set[str]:
+    return {_identifier_name(cte.args["alias"].this) for cte in tree.find_all(exp.CTE)}
+
+
+def _table_names(tree: exp.Query) -> set[str]:
+    names: set[str] = set()
+    for table in tree.find_all(exp.Table):
+        if not isinstance(table.this, exp.Identifier):
+            raise SQLValidationError("Only tables from the provided schema may be used in FROM.")
+        name = _identifier_name(table.this)
+        if table.args.get("catalog"):
+            raise SQLValidationError("Do not qualify table names.")
+        schema = table.args.get("db")
+        if schema is not None and _identifier_name(schema) != "public":
+            name = f"{_identifier_name(schema)}.{name}"
+        names.add(name)
+    return names
+
+
+def _check_functions(tree: exp.Query) -> None:
+    for function in tree.find_all(exp.Anonymous):
+        name = function.name.lower()
+        if name not in _ALLOWED_EXTRA_FUNCTIONS:
+            raise SQLValidationError(f"The function '{name}' is not allowed.")
 
 
 def validate_select(
@@ -227,17 +210,32 @@ def validate_select(
     if not sql or not sql.strip():
         raise SQLValidationError("No SQL was produced.")
 
-    cleaned = _strip_comments(sql).strip()
-    cleaned = cleaned.rstrip(";").strip()
-    if not cleaned:
-        raise SQLValidationError("No SQL was produced.")
+    # Everything below, including execution, uses SQL rebuilt from the parsed query. What was
+    # checked is therefore exactly what PostgreSQL receives.
+    tree = _parse(sql)
+    for node in tree.find_all(*_FORBIDDEN_NODES):
+        raise SQLValidationError(f"'{node.key}' is not allowed in a read-only query.")
+    _check_functions(tree)
 
-    scrubbed = _without_string_literals(cleaned)
+    known = allowed_table_names()
+    local_names = _cte_names(tree)
+    used = _table_names(tree)
+    unknown = sorted(name for name in used if name not in known and name not in local_names)
+    if unknown:
+        raise SQLValidationError(
+            f"Unknown table(s): {', '.join(unknown)}. Only tables from the provided schema may be queried."
+        )
+    collisions = sorted(local_names.intersection(set(metadata.tables) | known))
+    if collisions:
+        raise SQLValidationError(
+            f"Do not define a CTE named after a table ({', '.join(collisions)}). Pick a different CTE name."
+        )
 
-    if ";" in scrubbed:
-        raise SQLValidationError("Only a single SQL statement is allowed.")
-    if not re.match(r"^\s*(select|with)\b", scrubbed, re.I):
-        raise SQLValidationError("Only SELECT queries are allowed.")
+    # An unqualified name resolves to the filtered copy that build_scoped_sql puts in front.
+    for table in tree.find_all(exp.Table):
+        table.set("db", None)
+    cleaned = _render(tree)
+    scrubbed = _STRING_LITERAL_RE.sub("''", cleaned)
 
     for keyword in _FORBIDDEN_KEYWORDS:
         if re.search(rf"\b{re.escape(keyword)}\b", scrubbed, re.I):
@@ -246,30 +244,9 @@ def validate_select(
         if pattern.search(scrubbed):
             raise SQLValidationError("The query uses a construct that is not allowed in a read-only query.")
 
-    known = allowed_table_names()
-    local_names = cte_names(cleaned)
-    used = _extract_table_references(scrubbed)
-    unknown = sorted(name for name in used if name not in known and name not in local_names)
-    if unknown:
-        raise SQLValidationError(
-            f"Unknown table(s): {', '.join(unknown)}. Only tables from the provided schema may be queried."
-        )
-
-    aliases = {match.group(1).lower() for match in _QUALIFIED_RE.finditer(scrubbed)}
-    if aliases.intersection(known.difference(used)):
-        offending = sorted(aliases.intersection(known.difference(used)))
-        raise SQLValidationError(
-            f"Table(s) {', '.join(offending)} are referenced without appearing in FROM/JOIN."
-        )
-
-    scoped = referenced_tables(cleaned)
+    scoped = used.intersection(known)
     if "users" in scoped and re.search(r"(?:\bselect|\.)\s*\*", scrubbed, re.I):
         raise SQLValidationError("Wildcard SELECT * is not allowed when querying users.")
-    collisions = sorted(local_names.intersection(scoped))
-    if collisions:
-        raise SQLValidationError(
-            f"Do not define a CTE named after a table ({', '.join(collisions)}). Pick a different CTE name."
-        )
 
     effective_blocked = set(blocked_tables or set())
     if restricted:
@@ -295,7 +272,7 @@ def build_scoped_sql(
     catalog = schema_tables()
     guards: list[str] = []
 
-    for name in sorted(referenced_tables(sql)):
+    for name in sorted(_table_names(_parse(sql)).intersection(catalog)):
         info = catalog[name]
         conditions: list[str] = []
         if info.soft_delete_column:
@@ -306,8 +283,13 @@ def build_scoped_sql(
                 conditions.append(f"{info.project_column} IN ({ids})")
             else:
                 conditions.append("false")
-        if conditions:
-            guards.append(f"{name} AS (SELECT * FROM public.{name} WHERE {' AND '.join(conditions)})")
+        # Leave hidden columns out of the copy, so "SELECT u FROM users u" cannot reveal them either.
+        hides_columns = any(table == name for table, _ in HIDDEN_COLUMNS)
+        if conditions or hides_columns:
+            visible = [c.name for c in metadata.tables[name].columns if (name, c.name) not in HIDDEN_COLUMNS]
+            columns = ", ".join(f'"{column}"' for column in visible) if hides_columns else "*"
+            where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+            guards.append(f"{name} AS (SELECT {columns} FROM public.{name}{where})")
 
     limit = max(1, min(int(max_rows), MAX_ROWS))
     inner = f"SELECT * FROM (\n{sql}\n) AS ai_result LIMIT {limit}"

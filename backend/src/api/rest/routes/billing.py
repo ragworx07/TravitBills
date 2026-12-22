@@ -237,7 +237,27 @@ def totals_fields(calc) -> dict:
     }
 
 
-def enforce_item_permissions(db: Session, user: User, payload: BillCreate | BillUpdate) -> None:
+def _free_text_key(description: str, rate) -> tuple[str, Decimal]:
+    return ((description or "").strip().casefold(), q2(to_decimal(rate)))
+
+
+def free_text_lines(items) -> set[tuple[str, Decimal]]:
+    """(name, price) of the lines on a saved document that have no product behind them."""
+    return {_free_text_key(i.description, i.rate) for i in items if not i.product_id}
+
+
+def quotation_free_text_lines(quotation: Quotation) -> set[tuple[str, Decimal]]:
+    items = (quotation.document or {}).get("items") or []
+    return {_free_text_key(i.get("description"), i.get("rate")) for i in items if not i.get("product_id")}
+
+
+def enforce_item_permissions(
+    db: Session,
+    user: User,
+    payload: BillCreate | BillUpdate,
+    approved_lines: set[tuple[str, Decimal]] | frozenset = frozenset(),
+) -> None:
+    """`approved_lines` are free-text lines already saved on the document being edited or converted."""
     perms_map = get_role_permissions_map(db)
     has_discount = to_decimal(payload.invoice_discount_amount or payload.discount_amount) > Decimal("0") or any(
         to_decimal(item.discount_percent) > Decimal("0") or to_decimal(item.discount_amount) > Decimal("0")
@@ -260,8 +280,17 @@ def enforce_item_permissions(db: Session, user: User, payload: BillCreate | Bill
     )
     can_override = user_has_permission(db, user, "bill_price_override", role_permissions_map=perms_map)
     for item in payload.items:
-        if item.product_id and item.product_id in products_by_id:
-            product = products_by_id[item.product_id]
+        product = products_by_id.get(item.product_id) if item.product_id else None
+        if product is None:
+            if not can_override and _free_text_key(item.description, item.rate) not in approved_lines:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=(
+                        f"'{item.description}' is not a saved product. Add it as a product first, or ask for the "
+                        "'bill_price_override' permission to bill one-off items."
+                    ),
+                )
+        else:
             catalog_price = q2(to_decimal(product.selling_price))
             entered_price = q2(to_decimal(item.rate))
             if abs(entered_price - catalog_price) > Decimal("0.01") and not can_override:
@@ -336,7 +365,7 @@ def _apply_bill_filters(
 
 
 @router.get("/bills", response_model=list[BillResponse])
-async def list_bills(
+def list_bills(
     search: str | None = None,
     doc_type: str | None = None,
     is_gst: bool | None = None,
@@ -376,7 +405,7 @@ async def list_bills(
 
 
 @router.get("/bills/paged", response_model=PagedBillsResponse)
-async def list_bills_paged(
+def list_bills_paged(
     search: str | None = None,
     doc_type: str | None = None,
     is_gst: bool | None = None,
@@ -426,7 +455,7 @@ async def list_bills_paged(
 
 
 @router.get("/bills/next-number", response_model=NextBillNumberResponse)
-async def get_next_bill_number(
+def get_next_bill_number(
     doc_type: str = "gst_tax_invoice",
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
@@ -436,15 +465,12 @@ async def get_next_bill_number(
 
 
 @router.post("/bills", response_model=BillResponse, status_code=status.HTTP_201_CREATED)
-async def create_bill(
+def create_bill(
     payload: BillCreate,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("bill_create")),
 ):
     doc_type, is_gst = _normalize_doc_type(payload.doc_type, payload.is_gst)
-    enforce_item_permissions(db, user, payload)
-    hydrated = _hydrate_customer_details(db, payload)
-    bill_num = _resolve_bill_number(db, payload.bill_number, doc_type)
 
     source_quotation = None
     if payload.source_quotation_id:
@@ -456,6 +482,11 @@ async def create_bill(
         if source_quotation.status != "open":
             raise HTTPException(status_code=400, detail=f"Quotation {source_quotation.quotation_number} is already {source_quotation.status}")
 
+    enforce_item_permissions(
+        db, user, payload, quotation_free_text_lines(source_quotation) if source_quotation else frozenset()
+    )
+    hydrated = _hydrate_customer_details(db, payload)
+    bill_num = _resolve_bill_number(db, payload.bill_number, doc_type)
     calc = calculate_payload_totals(payload, is_gst, hydrated["supply_type"])
 
     initial_paid = q2(to_decimal(payload.initial_paid_amount))
@@ -554,7 +585,7 @@ async def create_bill(
 
 
 @router.get("/bills/{bill_id}", response_model=BillResponse)
-async def get_bill(
+def get_bill(
     bill_id: int,
     db: Session = Depends(get_db),
     _: User = Depends(require_any_permission("tab_all_bills", "tab_billing", "tab_finance", "bill_create", "bill_print")),
@@ -566,7 +597,7 @@ async def get_bill(
 
 
 @router.put("/bills/{bill_id}", response_model=BillResponse)
-async def update_bill(
+def update_bill(
     bill_id: int,
     payload: BillUpdate,
     db: Session = Depends(get_db),
@@ -579,7 +610,7 @@ async def update_bill(
         raise HTTPException(status_code=400, detail="Cancelled invoices cannot be edited")
 
     doc_type, is_gst = _normalize_doc_type(payload.doc_type, payload.is_gst)
-    enforce_item_permissions(db, user, payload)
+    enforce_item_permissions(db, user, payload, free_text_lines(bill.items))
     hydrated = _hydrate_customer_details(db, payload)
     calc = calculate_payload_totals(payload, is_gst, hydrated["supply_type"])
 
@@ -661,7 +692,7 @@ async def update_bill(
 
 
 @router.post("/bills/{bill_id}/cancel", response_model=BillResponse)
-async def cancel_bill(
+def cancel_bill(
     bill_id: int,
     payload: BillCancelRequest,
     db: Session = Depends(get_db),
@@ -672,6 +703,21 @@ async def cancel_bill(
         raise HTTPException(status_code=404, detail="Invoice not found")
     if bill.cancelled_at is not None:
         raise HTTPException(status_code=400, detail="Invoice is already cancelled")
+    paid = q2(
+        to_decimal(
+            db.query(func.sum(BillPayment.amount))
+            .filter(BillPayment.bill_id == bill.id, BillPayment.deleted_at == None)  # noqa: E711
+            .scalar()
+        )
+    )
+    if paid > 0:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"₹{paid:,.2f} is recorded as paid on this invoice. Reverse the payment first, "
+                "so the money is not lost from your records."
+            ),
+        )
 
     if bill.stock_posted:
         reverse_stock_movements_for_reference(
@@ -702,7 +748,7 @@ async def cancel_bill(
 
 
 @router.post("/bills/{bill_id}/record-payment", response_model=BillPaymentResponse)
-async def record_bill_payment(
+def record_bill_payment(
     bill_id: int,
     payload: BillRecordPaymentRequest,
     db: Session = Depends(get_db),
@@ -766,8 +812,9 @@ async def record_bill_payment(
 
 
 @router.get("/payments", response_model=list[BillPaymentResponse])
-async def list_bill_payments(
+def list_bill_payments(
     client_id: int | None = None,
+    bill_id: int | None = None,
     db: Session = Depends(get_db),
     _: User = Depends(require_any_permission("tab_all_bills", "tab_billing", "tab_finance", "bill_payment_record")),
 ):
@@ -778,6 +825,8 @@ async def list_bill_payments(
     )
     if client_id is not None:
         query = query.filter(BillPayment.client_id == client_id)
+    if bill_id is not None:
+        query = query.filter(BillPayment.bill_id == bill_id)
     rows = query.order_by(BillPayment.payment_date.desc(), BillPayment.id.desc()).all()
     return [
         BillPaymentResponse(
@@ -798,7 +847,7 @@ async def list_bill_payments(
 
 
 @router.delete("/payments/{payment_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def reverse_bill_payment(
+def reverse_bill_payment(
     payment_id: int,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("bill_payment_record")),

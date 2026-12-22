@@ -19,7 +19,7 @@ class NotesService:
     def __init__(self, db: Session) -> None:
         self.notes_repo = NotesRepository(db)
 
-    async def get_board(self, user: User) -> NoteResponse:
+    def get_board(self, user: User) -> NoteResponse:
         notes = self.notes_repo.list_for_user(user.id)
         self._migrate_legacy_attachments(user, notes)
         active: list[NoteRecord] = []
@@ -32,7 +32,7 @@ class NotesService:
                 active.append(note_payload)
         return NoteResponse(active=active, archived=archived)
 
-    async def replace_board(self, user: User, payload: NotePayload) -> NoteResponse:
+    def replace_board(self, user: User, payload: NotePayload) -> NoteResponse:
         existing_notes = self.notes_repo.map_for_user(user.id)
         existing_storage_paths = self._storage_paths(existing_notes.values())
         incoming_ids: set[str] = set()
@@ -78,10 +78,10 @@ class NotesService:
             except Exception:
                 # The note save is authoritative. Orphan cleanup can be retried separately.
                 pass
-        return await self.get_board(user)
+        return self.get_board(user)
 
-    async def upload_attachment(self, user: User, file: UploadFile) -> NoteAttachment:
-        content = await file.read()
+    def upload_attachment(self, user: User, file: UploadFile) -> NoteAttachment:
+        content = file.file.read()
         if not content:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Attachment is empty")
         if len(content) > self.MAX_ATTACHMENT_BYTES:

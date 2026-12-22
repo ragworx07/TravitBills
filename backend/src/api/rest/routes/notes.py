@@ -9,26 +9,26 @@ router = APIRouter()
 
 
 @router.get("/board", response_model=NoteResponse)
-async def get_notes_board(
+def get_notes_board(
     service: NotesService = Depends(get_notes_service),
     user: User = Depends(get_current_user),
 ):
-    return await service.get_board(user)
+    return service.get_board(user)
 
 
 @router.put("/board", response_model=NoteResponse)
-async def save_notes_board(
+def save_notes_board(
     payload: NotePayload,
     service: NotesService = Depends(get_notes_service),
     user: User = Depends(get_current_user),
 ):
-    return await service.replace_board(user, payload)
+    return service.replace_board(user, payload)
 
 
 @router.post("/attachments", response_model=NoteAttachment, status_code=status.HTTP_201_CREATED)
-async def upload_note_attachment(
+def upload_note_attachment(
     file: UploadFile = File(...),
     service: NotesService = Depends(get_notes_service),
     user: User = Depends(get_current_user),
 ):
-    return await service.upload_attachment(user, file)
+    return service.upload_attachment(user, file)

@@ -180,3 +180,19 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
 def is_admin_role(role: object) -> bool:
     val = getattr(role, "value", role)
     return str(val or "").strip().lower() in {"owner", "administrator"}
+
+
+RESERVED_ROLE_NAMES = frozenset({UserRole.OWNER.value, UserRole.ADMINISTRATOR.value})
+
+
+def is_disguised_admin_role(role: str) -> bool:
+    """A name such as "Owner" that `is_admin_role` would accept but the role checks would not spot."""
+    return role not in RESERVED_ROLE_NAMES and role.strip().casefold() in RESERVED_ROLE_NAMES
+
+
+def role_permission_keys(role: object, stored: dict[str, list[str]]) -> set[str]:
+    """Permissions a role has once stored overrides are applied over the defaults."""
+    if is_admin_role(role):
+        return set(ALL_PERMISSION_KEYS)
+    name = str(getattr(role, "value", role) or "").strip()
+    return set(stored[name] if name in stored else DEFAULT_ROLE_PERMISSIONS.get(name, []))

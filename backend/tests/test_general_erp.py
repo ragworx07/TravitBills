@@ -22,11 +22,11 @@ from src.data.models.postgres.system_setting import SystemSetting
 from src.data.models.postgres.user import User
 from src.data.models.postgres.vendor_master import VendorMaster
 from src.main import app
-from src.utils.auth_utils import create_access_token, get_password_hash
+from src.utils.auth_utils import create_user_token, get_password_hash
 
 
 def _make_token(user: User) -> dict[str, str]:
-    token = create_access_token(subject=str(user.id))
+    token = create_user_token(user.id, user.password_hash)
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -390,7 +390,11 @@ def test_end_to_end_inventory_purchase_billing_finance_and_backup(erp_ctx):
     assert gst.json()["outward_total_tax"] >= 2970.0
     assert gst.json()["inward_total_itc"] >= 1080.0
 
-    # 9. Cancel invoice -> stock returns from 4 back to 15
+    # 9. A part-paid invoice needs its payment reversed first, then cancel -> stock returns from 4 back to 15
+    refused = c.post(f"/api/v1/billing/bills/{bill_id}/cancel", json={"reason": "Customer cancelled"}, headers=adm_h)
+    assert refused.status_code == 400
+    for payment in c.get("/api/v1/billing/payments", params={"bill_id": bill_id}, headers=adm_h).json():
+        assert c.delete(f"/api/v1/billing/payments/{payment['id']}", headers=adm_h).status_code == 204
     cancel_res = c.post(f"/api/v1/billing/bills/{bill_id}/cancel", json={"reason": "Customer cancelled"}, headers=adm_h)
     assert cancel_res.status_code == 200
     assert cancel_res.json()["status"] == "cancelled"
