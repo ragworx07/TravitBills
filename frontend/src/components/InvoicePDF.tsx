@@ -2,15 +2,19 @@ import { forwardRef, useEffect, useState, type CSSProperties, type ReactNode } f
 
 import { DOCUMENT_FONT, documentFontCss, loadDocumentFonts } from '../brand/documentFonts';
 import { SNB_NAME, snbLogoRatio, snbLogoUri } from '../brand/SnbLogo';
+import { INVOICE_COPIES, type InvoiceCopy } from '../hooks/useInvoiceCopies';
 import type { Bill, BillItem, OrganizationSettings } from '../types/api';
 import { printHtmlDocument } from '../utils/fileActions';
 import { findGstState } from '../utils/gstStates';
 import { amountToIndianRupeesWords } from '../utils/numberToWords';
 import { escapeHtml, isSafeRasterImageUri } from '../utils/sanitize';
+import { TICK } from './ChallanDocument';
 
 export interface InvoicePDFProps {
   bill: Bill;
   organization?: OrganizationSettings | null;
+  /** The invoice is drawn once for each copy, with its box ticked. Quotations have no copies and ignore this. */
+  copies?: InvoiceCopy[];
 }
 
 /* A4 at 96 dpi is 794px wide; 8mm margins leave ~734px of content. */
@@ -53,31 +57,36 @@ export async function renderInvoiceCanvas(element: HTMLElement) {
 }
 
 export async function downloadInvoicePdf(element: HTMLElement, filename: string) {
-  const [canvas, { jsPDF }] = await Promise.all([renderInvoiceCanvas(element), import('jspdf')]);
-  const imgData = canvas.toDataURL('image/jpeg', 0.92);
+  const { jsPDF } = await import('jspdf');
   const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4', compress: true });
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
   const margin = 8;
   const maxWidth = pageWidth - margin * 2;
   const maxHeight = pageHeight - margin * 2;
-  const imgHeight = (canvas.height * maxWidth) / canvas.width;
 
-  if (imgHeight <= maxHeight * 1.08) {
-    // One page: shrink slightly if needed so it never spills onto a second sheet.
-    const h = Math.min(imgHeight, maxHeight);
-    const w = (canvas.width * h) / canvas.height;
-    pdf.addImage(imgData, 'JPEG', (pageWidth - w) / 2, margin, w, h, undefined, 'FAST');
-  } else {
-    let heightLeft = imgHeight;
-    let position = margin;
-    pdf.addImage(imgData, 'JPEG', margin, position, maxWidth, imgHeight, undefined, 'FAST');
-    heightLeft -= maxHeight;
-    while (heightLeft > 0) {
-      position = heightLeft - imgHeight + margin;
-      pdf.addPage();
+  for (const [index, copy] of Array.from(element.querySelectorAll<HTMLElement>('[data-invoice-copy]')).entries()) {
+    const canvas = await renderInvoiceCanvas(copy);
+    const imgData = canvas.toDataURL('image/jpeg', 0.92);
+    const imgHeight = (canvas.height * maxWidth) / canvas.width;
+    if (index > 0) pdf.addPage();
+
+    if (imgHeight <= maxHeight * 1.08) {
+      // One page: shrink slightly if needed so it never spills onto a second sheet.
+      const h = Math.min(imgHeight, maxHeight);
+      const w = (canvas.width * h) / canvas.height;
+      pdf.addImage(imgData, 'JPEG', (pageWidth - w) / 2, margin, w, h, undefined, 'FAST');
+    } else {
+      let heightLeft = imgHeight;
+      let position = margin;
       pdf.addImage(imgData, 'JPEG', margin, position, maxWidth, imgHeight, undefined, 'FAST');
       heightLeft -= maxHeight;
+      while (heightLeft > 0) {
+        position = heightLeft - imgHeight + margin;
+        pdf.addPage();
+        pdf.addImage(imgData, 'JPEG', margin, position, maxWidth, imgHeight, undefined, 'FAST');
+        heightLeft -= maxHeight;
+      }
     }
   }
 
@@ -95,6 +104,7 @@ export function printInvoiceElement(element: HTMLElement, title: string) {
     * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     body { margin: 0; padding: 0; background: #fff; }
     table { width: 100%; border-collapse: collapse; }
+    [data-invoice-copy] + [data-invoice-copy] { break-before: page; margin-top: 0 !important; }
     @page { size: A4; margin: 8mm; }
   </style>
 </head>
@@ -186,7 +196,7 @@ function useQrCode(text: string | null | undefined, level: 'L' | 'M') {
 }
 
 /** Small printable tick box (drawn with CSS, so it looks the same in print and PDF). */
-function TickBox() {
+function TickBox({ on }: { on: boolean }) {
   return (
     <span
       style={{
@@ -197,7 +207,9 @@ function TickBox() {
         marginRight: '4px',
         verticalAlign: '-1px',
       }}
-    />
+    >
+      {on && <img src={TICK} alt="Yes" style={{ width: '6px', height: '6px', display: 'block' }} />}
+    </span>
   );
 }
 
@@ -284,7 +296,7 @@ function hsnSummary(items: BillItem[]): HsnRow[] {
   return [...map.values()];
 }
 
-export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function InvoicePDF({ bill, organization }, ref) {
+export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function InvoicePDF({ bill, organization, copies }, ref) {
   const org = organization;
   const orgName = org?.company_name || SNB_NAME;
   const orgUpper = orgName.toUpperCase();
@@ -443,9 +455,10 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
     </tr>
   );
 
-  return (
+  const page = (copy: InvoiceCopy | null, index: number) => (
     <div
-      ref={ref}
+      key={copy ?? 'only'}
+      data-invoice-copy={copy ?? ''}
       style={{
         backgroundColor: '#ffffff',
         color: INK,
@@ -454,7 +467,7 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
         lineHeight: 1.4,
         padding: '18px 18px 12px',
         maxWidth: `${PAGE_WIDTH_PX}px`,
-        margin: '0 auto',
+        margin: index ? '18px auto 0' : '0 auto',
       }}
     >
       {/* ---------- Letterhead ---------- */}
@@ -499,10 +512,10 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
             <div style={{ fontSize: '8.5px', marginTop: '6px', color: MUTED }}>Not a tax invoice</div>
           ) : (
             <div style={{ fontSize: '8.5px', marginTop: '6px', lineHeight: 1.5 }}>
-              {['Original for Recipient', 'Duplicate for Transporter', 'Triplicate for Supplier'].map((copy) => (
-                <div key={copy}>
-                  <TickBox />
-                  {copy}
+              {INVOICE_COPIES.map(([key, label]) => (
+                <div key={key}>
+                  <TickBox on={key === copy} />
+                  {label}
                 </div>
               ))}
             </div>
@@ -879,4 +892,6 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
       </div>
     </div>
   );
+
+  return <div ref={ref}>{isQuote || !copies ? page(null, 0) : copies.map(page)}</div>;
 });
