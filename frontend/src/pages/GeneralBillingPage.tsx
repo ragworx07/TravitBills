@@ -6,6 +6,7 @@ import {
   ClipboardList,
   Download,
   Eye,
+  PanelRight,
   PauseCircle,
   Pencil,
   Plus,
@@ -16,17 +17,18 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { BillDispatchFields, dispatchPayload, EMPTY_DISPATCH, hasDispatchDetails, type DispatchForm } from '../components/BillDispatchFields';
-import { InvoiceCopyPicker, NoCopyChosen } from '../components/InvoiceCopyPicker';
+import { InvoiceCopyPicker, InvoiceFormatPicker, NoCopyChosen } from '../components/InvoiceCopyPicker';
 import { downloadInvoicePdf, InvoicePDF, printInvoiceElement } from '../components/InvoicePDF';
 import { NewCustomerModal, NewProductModal } from '../components/billing/QuickCreateModals';
 import { btnOutline, btnPrimary, Card, Field, inputCls, readOnlyCls } from '../components/billing/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
 import { useInvoiceCopies } from '../hooks/useInvoiceCopies';
+import { useInvoiceFormat } from '../hooks/useInvoiceFormat';
 import { api } from '../services/api';
 import type { Bill, BillDocType, BillInput, Challan, Customer, Product, Quotation, SupplyType } from '../types/api';
 import { hasPermission } from '../utils/access';
@@ -144,6 +146,7 @@ export interface GeneralBillingPageProps {
 }
 
 const HOLD_KEY = 'travitbills.heldSalesInvoice';
+const LIVE_PREVIEW_KEY = 'travitbills.livePreview';
 const TAB_DRAFT_PREFIX = 'travitbills.billingTab.';
 
 export function readTabDraft(tabId: string): HeldInvoice | null {
@@ -162,6 +165,8 @@ const GST_RATES = [0, 0.25, 3, 5, 12, 18, 28];
 const PAYMENT_MODES = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Cheque', 'Credit'];
 const TERM_DAYS = [7, 15, 30, 45, 60];
 const MIN_GRID_ROWS = 8;
+/** Longest item description an invoice can store. */
+const MAX_DESCRIPTION = 255;
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const fmt = (n: number | null | undefined) =>
@@ -396,6 +401,8 @@ export function GeneralBillingPage({
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [productModalOpen, setProductModalOpen] = useState(false);
   const copies = useInvoiceCopies();
+  const format = useInvoiceFormat();
+  const [livePreview, setLivePreview] = useState(() => window.localStorage.getItem(LIVE_PREVIEW_KEY) === 'on');
   const [viewer, setViewer] = useState<{ bill: Bill; preview: boolean } | null>(null);
   const [pendingPrint, setPendingPrint] = useState<string | null>(null);
   const [held, setHeld] = useState<HeldInvoice | null>(() => readHeld());
@@ -1370,6 +1377,40 @@ export function GeneralBillingPage({
     setViewer({ bill: buildPreviewBill(), preview: true });
   }
 
+  function toggleLivePreview() {
+    window.localStorage.setItem(LIVE_PREVIEW_KEY, livePreview ? 'off' : 'on');
+    setLivePreview(!livePreview);
+  }
+
+  /** The live preview follows every change, a moment behind so typing stays quick. */
+  const showLive = livePreview && active;
+  const liveBill = useDeferredValue(
+    useMemo(
+      () => (showLive && lines.length > 0 ? buildPreviewBill() : null),
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [
+        showLive,
+        totals,
+        selectedCustomer,
+        editingBill,
+        billNumber,
+        isQuotation,
+        docType,
+        isGst,
+        billDate,
+        dueDate,
+        placeOfSupply,
+        supplyType,
+        received,
+        paymentMode,
+        referenceNo,
+        notes,
+        dispatch,
+        organization,
+      ],
+    ),
+  );
+
   /* ---------- keyboard shortcuts (latest handlers via ref) ---------- */
   const keys = useRef({ save, holdInvoice, cancelInvoice, isDirty, modalOpen: false, closeModal: () => {} });
   keys.current = {
@@ -1423,8 +1464,8 @@ export function GeneralBillingPage({
     ? `${held.customer?.name || 'No customer'} · ${held.lines.length} ${held.lines.length === 1 ? 'item' : 'items'} · held ${new Date(held.savedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`
     : '';
 
-  return (
-    <div ref={rootRef} className="space-y-4">
+  const form = (
+    <div ref={rootRef} className="min-w-0 space-y-4">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
@@ -1512,6 +1553,15 @@ export function GeneralBillingPage({
           </button>
           <button type="button" className={btnOutline} onClick={preview}>
             <Eye className="h-4 w-4" /> Preview
+          </button>
+          <button
+            type="button"
+            className={`${btnOutline} ${livePreview ? 'border-[#0F2147] bg-[#EEF0F5] text-[#0F2147]' : ''}`}
+            aria-pressed={livePreview}
+            onClick={toggleLivePreview}
+            title="Show the invoice beside the form and update it as you type"
+          >
+            <PanelRight className="h-4 w-4" /> Live preview
           </button>
           {!editingBill && (
             <button type="button" className={btnOutline} onClick={holdInvoice}>
@@ -1609,7 +1659,7 @@ export function GeneralBillingPage({
               : 'Bill of Supply · Original for Recipient'
         }
       >
-        <div className="grid grid-cols-1 gap-x-4 gap-y-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
+        <div className={`grid grid-cols-1 gap-x-4 gap-y-3 p-4 sm:grid-cols-2 ${livePreview ? '2xl:grid-cols-6' : 'lg:grid-cols-6'}`}>
           <Field label="Customer name" hint="F2" htmlFor={`billing-customer${idSfx}`} required className="relative sm:col-span-2">
             <div className="flex gap-1.5">
               <div className="relative min-w-0 flex-1">
@@ -1792,19 +1842,22 @@ export function GeneralBillingPage({
         </div>
       </Card>
 
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className={`grid grid-cols-1 items-start gap-4 ${livePreview ? '' : 'xl:grid-cols-[minmax(0,1fr)_340px]'}`}>
         {/* Item details */}
         <Card
           title="Item details"
           aside={`${lines.length} ${lines.length === 1 ? 'line' : 'lines'} · ${qtyFmt(totals.quantity)} units`}
           className="min-w-0"
         >
-          <div className="grid grid-cols-2 gap-x-3 gap-y-3 p-4 sm:grid-cols-[repeat(4,minmax(0,1fr))_auto] sm:items-end 2xl:grid-cols-[minmax(0,1fr)_84px_116px_84px_92px_auto]">
-            <Field label="Item / barcode" hint="F3" htmlFor={`billing-item${idSfx}`} className="relative col-span-2 sm:col-span-5 2xl:col-span-1">
+          <div
+            className={`grid grid-cols-2 gap-x-3 gap-y-3 p-4 sm:grid-cols-[repeat(4,minmax(0,1fr))_auto] sm:items-end ${livePreview ? '' : '2xl:grid-cols-[minmax(0,1fr)_84px_116px_84px_92px_auto]'}`}
+          >
+            <Field label="Item / barcode" hint="F3" htmlFor={`billing-item${idSfx}`} className={`relative col-span-2 sm:col-span-5 ${livePreview ? '' : '2xl:col-span-1'}`}>
               <input
                 ref={itemInputRef}
                 id={`billing-item${idSfx}`}
                 autoComplete="off"
+                maxLength={MAX_DESCRIPTION}
                 value={entryQuery}
                 onFocus={() => setEntryOpen(true)}
                 onBlur={() => window.setTimeout(() => setEntryOpen(false), 160)}
@@ -1924,7 +1977,7 @@ export function GeneralBillingPage({
           </div>
 
           <div className="overflow-x-auto border-t border-[#E7EBF1]">
-            <table className="w-full min-w-[900px] border-collapse text-[12.5px]">
+            <table className={`w-full border-collapse text-[12.5px] ${livePreview ? 'min-w-[1060px]' : 'min-w-[900px]'}`}>
               <thead>
                 <tr className="bg-[#F3F5F9] text-left text-[11.5px] font-semibold text-[#334155]">
                   <th className="w-12 border-b border-r border-[#E1E6EE] px-3 py-2">S.No</th>
@@ -1950,7 +2003,7 @@ export function GeneralBillingPage({
                       <td className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
                         {line.product_id ? (
                           <div className="px-1.5">
-                            <p className="truncate font-medium text-[#0F172A]">{line.description}</p>
+                            <p className="whitespace-pre-line break-words font-medium text-[#0F172A]">{line.description}</p>
                             {line.available_stock !== null && (
                               <p className={`text-[10.5px] ${overStock ? 'font-semibold text-[#DC2626]' : 'text-[#94A3B8]'}`}>
                                 In stock: {line.available_stock} {line.unit}
@@ -1958,11 +2011,14 @@ export function GeneralBillingPage({
                             )}
                           </div>
                         ) : (
-                          <input
+                          <textarea
                             aria-label={`Line ${i + 1} description`}
+                            title="Press Enter for a new line"
+                            rows={line.description.split('\n').length}
+                            maxLength={MAX_DESCRIPTION}
                             value={line.description}
                             onChange={(e) => updateLine(line.key, { description: e.target.value })}
-                            className={`${cellInput} font-medium`}
+                            className={`${cellInput.replace('h-8', 'min-h-8')} block resize-none py-1.5 font-medium leading-[1.35] [field-sizing:content]`}
                           />
                         )}
                       </td>
@@ -2306,7 +2362,7 @@ export function GeneralBillingPage({
 
       {viewer && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/50 p-4" role="dialog" aria-modal="true">
-          <div className="flex max-h-[92vh] w-full max-w-4xl flex-col rounded-[6px] border border-[#DDE3EC] bg-white shadow-2xl">
+          <div className="flex max-h-[92vh] w-full max-w-5xl flex-col rounded-[6px] border border-[#DDE3EC] bg-white shadow-2xl">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7EBF1] px-5 py-3">
               <div>
                 <p className={`text-[10.5px] font-bold uppercase tracking-[0.08em] ${viewer.preview ? 'text-[#8A6100]' : 'text-[#15803D]'}`}>
@@ -2316,6 +2372,7 @@ export function GeneralBillingPage({
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {viewer.bill.doc_type !== 'quotation' && <InvoiceCopyPicker />}
+                <InvoiceFormatPicker />
                 {!viewer.preview && canPrint && (
                   <>
                     <button
@@ -2360,13 +2417,30 @@ export function GeneralBillingPage({
             </div>
             <div className="overflow-y-auto bg-[#EEF1F5] p-5">
               {copies.length || viewer.bill.doc_type === 'quotation' ? (
-                <InvoicePDF ref={printRef} bill={viewer.bill} organization={organization} copies={copies} />
+                <InvoicePDF ref={printRef} bill={viewer.bill} organization={organization} copies={copies} format={format} />
               ) : (
                 <NoCopyChosen />
               )}
             </div>
           </div>
         </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className={showLive ? 'grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(360px,37%)]' : undefined}>
+      {form}
+      {showLive && (
+        <Card title="Live preview" aside={<InvoiceFormatPicker />} className="min-w-0 xl:sticky xl:top-0">
+          <div className="max-h-[calc(100vh-150px)] overflow-y-auto bg-[#EEF1F5] p-3">
+            {liveBill ? (
+              <InvoicePDF bill={liveBill} organization={organization} copies={copies.length ? copies.slice(0, 1) : undefined} format={format} />
+            ) : (
+              <p className="py-10 text-center text-[13px] text-[#64748B]">Add an item to see the {isQuotation ? 'quotation' : 'invoice'} here.</p>
+            )}
+          </div>
+        </Card>
       )}
     </div>
   );

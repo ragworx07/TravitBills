@@ -3,11 +3,13 @@ import { ArrowRightLeft, Ban, ClipboardList, Download, Eye, Pencil, Plus, Printe
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { InvoiceFormatPicker } from '../components/InvoiceCopyPicker';
 import { downloadInvoicePdf, InvoicePDF, printInvoiceElement } from '../components/InvoicePDF';
 import { btnOutline, btnPrimary, Card, inputCls } from '../components/billing/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { useInvoiceFormat } from '../hooks/useInvoiceFormat';
 import { api } from '../services/api';
 import type { Quotation, QuotationStatus } from '../types/api';
 import { hasPermission } from '../utils/access';
@@ -41,6 +43,7 @@ export function QuotationsPage() {
   const [statusFilter, setStatusFilter] = useState<'all' | QuotationStatus>('all');
   const [viewing, setViewing] = useState<Quotation | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
+  const format = useInvoiceFormat();
   const debouncedSearch = useDebouncedValue(search, 300);
   const today = localDateKey();
 
@@ -237,9 +240,10 @@ export function QuotationsPage() {
                 <p className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#3730A3]">Quotation · {statusLabel(viewing, today)}</p>
                 <h3 className="text-[16px] font-bold text-[#0F172A]">{viewing.quotation_number}</h3>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {canPrint && (
                   <>
+                    <InvoiceFormatPicker />
                     <button
                       type="button"
                       className={btnPrimary}
@@ -262,7 +266,7 @@ export function QuotationsPage() {
               </div>
             </div>
             <div className="overflow-y-auto bg-[#EEF1F5] p-5">
-              <InvoicePDF ref={printRef} bill={viewing.document} organization={organization} />
+              <InvoicePDF ref={printRef} bill={viewing.document} organization={organization} format={format} />
             </div>
           </div>
         </div>
