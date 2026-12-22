@@ -45,6 +45,17 @@ import type {
   SupplierLedgerSummaryItem,
 } from '../types/api';
 
+// Temporary, for the one-time reset.
+export interface SampleResetPreview {
+  already_done: boolean;
+  kept_login: string;
+  removed_logins: string[];
+  company_name: string;
+  bills: number;
+  customers: number;
+  products: number;
+}
+
 export const api = {
   // Audit
   getAuditActors: async (records: Array<{ table_name: string; record_id: number | string }>) => {
@@ -323,6 +334,9 @@ export const api = {
       }>('/backups/history', { params: customFolderId ? { custom_folder_id: customFolderId } : undefined })
     ).data,
   deleteBackup: async (fileId: string) => (await http.delete(`/backups/history/${fileId}`)).data,
+  getSampleReset: async () => (await http.get<SampleResetPreview>('/backups/sample-reset')).data,
+  runSampleReset: async (confirm: string) =>
+    (await http.post<{ copied_rows: number; bills: number }>('/backups/sample-reset', { confirm }, { timeout: 120000 })).data,
   downloadGdriveBackup: async (fileId: string) =>
     http.get(`/backups/download/${fileId}`, { responseType: 'blob' }),
 };
