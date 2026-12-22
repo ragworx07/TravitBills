@@ -23,6 +23,11 @@ logger = logging.getLogger(__name__)
 
 BACKUP_CONFIG_KEY = "backup_config"
 BACKUP_LAST_STATUS_KEY = "backup_last_status"
+SCHEMA_VERSION_TABLE = "alembic_version"
+
+
+def _quote_identifier(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
 
 
 def _json_serial(obj: Any) -> Any:
@@ -88,51 +93,82 @@ class BackupService:
             setting.value = status_data
         db.commit()
 
+    @staticmethod
+    def _tables_parents_first(inspector) -> list[str]:
+        """Table names ordered so that a row's parents are always restored before it."""
+        ordered: list[str] = []
+        for table, foreign_keys in inspector.get_sorted_table_and_fkc_names():
+            if table is not None:
+                ordered.append(table)
+            elif foreign_keys:
+                # Tables that refer to each other in a circle have no safe insert order.
+                names = ", ".join(sorted({name for name, _ in foreign_keys}))
+                raise RuntimeError(f"Cannot order tables for a restorable backup; circular references in: {names}")
+        return ordered
+
     def _export_database(self, db: Session) -> tuple[dict[str, list[dict[str, Any]]], str]:
+        """All rows as plain data, plus a SQL script that puts them back into an empty database.
+
+        Any failure is raised. A backup that silently skips a table is worse than none.
+        """
         engine = db.get_bind()
-        inspector = inspect(engine)
-        table_names = sorted(inspector.get_table_names())
-        
         db_export: dict[str, list[dict[str, Any]]] = {}
         sql_buffer = StringIO()
-        sql_buffer.write("-- ========================================================\n")
-        sql_buffer.write(f"-- BUSINESS ERP DATABASE DUMP\n")
-        sql_buffer.write(f"-- Generated: {datetime.now(timezone.utc).isoformat()}\n")
-        sql_buffer.write("-- ========================================================\n\n")
 
-        for table in table_names:
-            try:
-                rows = db.execute(text(f'SELECT * FROM "{table}"')).mappings().all()
-                serialized_rows = []
-                for row in rows:
-                    clean_row = {k: _json_serial(v) if v is not None else None for k, v in row.items()}
-                    serialized_rows.append(clean_row)
-                db_export[table] = serialized_rows
+        # One snapshot for every table, so a bill saved mid-backup cannot appear without its items.
+        with engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
+            inspector = inspect(conn)
+            tables = [name for name in self._tables_parents_first(inspector) if name != SCHEMA_VERSION_TABLE]
+            schema_version = None
+            if inspector.has_table(SCHEMA_VERSION_TABLE):
+                schema_version = conn.execute(text(f"SELECT version_num FROM {SCHEMA_VERSION_TABLE}")).scalar()
 
-                # Generate SQL INSERT statements
-                if serialized_rows:
-                    sql_buffer.write(f"-- Table: {table} ({len(serialized_rows)} rows)\n")
-                    for r in serialized_rows:
-                        cols = list(r.keys())
-                        cols_sql = ", ".join(f'"{c}"' for c in cols)
-                        vals = []
-                        for c in cols:
-                            val = r[c]
-                            if val is None:
-                                vals.append("NULL")
-                            elif isinstance(val, (int, float)):
-                                vals.append(str(val))
-                            elif isinstance(val, bool):
-                                vals.append("TRUE" if val else "FALSE")
-                            else:
-                                escaped = str(val).replace("'", "''")
-                                vals.append(f"'{escaped}'")
-                        vals_sql = ", ".join(vals)
-                        sql_buffer.write(f'INSERT INTO "{table}" ({cols_sql}) VALUES ({vals_sql}) ON CONFLICT DO NOTHING;\n')
-                    sql_buffer.write("\n")
-            except Exception as e:
-                logger.warning(f"Error dumping table {table}: {e}")
+            sql_buffer.write("-- ========================================================\n")
+            sql_buffer.write("-- BUSINESS ERP DATABASE DUMP (data only)\n")
+            sql_buffer.write(f"-- Generated: {datetime.now(timezone.utc).isoformat()}\n")
+            sql_buffer.write(f"-- Schema version: {schema_version or 'unknown'}\n")
+            sql_buffer.write("-- Restore into an EMPTY database with scripts/restore_backup.py\n")
+            sql_buffer.write("-- ========================================================\n\n")
+            sql_buffer.write("BEGIN;\nSET LOCAL standard_conforming_strings = on;\n\n")
 
+            for table in tables:
+                columns = inspector.get_columns(table)
+                writable = [c["name"] for c in columns if not c.get("computed")]
+                quoted = [_quote_identifier(name) for name in writable]
+                rows = conn.execute(text(f"SELECT * FROM {_quote_identifier(table)}")).mappings().all()
+                db_export[table] = [
+                    {k: _json_serial(v) if v is not None else None for k, v in row.items()} for row in rows
+                ]
+                if not rows:
+                    continue
+
+                # PostgreSQL writes each value as a literal itself, so JSON, booleans, exact amounts
+                # and dates come back exactly as they were.
+                literals = ", ".join(f"quote_nullable({name}::text)" for name in quoted)
+                sql_buffer.write(f"-- Table: {table} ({len(rows)} rows)\n")
+                statement = f"SELECT concat_ws(', ', {literals}) FROM {_quote_identifier(table)}"
+                insert = f"INSERT INTO {_quote_identifier(table)} ({', '.join(quoted)}) OVERRIDING SYSTEM VALUE VALUES"
+                values = [row[0] for row in conn.exec_driver_sql(statement)]
+                if any(fk["referred_table"] == table for fk in inspector.get_foreign_keys(table)):
+                    # Rows that point at each other (folders in folders) are only valid together.
+                    sql_buffer.write(insert + "\n(" + "),\n(".join(values) + ");\n")
+                else:
+                    sql_buffer.writelines(f"{insert} ({row});\n" for row in values)
+                for column in writable:
+                    sequence = conn.execute(
+                        text("SELECT pg_get_serial_sequence(:table, :column)"),
+                        {"table": _quote_identifier(table), "column": column},
+                    ).scalar()
+                    if sequence:
+                        # Continue numbering after the restored rows.
+                        name = _quote_identifier(column)
+                        sql_buffer.write(
+                            f"SELECT setval('{sequence.replace("'", "''")}', "
+                            f"(SELECT max({name}) FROM {_quote_identifier(table)}));\n"
+                        )
+                sql_buffer.write("\n")
+
+        sql_buffer.write("COMMIT;\n")
         return db_export, sql_buffer.getvalue()
 
     def _export_financials_csv(self, db_export: dict[str, list[dict[str, Any]]]) -> dict[str, str]:
@@ -275,6 +311,7 @@ class BackupService:
                 },
                 "total_tables_exported": len(db_export),
                 "total_records_exported": total_records,
+                "table_row_counts": {table: len(rows) for table, rows in db_export.items()},
                 "database_engine": "PostgreSQL",
             }
             zip_out.writestr("backup_metadata.json", json.dumps(metadata, indent=2))
@@ -428,6 +465,10 @@ class BackupService:
                 except Exception:
                     target_h, target_m = 2, 0
 
+                last_failed_at = (last_status or {}).get("last_failed_at")
+                if last_failed_at and (now - datetime.fromisoformat(last_failed_at)).total_seconds() < 3600:
+                    return  # Retry a failed backup hourly, not every minute.
+
                 # Check if last run was done in current cycle
                 frequency = cfg.get("frequency", "daily")
                 should_run = False
@@ -459,7 +500,20 @@ class BackupService:
 
     def _run_scheduled_backup_sync(self, db_session_factory) -> None:
         with db_session_factory() as db:
-            self.backup_to_gdrive(db, creator_name="Automated Scheduler")
+            try:
+                self.backup_to_gdrive(db, creator_name="Automated Scheduler")
+            except Exception:
+                logger.exception("Scheduled backup failed")
+                db.rollback()
+                # Keep the details of the last good backup, and show that the newest attempt failed.
+                self._set_last_status(
+                    db,
+                    {
+                        **(self.get_last_status(db) or {}),
+                        "status": "failed",
+                        "last_failed_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                )
 
 
 backup_service = BackupService()

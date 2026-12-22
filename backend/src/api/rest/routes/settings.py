@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from src.api.rest.dependencies import get_current_user, get_db, require_permission
+from src.api.rest.dependencies import get_current_user, get_db, get_role_permissions_map, require_permission
+from src.core.permissions import is_admin_role, is_disguised_admin_role, role_permission_keys
 from src.core.services.audit_service import (
     CUSTOM_ROLES_RECORD_ID,
     ROLE_PERMISSIONS_RECORD_ID,
@@ -130,7 +131,7 @@ class PermissionsSettingsResponse(BaseModel):
 
 
 @router.get("/organization", response_model=OrganizationDetailsPayload)
-async def get_organization_details(
+def get_organization_details(
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
@@ -142,7 +143,7 @@ async def get_organization_details(
 
 
 @router.put("/organization", response_model=OrganizationDetailsPayload)
-async def update_organization_details(
+def update_organization_details(
     payload: OrganizationDetailsPayload,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("org_details_edit")),
@@ -172,7 +173,7 @@ async def update_organization_details(
 
 
 @router.get("/general", response_model=GeneralSettingsPayload)
-async def get_general_settings(
+def get_general_settings(
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
@@ -184,7 +185,7 @@ async def get_general_settings(
 
 
 @router.put("/general", response_model=GeneralSettingsPayload)
-async def update_general_settings(
+def update_general_settings(
     payload: GeneralSettingsPayload,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("settings_general_edit")),
@@ -209,7 +210,7 @@ async def update_general_settings(
 
 
 @router.get("/permissions", response_model=PermissionsSettingsResponse)
-async def get_permissions_settings(
+def get_permissions_settings(
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
@@ -225,12 +226,40 @@ async def get_permissions_settings(
     )
 
 
+def _validate_permission_changes(db: Session, actor: User, payload: PermissionsSettingsPayload) -> None:
+    names = [str(role) for role in (payload.role_permissions or {})]
+    for item in payload.custom_user_roles or []:
+        if isinstance(item, dict):
+            names.extend(str(item[key]) for key in ("role", "customId", "id") if item.get(key))
+    for name in names:
+        if is_disguised_admin_role(name):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"'{name}' is too close to a built-in admin role. Choose a different role name.",
+            )
+
+    if payload.role_permissions is None or is_admin_role(actor.role):
+        return
+    stored = get_role_permissions_map(db)
+    own = role_permission_keys(actor.role, stored)
+    for role, keys in payload.role_permissions.items():
+        if is_admin_role(role):
+            continue  # Admin roles always have full access, whatever is stored for them.
+        added = {str(key) for key in (keys or [])} - role_permission_keys(role, stored)
+        if added - own:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You cannot grant access that you do not have yourself: " + ", ".join(sorted(added - own)),
+            )
+
+
 @router.put("/permissions", response_model=PermissionsSettingsResponse)
-async def update_permissions_settings(
+def update_permissions_settings(
     payload: PermissionsSettingsPayload,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("role_manage")),
 ):
+    _validate_permission_changes(db, user, payload)
     permission_details = None
     custom_role_details = None
 
@@ -264,4 +293,4 @@ async def update_permissions_settings(
     if custom_role_details:
         log_action(db, user, "update", "custom_user_roles", CUSTOM_ROLES_RECORD_ID, details=custom_role_details)
 
-    return await get_permissions_settings(db=db, _=user)
+    return get_permissions_settings(db=db, _=user)

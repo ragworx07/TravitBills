@@ -29,7 +29,8 @@ async def http_exception_handler(_: Request, exc: HTTPException):
 async def validation_exception_handler(_: Request, exc: RequestValidationError):
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        content={"detail": exc.errors()},
+        # "ctx" can hold exception objects, which cannot be sent as JSON.
+        content={"detail": [{k: v for k, v in error.items() if k != "ctx"} for error in exc.errors()]},
     )
 
 

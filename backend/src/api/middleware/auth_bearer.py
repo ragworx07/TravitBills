@@ -26,14 +26,13 @@ EXEMPT_PATHS = {
 def _is_exempt(path: str) -> bool:
     if path in EXEMPT_PATHS:
         return True
-    if path.startswith("/docs") or path.startswith("/redoc") or path.startswith("/openapi"):
-        return True
-    return False
+    return path.startswith("/docs/")
 
 
 class BearerAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
-        if request.method == "OPTIONS" or _is_exempt(request.url.path):
+        # request.url is rebuilt from the client's Host header; scope["path"] is what gets routed.
+        if request.method == "OPTIONS" or _is_exempt(request.scope["path"]):
             return await call_next(request)
 
         auth_header = request.headers.get("Authorization", "")

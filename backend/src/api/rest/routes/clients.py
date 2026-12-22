@@ -23,7 +23,7 @@ router = APIRouter()
 
 
 @router.get("/", response_model=list[ClientResponse])
-async def list_clients(
+def list_clients(
     include_inactive: bool = False,
     db: Session = Depends(get_db),
     _: User = Depends(
@@ -37,7 +37,7 @@ async def list_clients(
 
 
 @router.get("/ledger-summary", response_model=list[ClientLedgerSummaryItem])
-async def list_client_ledger_summary(
+def list_client_ledger_summary(
     db: Session = Depends(get_db),
     _: User = Depends(
         require_any_permission("tab_billing", "tab_all_bills", "customer_manage", "finance_dashboard_view")
@@ -122,7 +122,7 @@ async def list_client_ledger_summary(
 
 
 @router.get("/{client_id}/statement", response_model=ClientStatementResponse)
-async def get_client_statement(
+def get_client_statement(
     client_id: int,
     db: Session = Depends(get_db),
     _: User = Depends(
@@ -228,7 +228,7 @@ async def get_client_statement(
 
 
 @router.post("/", response_model=ClientResponse, status_code=status.HTTP_201_CREATED)
-async def create_client(
+def create_client(
     payload: ClientBase,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("customer_manage")),
@@ -245,7 +245,7 @@ async def create_client(
 
 
 @router.put("/{client_id}", response_model=ClientResponse)
-async def update_client(
+def update_client(
     client_id: int,
     payload: ClientBase,
     db: Session = Depends(get_db),
@@ -265,7 +265,7 @@ async def update_client(
 
 
 @router.delete("/{client_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_client(
+def delete_client(
     client_id: int,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("customer_delete")),

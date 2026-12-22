@@ -22,6 +22,8 @@ hiddenimports = [
 ]
 
 hiddenimports += collect_submodules("src")
+# AI Search loads the PostgreSQL dialect by name at runtime, which PyInstaller cannot see.
+hiddenimports += collect_submodules("sqlglot")
 
 for package in (
     "supabase",

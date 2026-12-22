@@ -315,5 +315,9 @@ def get_db():
     db = SessionLocal()
     try:
         yield db
+    except BaseException:
+        # Release row locks immediately when a request fails part-way through.
+        db.rollback()
+        raise
     finally:
         db.close()
