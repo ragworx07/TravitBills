@@ -7,6 +7,8 @@ from fastapi import HTTPException, status
 TWO_DP = Decimal("0.01")
 THREE_DP = Decimal("0.001")
 HUNDRED = Decimal("100")
+# Rounding to the nearest rupee never needs more than this; anything larger is a hidden discount.
+MAX_ROUND_OFF = Decimal("1")
 
 
 def to_decimal(value: float | int | Decimal | str | None, default: str = "0") -> Decimal:
@@ -225,6 +227,11 @@ def calculate_document_totals(
         final_round_off = q2(rounded_total - raw_total)
     else:
         final_round_off = q2(to_decimal(round_off))
+        if abs(final_round_off) > MAX_ROUND_OFF:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Round-off must be between -₹{MAX_ROUND_OFF} and +₹{MAX_ROUND_OFF}. Use a discount instead.",
+            )
 
     final_total = q2(raw_total + final_round_off)
     if final_total < Decimal("0"):

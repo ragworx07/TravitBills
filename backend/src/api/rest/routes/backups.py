@@ -40,7 +40,7 @@ class BackupConfigPayload(BaseModel):
 
 
 @router.get("/config")
-async def get_backup_config(
+def get_backup_config(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("backup_manage")),
 ):
@@ -68,7 +68,7 @@ def _require_drive_manager(user: User) -> None:
 
 
 @router.post("/google/connect")
-async def connect_google_drive(
+def connect_google_drive(
     user: User = Depends(require_permission("backup_manage")),
 ):
     _require_drive_manager(user)
@@ -80,7 +80,7 @@ async def connect_google_drive(
 
 
 @router.get("/google/callback", response_class=HTMLResponse)
-async def google_drive_callback(
+def google_drive_callback(
     code: str = "",
     state: str = "",
     error: str = "",
@@ -118,7 +118,7 @@ if (window.opener) {{
 
 
 @router.delete("/google")
-async def disconnect_google_drive(
+def disconnect_google_drive(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("backup_manage")),
 ):
@@ -129,7 +129,7 @@ async def disconnect_google_drive(
 
 
 @router.put("/config")
-async def update_backup_config(
+def update_backup_config(
     payload: BackupConfigPayload,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("backup_manage")),
@@ -143,7 +143,7 @@ async def update_backup_config(
 
 
 @router.post("/export-local")
-async def export_local_backup(
+def export_local_backup(
     payload: BackupOptionsPayload,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("backup_manage")),
@@ -168,12 +168,13 @@ async def export_local_backup(
                 "X-Backup-Size": str(len(zip_bytes)),
             },
         )
-    except Exception:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to create backup archive.")
+    except Exception as exc:
+        logger.exception("Backup failed")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to create backup archive.") from exc
 
 
 @router.post("/export-gdrive")
-async def export_gdrive_backup(
+def export_gdrive_backup(
     payload: BackupOptionsPayload,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("backup_manage")),
@@ -195,12 +196,13 @@ async def export_gdrive_backup(
         )
         log_action(db, user, "export", "backup_gdrive", 0, details=f"Uploaded backup to Google Drive: {res.get('filename')}")
         return res
-    except Exception:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to upload backup to Google Drive.")
+    except Exception as exc:
+        logger.exception("Backup failed")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to upload backup to Google Drive.") from exc
 
 
 @router.get("/history")
-async def get_backup_history(
+def get_backup_history(
     custom_folder_id: str | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("backup_manage")),
@@ -213,7 +215,7 @@ async def get_backup_history(
 
 
 @router.delete("/history/{file_id}")
-async def delete_backup(
+def delete_backup(
     file_id: str,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("backup_manage")),
@@ -230,7 +232,7 @@ async def delete_backup(
 
 
 @router.get("/download/{file_id}")
-async def download_backup_file(
+def download_backup_file(
     file_id: str,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("backup_manage")),

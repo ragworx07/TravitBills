@@ -111,10 +111,34 @@ Pop-Location
 
 Push-Location backend
 uv run python -m compileall src
-uv run pytest
 uv run python -m scripts.preflight_check
 Pop-Location
 ```
+
+### Backend tests
+
+The tests create and delete records, so they refuse to run against a remote database. Point `DATABASE_URL` at a throwaway local PostgreSQL database first:
+
+```powershell
+Push-Location backend
+$env:DATABASE_URL = "postgresql+psycopg://postgres:postgres@127.0.0.1:5432/travitbills_test"
+uv sync --extra dev
+uv run alembic -c alembic.ini upgrade head
+uv run pytest
+Pop-Location
+```
+
+## Restoring a backup
+
+Restore a backup ZIP into a new, empty PostgreSQL database. The script creates the tables, loads the data and checks every row count. It refuses to touch a database that already has tables. Backups made before December 2026 are not supported.
+
+```powershell
+Push-Location backend
+uv run python scripts/restore_backup.py Business_ERP_Backup_YYYYMMDD_HHMMSS.zip "postgresql+psycopg://user:password@host:5432/new_empty_database"
+Pop-Location
+```
+
+Files kept in Supabase Storage or Google Drive are listed in the backup but not included in it.
 
 ## Docker development
 

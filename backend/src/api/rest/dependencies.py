@@ -11,12 +11,12 @@ from src.data.clients.session import get_db
 from src.data.models.postgres.enums import UserRole
 from src.data.models.postgres.system_setting import SystemSetting
 from src.data.models.postgres.user import User
-from src.utils.auth_utils import get_subject_from_token
+from src.utils.auth_utils import get_subject_from_token, token_matches_password
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{config.API_V1_STR}/auth/login")
 
 
-async def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_scheme)) -> User:
+def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_scheme)) -> User:
     try:
         user_id = get_subject_from_token(token)
     except AuthException:
@@ -26,7 +26,12 @@ async def get_current_user(db: Session = Depends(get_db), token: str = Depends(o
             headers={"WWW-Authenticate": "Bearer"},
         )
     user = db.get(User, user_id)
-    if not user or not user.is_active or user.role is None:
+    if (
+        not user
+        or not user.is_active
+        or user.role is None
+        or not token_matches_password(token, user.password_hash)
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Could not validate credentials",

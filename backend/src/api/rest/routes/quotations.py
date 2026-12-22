@@ -12,6 +12,7 @@ from src.api.rest.routes.billing import (
     _hydrate_customer_details,
     calculate_payload_totals,
     enforce_item_permissions,
+    quotation_free_text_lines,
     line_item_fields,
     totals_fields,
 )
@@ -65,9 +66,9 @@ def _iso(value):
     return value.isoformat() if isinstance(value, (date, datetime)) else value
 
 
-def _build(db: Session, user: User, payload: BillUpdate, number: str) -> dict:
+def _build(db: Session, user: User, payload: BillUpdate, number: str, approved_lines=frozenset()) -> dict:
     """Validates the entry and returns the column values, including the printable snapshot."""
-    enforce_item_permissions(db, user, payload)
+    enforce_item_permissions(db, user, payload, approved_lines)
     is_gst = bool(payload.is_gst)
     hydrated = _hydrate_customer_details(db, payload)
     calc = calculate_payload_totals(payload, is_gst, hydrated["supply_type"])
@@ -131,7 +132,7 @@ def _get_open(db: Session, quotation_id: int) -> Quotation:
 
 
 @router.get("", response_model=list[QuotationResponse])
-async def list_quotations(
+def list_quotations(
     search: str | None = None,
     status_filter: str | None = None,
     client_id: int | None = None,
@@ -158,12 +159,12 @@ async def list_quotations(
 
 
 @router.get("/next-number", response_model=NextQuotationNumberResponse)
-async def next_quotation_number(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+def next_quotation_number(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
     return NextQuotationNumberResponse(quotation_number=_next_number(db))
 
 
 @router.get("/{quotation_id}", response_model=QuotationResponse)
-async def get_quotation(
+def get_quotation(
     quotation_id: int,
     db: Session = Depends(get_db),
     _: User = Depends(require_any_permission(*READ_PERMISSIONS)),
@@ -175,7 +176,7 @@ async def get_quotation(
 
 
 @router.post("", response_model=QuotationResponse, status_code=status.HTTP_201_CREATED)
-async def create_quotation(
+def create_quotation(
     payload: BillUpdate,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("bill_create")),
@@ -197,7 +198,7 @@ async def create_quotation(
 
 
 @router.put("/{quotation_id}", response_model=QuotationResponse)
-async def update_quotation(
+def update_quotation(
     quotation_id: int,
     payload: BillUpdate,
     db: Session = Depends(get_db),
@@ -205,7 +206,7 @@ async def update_quotation(
 ):
     q = _get_open(db, quotation_id)
     number = _resolve_number(db, payload.bill_number, exclude_id=q.id) if (payload.bill_number or "").strip() else q.quotation_number
-    for field, value in _build(db, user, payload, number).items():
+    for field, value in _build(db, user, payload, number, quotation_free_text_lines(q)).items():
         setattr(q, field, value)
     db.add(q)
     db.commit()
@@ -215,7 +216,7 @@ async def update_quotation(
 
 
 @router.post("/{quotation_id}/cancel", response_model=QuotationResponse)
-async def cancel_quotation(
+def cancel_quotation(
     quotation_id: int,
     payload: QuotationCancelRequest,
     db: Session = Depends(get_db),

@@ -133,6 +133,10 @@ export const api = {
   getBillPayments: async (billId?: number) =>
     (await http.get<BillPayment[]>('/billing/payments', { params: billId ? { bill_id: billId } : undefined })).data,
 
+  reverseBillPayment: async (paymentId: number) => {
+    await http.delete(`/billing/payments/${paymentId}`);
+  },
+
   // Quotations (kept apart from sales: no stock or ledger effect until converted to an invoice)
   getNextQuotationNumber: async () =>
     (await http.get<{ quotation_number: string }>('/quotations/next-number')).data,
@@ -205,6 +209,10 @@ export const api = {
     (await http.post<PurchaseBill>(`/purchase-bills/${billId}/cancel`, { reason })).data,
   getPurchasePayments: async (billId?: number) =>
     (await http.get<PurchasePayment[]>('/purchase-bills/payments', { params: billId ? { bill_id: billId } : undefined })).data,
+
+  reversePurchasePayment: async (paymentId: number) => {
+    await http.delete(`/purchase-bills/payments/${paymentId}`);
+  },
 
   // Business Expenses
   getExpenses: async (params?: ExpenseFilters) => (await http.get<BusinessExpense[]>('/expenses/', { params })).data,

@@ -318,6 +318,17 @@ export function BackupSettingsSection() {
         </div>
       )}
 
+      {lastStatus?.status === 'failed' && (
+        <div className="flex items-center gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-rose-800 dark:text-rose-300">
+          <AlertCircle className="h-5 w-5 shrink-0 text-rose-500" />
+          <span className="font-semibold text-sm">
+            The last automatic backup failed
+            {lastStatus.last_failed_at ? ` on ${new Date(lastStatus.last_failed_at).toLocaleString('en-IN')}` : ''}. It is
+            retried every hour. Download a backup below to check that your data can be exported.
+          </span>
+        </div>
+      )}
+
       {/* Cloud Connection Card */}
       <SectionCard
         title="Storage & Backup Destination"

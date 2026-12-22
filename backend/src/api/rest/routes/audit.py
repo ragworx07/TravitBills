@@ -72,7 +72,7 @@ def _initials(name: str, email: str) -> str:
 
 
 @router.post("/actors")
-async def get_audit_actors(
+def get_audit_actors(
     payload: AuditActorsRequest,
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
@@ -121,7 +121,7 @@ async def get_audit_actors(
 
 
 @router.get("/history", response_model=list[AuditHistoryItem])
-async def get_audit_history(
+def get_audit_history(
     user_id: int | None = Query(None),
     action: str | None = Query(None),
     table_name: str | None = Query(None),
@@ -230,7 +230,7 @@ ALLOWED_CLIENT_EVENTS = {("export", "bills"), ("print", "bills"), ("export", "re
 
 
 @router.post("/event", status_code=status.HTTP_204_NO_CONTENT)
-async def record_audit_event(
+def record_audit_event(
     payload: AuditEventPayload,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),

@@ -56,7 +56,7 @@ def _movement_to_response(mov: StockMovement, prod: MaterialMaster) -> StockMove
 
 
 @router.get("/dashboard", response_model=InventoryDashboardResponse)
-async def get_inventory_dashboard(
+def get_inventory_dashboard(
     db: Session = Depends(get_db),
     _: User = Depends(require_any_permission("tab_inventory", "tab_products", "tab_stock", "tab_billing")),
 ):
@@ -107,7 +107,7 @@ async def get_inventory_dashboard(
 
 
 @router.get("/", response_model=list[ProductResponse])
-async def list_products(
+def list_products(
     include_inactive: bool = False,
     search: str | None = None,
     category: str | None = None,
@@ -141,7 +141,7 @@ async def list_products(
 
 
 @router.get("/movements", response_model=list[StockMovementResponse])
-async def list_stock_movements(
+def list_stock_movements(
     product_id: int | None = None,
     movement_type: str | None = None,
     limit: int = 200,
@@ -158,7 +158,7 @@ async def list_stock_movements(
 
 
 @router.post("/", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
-async def create_product(
+def create_product(
     payload: ProductBase,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("product_manage")),
@@ -216,7 +216,7 @@ async def create_product(
 
 
 @router.put("/{product_id}", response_model=ProductResponse)
-async def update_product(
+def update_product(
     product_id: int,
     payload: ProductBase,
     db: Session = Depends(get_db),
@@ -251,7 +251,7 @@ async def update_product(
 
 
 @router.patch("/{product_id}/toggle-active", response_model=ProductResponse)
-async def toggle_product_active(
+def toggle_product_active(
     product_id: int,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("product_toggle_active")),
@@ -267,7 +267,7 @@ async def toggle_product_active(
 
 
 @router.post("/{product_id}/adjust-stock", response_model=StockMovementResponse, status_code=status.HTTP_201_CREATED)
-async def adjust_product_stock(
+def adjust_product_stock(
     product_id: int,
     payload: StockAdjustmentRequest,
     db: Session = Depends(get_db),
@@ -310,7 +310,7 @@ async def adjust_product_stock(
 
 
 @router.delete("/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def deactivate_product(
+def deactivate_product(
     product_id: int,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("product_toggle_active")),

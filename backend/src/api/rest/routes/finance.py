@@ -201,7 +201,7 @@ def _compute_pl_and_trends(
 
 
 @router.get("/dashboard", response_model=FinanceDashboardResponse)
-async def get_finance_dashboard(
+def get_finance_dashboard(
     db: Session = Depends(get_db),
     _: User = Depends(require_permission("finance_dashboard_view")),
 ):
@@ -210,7 +210,7 @@ async def get_finance_dashboard(
 
 
 @router.get("/profit-loss", response_model=ProfitLossResponse)
-async def get_profit_loss(
+def get_profit_loss(
     date_from: date | None = None,
     date_to: date | None = None,
     db: Session = Depends(get_db),
@@ -237,7 +237,7 @@ async def get_profit_loss(
 
 
 @router.get("/gst-summary", response_model=GSTFilingResponse)
-async def get_gst_summary(
+def get_gst_summary(
     date_from: date | None = None,
     date_to: date | None = None,
     db: Session = Depends(get_db),
@@ -397,7 +397,7 @@ async def get_gst_summary(
 
 
 @router.get("/analytics", response_model=FinanceAnalyticsResponse)
-async def get_finance_analytics(
+def get_finance_analytics(
     date_from: date | None = None,
     date_to: date | None = None,
     db: Session = Depends(get_db),

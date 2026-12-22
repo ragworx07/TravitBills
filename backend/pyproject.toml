@@ -5,7 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-  "fastapi==0.115.12",
+  "fastapi==0.168.4",
   "uvicorn[standard]==0.34.2",
   "sqlalchemy==2.0.40",
   "psycopg[binary]==3.2.13",
@@ -13,16 +13,17 @@ dependencies = [
   "pydantic==2.11.7",
   "pydantic-settings==2.9.1",
   "email-validator==2.2.0",
-  "python-dotenv==1.1.1",
-  "python-jose[cryptography]==3.4.0",
+  "python-dotenv==1.2.2",
+  "python-jose[cryptography]==3.5.0",
   "passlib[bcrypt]==1.7.4",
-  "python-multipart==0.0.20",
+  "python-multipart==0.0.31",
   "supabase==2.30.0",
   "httpx==0.28.1",
   "requests>=2.34.2",
   "google-api-python-client>=2.160.0",
   "google-auth>=2.38.0",
   "google-auth-oauthlib>=1.2.0",
+  "sqlglot==30.41.0",
 ]
 
 

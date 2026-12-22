@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 
@@ -30,12 +31,12 @@ router = APIRouter(prefix="/chat", tags=["ai-search"])
 
 
 @router.get("/sample-prompts", response_model=AIChatSamplesResponse)
-async def get_sample_prompts() -> AIChatSamplesResponse:
+def get_sample_prompts() -> AIChatSamplesResponse:
     return AIChatSamplesResponse(sample_prompts=SAMPLE_PROMPTS)
 
 
 @router.get("/health", response_model=AIChatHealthResponse)
-async def get_ai_search_health(
+def get_ai_search_health(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("ai_query_use")),
 ) -> AIChatHealthResponse:
@@ -164,35 +165,41 @@ async def get_ai_search_health(
 
 
 @router.post("/query", response_model=AIChatResponse)
-async def query_ai_search(
+def query_ai_search(
     payload: AIChatRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("ai_query_use")),
 ) -> AIChatResponse:
     service = ChatQueryService(db)
-    return await service.ask(
-        payload.question,
-        current_user,
-        payload.history,
-        payload.pending_clarification,
+    return asyncio.run(
+        service.ask(
+            payload.question,
+            current_user,
+            payload.history,
+            payload.pending_clarification,
+        )
     )
 
 
 @router.post("/stream")
-async def stream_ai_search(
+def stream_ai_search(
     payload: AIChatRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("ai_query_use")),
 ) -> StreamingResponse:
-    async def event_stream():
+    # Plain generator: Starlette runs it in a worker thread, so the blocking queries
+    # inside `ask` cannot stall the event loop.
+    def event_stream():
         yield "event: status\ndata: Processing your question\n\n"
         try:
             service = ChatQueryService(db)
-            response = await service.ask(
-                payload.question,
-                current_user,
-                payload.history,
-                payload.pending_clarification,
+            response = asyncio.run(
+                service.ask(
+                    payload.question,
+                    current_user,
+                    payload.history,
+                    payload.pending_clarification,
+                )
             )
             yield f"event: result\ndata: {response.model_dump_json()}\n\n"
         except Exception:

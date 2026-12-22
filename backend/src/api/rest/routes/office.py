@@ -85,7 +85,7 @@ def _filtered(
 
 
 @router.get("/", response_model=list[BusinessExpenseResponse])
-async def list_business_expenses(
+def list_business_expenses(
     category: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
@@ -109,7 +109,7 @@ async def list_business_expenses(
 
 
 @router.get("/summary", response_model=ExpenseSummaryResponse)
-async def expense_summary(
+def expense_summary(
     category: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
@@ -168,7 +168,7 @@ async def expense_summary(
 
 
 @router.get("/categories", response_model=list[str])
-async def expense_categories(
+def expense_categories(
     db: Session = Depends(get_db),
     _: User = Depends(require_any_permission(*READ_PERMISSIONS)),
 ):
@@ -187,7 +187,7 @@ async def expense_categories(
 
 
 @router.post("/", response_model=BusinessExpenseResponse, status_code=status.HTTP_201_CREATED)
-async def create_business_expense(
+def create_business_expense(
     payload: BusinessExpenseCreate,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("expense_manage")),
@@ -228,7 +228,7 @@ async def create_business_expense(
 
 
 @router.put("/{expense_id}", response_model=BusinessExpenseResponse)
-async def update_business_expense(
+def update_business_expense(
     expense_id: int,
     payload: BusinessExpenseCreate,
     db: Session = Depends(get_db),
@@ -265,7 +265,7 @@ async def update_business_expense(
 
 
 @router.delete("/{expense_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_business_expense(
+def delete_business_expense(
     expense_id: int,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("expense_delete")),

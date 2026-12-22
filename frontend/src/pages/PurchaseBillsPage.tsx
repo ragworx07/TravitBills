@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, CreditCard, Plus, Printer, Search, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
+import { PaymentsToReverse } from '../components/PaymentsToReverse';
 import { SectionCard } from '../components/SectionCard';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
@@ -63,6 +64,7 @@ export function PurchaseBillsPage() {
   const [payRef, setPayRef] = useState('');
 
   const [cancelBill, setCancelBill] = useState<PurchaseBill | null>(null);
+  const [cancelBlocked, setCancelBlocked] = useState(true);
   const [cancelReason, setCancelReason] = useState('');
 
   const debouncedSearch = useDebouncedValue(search, 250);
@@ -349,7 +351,10 @@ export function PurchaseBillsPage() {
                         {canCancel && pb.status !== 'cancelled' && (
                           <button
                             type="button"
-                            onClick={() => setCancelBill(pb)}
+                            onClick={() => {
+                              setCancelBlocked(true);
+                              setCancelBill(pb);
+                            }}
                             className="rounded-lg p-1.5 text-rose-700 hover:bg-rose-50"
                             title="Cancel & Reverse Stock"
                           >
@@ -659,6 +664,13 @@ export function PurchaseBillsPage() {
             <p className="text-xs text-muted">
               This reverses the stock added by this purchase bill (fails safely if stock has already been sold and negative stock is disabled).
             </p>
+            <PaymentsToReverse
+              key={cancelBill.id}
+              kind="purchase"
+              billId={cancelBill.id}
+              canReverse={canPay}
+              onBlockedChange={setCancelBlocked}
+            />
             <input
               type="text"
               value={cancelReason}
@@ -672,7 +684,7 @@ export function PurchaseBillsPage() {
               </button>
               <button
                 type="button"
-                disabled={cancelMutation.isPending || cancelReason.trim().length < 2}
+                disabled={cancelBlocked || cancelMutation.isPending || cancelReason.trim().length < 2}
                 onClick={() => cancelMutation.mutate()}
                 className="rounded-xl bg-rose-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
               >
