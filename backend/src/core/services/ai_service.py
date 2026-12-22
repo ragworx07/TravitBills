@@ -104,7 +104,16 @@ class AIService:
         )
 
         messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
-        messages.extend(self._history_messages(history, keep=6, max_chars=600))
+        messages.extend(
+            self._history_messages(
+                history,
+                keep=20,
+                max_chars=700,
+                recent_keep=6,
+                recent_max_chars=1200,
+                total_max_chars=12000,
+            )
+        )
 
         request_payload: dict[str, Any] = {
             "question": question.strip(),
@@ -142,18 +151,39 @@ class AIService:
         history: list[ChatMessage] | None,
         keep: int,
         max_chars: int,
+        *,
+        recent_keep: int = 0,
+        recent_max_chars: int | None = None,
+        total_max_chars: int | None = None,
     ) -> list[dict[str, str]]:
         if not history:
             return []
+        selected = [item for item in history[-keep:] if item.role in ("user", "assistant")]
+        if not selected:
+            return []
+
         messages: list[dict[str, str]] = []
-        for item in history[-keep:]:
-            if item.role not in ("user", "assistant"):
-                continue
+        recent_start = max(len(selected) - recent_keep, 0) if recent_keep > 0 else len(selected)
+        for index, item in enumerate(selected):
             content = item.content.strip()
-            if len(content) > max_chars:
-                content = content[:max_chars] + "..."
-            if content:
-                messages.append({"role": item.role, "content": content})
+            if not content:
+                continue
+            limit = recent_max_chars if (recent_max_chars and index >= recent_start) else max_chars
+            if len(content) > limit:
+                content = content[:limit] + "..."
+            messages.append({"role": item.role, "content": content})
+
+        if total_max_chars is not None:
+            used = 0
+            trimmed: list[dict[str, str]] = []
+            for msg in reversed(messages):
+                length = len(msg["content"])
+                if trimmed and used + length > total_max_chars:
+                    break
+                trimmed.append(msg)
+                used += length
+            messages = list(reversed(trimmed))
+
         return messages
 
     async def extract_intent(
