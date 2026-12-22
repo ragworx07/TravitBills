@@ -9,10 +9,10 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
+import jwt
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
 from google_auth_oauthlib.flow import Flow
-from jose import JWTError, jwt
 
 from src.config import config
 
@@ -115,7 +115,7 @@ def authorization_url(origin: str) -> tuple[str, str]:
 def origin_from_state(state: str) -> str:
     try:
         payload = jwt.decode(state, config.SECRET_KEY, algorithms=[config.ALGORITHM])
-    except JWTError:
+    except jwt.PyJWTError:
         return ""
     if payload.get("purpose") != STATE_PURPOSE:
         return ""
@@ -126,7 +126,7 @@ def origin_from_state(state: str) -> str:
 def _started_in_this_browser(state: str, nonce: str) -> bool:
     try:
         payload = jwt.decode(state, config.SECRET_KEY, algorithms=[config.ALGORITHM])
-    except JWTError:
+    except jwt.PyJWTError:
         return False
     return bool(nonce) and hmac.compare_digest(str(payload.get("nonce") or ""), _nonce_digest(nonce))
 

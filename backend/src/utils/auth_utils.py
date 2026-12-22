@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import bcrypt
-from jose import JWTError, jwt
+import jwt
 
 from src.config import config
 from src.core.exceptions.exceptions import AuthException, auth
@@ -56,7 +56,7 @@ def create_access_token(
 def _decode(token: str) -> dict[str, Any]:
     try:
         return jwt.decode(token, config.SECRET_KEY, algorithms=[config.ALGORITHM])
-    except JWTError as exc:
+    except jwt.PyJWTError as exc:
         raise auth.invalid_token() from exc
 
 

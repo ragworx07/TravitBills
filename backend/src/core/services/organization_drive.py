@@ -11,10 +11,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+import jwt
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
 from googleapiclient.discovery import build
-from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
 from src.config import config
@@ -134,7 +134,7 @@ def _flow(client_id: str, client_secret: str) -> Flow:
 def save_callback(db: Session, code: str, state: str) -> str:
     try:
         payload = jwt.decode(state, config.SECRET_KEY, algorithms=[config.ALGORITHM])
-    except JWTError as exc:
+    except jwt.PyJWTError as exc:
         raise RuntimeError("This Google connection link has expired. Go back and try again.") from exc
     if payload.get("purpose") != STATE_PURPOSE:
         raise RuntimeError("This Google connection link is not valid.")
