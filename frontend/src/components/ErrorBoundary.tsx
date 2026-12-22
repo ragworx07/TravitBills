@@ -1,6 +1,6 @@
 import React, { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertOctagon, RefreshCw, LogIn, Home } from 'lucide-react';
-import { BrandMark } from './BrandMark';
+import { SnbLogo } from '../brand/SnbLogo';
 import { clearAuthSession } from '../services/authSession';
 
 interface Props {
@@ -59,7 +59,7 @@ export class ErrorBoundary extends Component<Props, State> {
             </div>
 
             <div className="mb-2 flex items-center justify-center gap-2">
-              <BrandMark className="h-7 w-7" />
+              <SnbLogo version="symbol" className="h-7 w-auto" title="" />
               <h2 className="text-xl font-black text-graphite">Something went wrong</h2>
             </div>
 

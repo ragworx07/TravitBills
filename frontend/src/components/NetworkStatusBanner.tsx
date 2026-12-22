@@ -101,7 +101,7 @@ export function NetworkStatusBanner() {
       <div className="fixed top-0 inset-x-0 z-[190] flex items-center justify-center bg-emerald-600 px-4 py-2 text-white shadow-md transition-all duration-300 animate-in slide-in-from-top">
         <div className="flex items-center gap-2 text-xs sm:text-sm font-bold">
           <Wifi className="h-4 w-4 shrink-0 text-white animate-pulse" />
-          <span>Internet connection restored. Synchronizing Business ERP workspace...</span>
+          <span>Internet connection restored. Updating your workspace...</span>
         </div>
       </div>
     );
@@ -118,7 +118,7 @@ export function NetworkStatusBanner() {
             {!isOnline ? (
               <span>You are currently offline. Check your network or Wi-Fi connection.</span>
             ) : (
-              <span>Business ERP server is temporarily unreachable. Changes may not sync until reconnected.</span>
+              <span>The server is temporarily unreachable. Changes may not sync until reconnected.</span>
             )}
           </div>
         </div>

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Save, Upload } from 'lucide-react';
 import { useEffect, useState, type ChangeEvent } from 'react';
 
+import { SnbLogo } from '../brand/SnbLogo';
 import { SectionCard } from '../components/SectionCard';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
@@ -9,6 +10,10 @@ import { api } from '../services/api';
 import type { OrganizationSettings } from '../types/api';
 import { hasPermission } from '../utils/access';
 import { getApiErrorMessage } from '../utils/errors';
+import { imageFileToDataUrl } from '../utils/imageFiles';
+
+/** Matches the server's limit for a stored logo or signature. */
+const MAX_IMAGE_CHARS = 1_000_000;
 
 const EMPTY_ORG: OrganizationSettings = {
   company_name: '',
@@ -69,7 +74,7 @@ export function OrganizationDetailsPage() {
   });
 
   function handleImageUpload(field: 'signature_image' | 'logo_image', label: string) {
-    return (e: ChangeEvent<HTMLInputElement>) => {
+    return async (e: ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
       e.target.value = '';
       if (!file) return;
@@ -77,15 +82,17 @@ export function OrganizationDetailsPage() {
         notify.warning(`${label} must be a PNG, JPG or WEBP image.`);
         return;
       }
-      if (file.size > 600_000) {
-        notify.warning(`${label} should be under 600 KB.`);
-        return;
+      try {
+        // Large photos are scaled down to print size, so every screen that loads them stays fast.
+        const dataUrl = await imageFileToDataUrl(file, 900, 360);
+        if (dataUrl.length > MAX_IMAGE_CHARS) {
+          notify.warning(`${label} is too detailed. Use a simpler image or a smaller file.`);
+          return;
+        }
+        setForm((prev) => ({ ...prev, [field]: dataUrl }));
+      } catch {
+        notify.warning(`${label} could not be read. Try another file.`);
       }
-      const reader = new FileReader();
-      reader.onload = () => {
-        setForm((prev) => ({ ...prev, [field]: String(reader.result || '') }));
-      };
-      reader.readAsDataURL(file);
     };
   }
 
@@ -349,7 +356,7 @@ export function OrganizationDetailsPage() {
 
               {(
                 [
-                  ['logo_image', 'Company Logo', 'Printed in the invoice header. Without one, your initials are used.'],
+                  ['logo_image', 'Company Logo', 'The SNB logo prints on invoices, quotations, letters and purchase vouchers. Upload an image only to replace it.'],
                   ['signature_image', 'Authorized Signatory Image', 'Printed above Authorised Signatory.'],
                 ] as const
               ).map(([field, label, hint]) => (
@@ -360,15 +367,19 @@ export function OrganizationDetailsPage() {
                       <img
                         src={form[field] || ''}
                         alt={label}
-                        className="h-14 max-w-[160px] rounded-lg border border-line bg-white p-1 object-contain"
+                        className="h-16 max-w-[220px] rounded-lg border border-line bg-white p-1.5 object-contain"
                       />
+                    ) : field === 'logo_image' ? (
+                      <span className="inline-flex rounded-lg border border-line bg-white p-3">
+                        <SnbLogo className="h-auto w-[160px]" />
+                      </span>
                     ) : (
                       <span className="text-xs text-muted">Not uploaded</span>
                     )}
                     {canEdit && (
                       <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-2 text-xs font-bold text-graphite hover:bg-sand/40">
                         <Upload className="h-3.5 w-3.5" />
-                        Upload PNG/JPG
+                        {field === 'logo_image' ? 'Replace logo' : 'Upload PNG/JPG'}
                         <input
                           type="file"
                           accept="image/png,image/jpeg,image/webp"
@@ -383,7 +394,7 @@ export function OrganizationDetailsPage() {
                         onClick={() => setForm((prev) => ({ ...prev, [field]: '' }))}
                         className="text-xs font-bold text-muted underline hover:text-graphite"
                       >
-                        Remove
+                        {field === 'logo_image' ? 'Use the SNB logo' : 'Remove'}
                       </button>
                     )}
                   </div>

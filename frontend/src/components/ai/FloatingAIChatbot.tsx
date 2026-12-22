@@ -111,7 +111,7 @@ function MiniGuideCard({
     <div className="mt-2 rounded-xl border border-[#93C5FD] bg-[#EFF6FF] p-2.5 text-[#0F172A]">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#155EEF]">
+          <p className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#0F2147]">
             <Compass className="h-3 w-3" />
             {status === 'opened' ? 'Opened & highlighted' : status === 'denied' ? 'Access restricted' : 'Page guide'}
           </p>
@@ -130,7 +130,7 @@ function MiniGuideCard({
         <button
           type="button"
           onClick={() => onOpenGuide(guide)}
-          className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#155EEF] px-2.5 py-1.5 text-[11.5px] font-bold text-white shadow-xs transition hover:bg-[#1249BE] active:scale-[0.98]"
+          className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#0F2147] px-2.5 py-1.5 text-[11.5px] font-bold text-white shadow-xs transition hover:bg-[#1B3263] active:scale-[0.98]"
         >
           <Navigation className="h-3 w-3" />
           {status === 'opened' ? 'Show highlight again' : 'Open & guide me'}
@@ -272,11 +272,11 @@ export function FloatingAIChatbot() {
           className="ai-chatbot-panel fixed bottom-[76px] right-5 z-50 flex h-[540px] max-h-[calc(100dvh-7.5rem)] w-[370px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[#CBD5E1]/80 bg-white shadow-[0_20px_60px_rgba(15,23,42,0.28)] lg:bottom-[100px]"
         >
           {/* Header */}
-          <div className="flex shrink-0 items-center justify-between gap-2 bg-gradient-to-r from-[#13233A] to-[#1D4ED8] px-4 py-3 text-white">
+          <div className="flex shrink-0 items-center justify-between gap-2 bg-gradient-to-r from-[#0F2147] to-[#1D4ED8] px-4 py-3 text-white">
             <div className="flex min-w-0 items-center gap-2.5">
               <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/15 backdrop-blur-xs">
                 <Bot className="h-4.5 w-4.5 text-white" />
-                <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#13233A] bg-[#22C55E]" />
+                <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#0F2147] bg-[#22C55E]" />
               </span>
               <div className="min-w-0">
                 <h2 id={dialogTitleId} className="truncate text-[13.5px] font-bold leading-tight">
@@ -328,7 +328,7 @@ export function FloatingAIChatbot() {
           {/* Auto-navigate control bar */}
           <div className="flex shrink-0 items-center justify-between border-b border-line bg-[#F8FAFC] px-3.5 py-1.5 text-[11px]">
             <span className="inline-flex items-center gap-1.5 font-semibold text-slate">
-              <Sparkles className="h-3 w-3 text-[#155EEF]" />
+              <Sparkles className="h-3 w-3 text-[#0F2147]" />
               Auto-open & highlight pages
             </span>
             <button
@@ -337,7 +337,7 @@ export function FloatingAIChatbot() {
               aria-checked={autoNav}
               onClick={() => setAutoNav((v) => !v)}
               className={`relative inline-flex h-4.5 w-8 items-center rounded-full transition ${
-                autoNav ? 'bg-[#155EEF]' : 'bg-slate-300'
+                autoNav ? 'bg-[#0F2147]' : 'bg-slate-300'
               }`}
               style={{ height: '18px', width: '32px' }}
             >
@@ -354,10 +354,10 @@ export function FloatingAIChatbot() {
             {messages.length === 0 ? (
               <div className="space-y-3 py-3">
                 <div className="rounded-2xl border border-line bg-white p-3.5 shadow-xs">
-                  <p className="text-[13px] font-bold text-graphite">Ask me anything about Business ERP</p>
+                  <p className="text-[13px] font-bold text-graphite">Ask me anything about your business</p>
                   <p className="mt-1 text-[11.5px] leading-relaxed text-slate">
                     Ask where any setting is (like colour theme, font, zoom, or invoice prefix) and I will{' '}
-                    <span className="font-semibold text-[#155EEF]">open the page and highlight it</span> — or ask
+                    <span className="font-semibold text-[#0F2147]">open the page and highlight it</span> — or ask
                     for live sales, GST, and stock data.
                   </p>
                 </div>
@@ -369,7 +369,7 @@ export function FloatingAIChatbot() {
                       key={prompt}
                       type="button"
                       onClick={() => void sendQuestion(prompt)}
-                      className="flex w-full items-center justify-between rounded-xl border border-line bg-white px-3 py-2 text-left text-[12px] font-semibold text-graphite shadow-xs transition hover:border-[#155EEF]/50 hover:bg-[#EFF6FF] hover:text-[#155EEF]"
+                      className="flex w-full items-center justify-between rounded-xl border border-line bg-white px-3 py-2 text-left text-[12px] font-semibold text-graphite shadow-xs transition hover:border-[#0F2147]/50 hover:bg-[#EFF6FF] hover:text-[#0F2147]"
                     >
                       <span className="truncate">{prompt}</span>
                       <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-60" />
@@ -384,7 +384,7 @@ export function FloatingAIChatbot() {
                   className={msg.role === 'user' ? 'flex justify-end' : 'flex justify-start'}
                 >
                   {msg.role === 'user' ? (
-                    <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[#13233A] px-3.5 py-2 text-[12.5px] font-medium text-white shadow-xs">
+                    <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[#0F2147] px-3.5 py-2 text-[12.5px] font-medium text-white shadow-xs">
                       {msg.content}
                     </div>
                   ) : (
@@ -447,7 +447,7 @@ export function FloatingAIChatbot() {
                                 setIsOpen(false);
                                 navigate('/ai-search');
                               }}
-                              className="flex w-full items-center justify-center gap-1 border-t border-line bg-[#F8FAFC] py-1.5 text-[10.5px] font-bold text-[#155EEF] hover:bg-[#EFF6FF]"
+                              className="flex w-full items-center justify-center gap-1 border-t border-line bg-[#F8FAFC] py-1.5 text-[10.5px] font-bold text-[#0F2147] hover:bg-[#EFF6FF]"
                             >
                               Open full {msg.response.type === 'chart' ? 'chart' : `table (${msg.response.rows.length} rows)`}
                               <ArrowUpRight className="h-3 w-3" />
@@ -490,7 +490,7 @@ export function FloatingAIChatbot() {
                                   navigate(act.url);
                                 }
                               }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#155EEF]/30 bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-bold text-[#155EEF] hover:bg-[#DBEAFE]"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#0F2147]/30 bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-bold text-[#0F2147] hover:bg-[#DBEAFE]"
                             >
                               {act.label}
                               <ArrowUpRight className="h-3 w-3" />
@@ -506,8 +506,8 @@ export function FloatingAIChatbot() {
 
             {isLoading ? (
               <div className="flex justify-start">
-                <div className="inline-flex items-center gap-2 rounded-2xl border border-[#155EEF]/20 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-slate shadow-xs">
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#155EEF]" />
+                <div className="inline-flex items-center gap-2 rounded-2xl border border-[#0F2147]/20 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-slate shadow-xs">
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#0F2147]" />
                   Thinking & checking app guide...
                 </div>
               </div>
@@ -525,13 +525,13 @@ export function FloatingAIChatbot() {
                 onChange={(e) => setQuestion(e.target.value)}
                 disabled={isLoading}
                 placeholder="Ask about any setting, page, or data..."
-                className="min-w-0 flex-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-[12.5px] font-medium text-[#0F172A] placeholder:text-[#64748B] outline-none transition focus:border-[#155EEF] focus:bg-white focus:ring-2 focus:ring-[#155EEF]/15"
+                className="min-w-0 flex-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-[12.5px] font-medium text-[#0F172A] placeholder:text-[#64748B] outline-none transition focus:border-[#0F2147] focus:bg-white focus:ring-2 focus:ring-[#0F2147]/15"
               />
               <button
                 type="submit"
                 disabled={isLoading || !question.trim()}
                 aria-label="Send message"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#155EEF] text-white shadow-sm transition hover:bg-[#1249BE] active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0F2147] text-white shadow-sm transition hover:bg-[#1B3263] active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Send className="h-4 w-4" />
               </button>
@@ -548,7 +548,7 @@ export function FloatingAIChatbot() {
         aria-expanded={isOpen}
         aria-label={isOpen ? 'Close AI Query Assistant' : 'Open AI Query Assistant'}
         title="AI Query Assistant"
-        className="ai-chatbot-launcher fixed bottom-5 right-5 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-[#1D63F5] to-[#0F3BB5] text-white shadow-[0_8px_24px_rgba(21,94,239,0.5)] ring-2 ring-white/80 transition duration-200 hover:scale-105 hover:shadow-[0_10px_30px_rgba(21,94,239,0.65)] active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155EEF] lg:bottom-11"
+        className="ai-chatbot-launcher fixed bottom-5 right-5 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-[#1B3263] to-[#0F2147] text-white shadow-[0_8px_24px_rgba(21,94,239,0.5)] ring-2 ring-white/80 transition duration-200 hover:scale-105 hover:shadow-[0_10px_30px_rgba(21,94,239,0.65)] active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0F2147] lg:bottom-11"
       >
         {isOpen ? (
           <X className="h-5 w-5" />

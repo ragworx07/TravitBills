@@ -33,6 +33,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
+import { SNB_NAME, SnbLogo } from '../brand/SnbLogo';
 import { AIGuideSpotlight } from '../components/ai/AIGuideSpotlight';
 import { FloatingAIChatbot } from '../components/ai/FloatingAIChatbot';
 import { AIGuideProvider } from '../contexts/AIGuideContext';
@@ -163,7 +164,7 @@ export function AppLayout() {
     return [...out, ...low].slice(0, 8);
   }, [invDash]);
 
-  const companyName = organization?.trade_name || organization?.company_name || 'Business ERP';
+  const companyName = organization?.trade_name || organization?.company_name || SNB_NAME;
   const fyLabel = financialYearLabel(generalSettings?.financial_year_start_month || 4);
   const todayLabel = new Date().toLocaleDateString('en-IN', {
     weekday: 'short',
@@ -256,11 +257,11 @@ export function AppLayout() {
                     className={clsx(
                       'relative flex items-center gap-3 px-5 py-[9px] text-[13px] transition-colors',
                       active
-                        ? 'bg-[#EEF2FB] font-semibold text-[#1E3A8A] before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-[#1E3A8A]'
+                        ? 'bg-[#EEF0F5] font-semibold text-[#0F2147] before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-[#0F2147]'
                         : 'text-[#334155] hover:bg-[#F5F7FA] hover:text-[#0F172A]',
                     )}
                   >
-                    <Icon className={clsx('h-4 w-4 shrink-0', active ? 'text-[#1E3A8A]' : 'text-[#64748B]')} />
+                    <Icon className={clsx('h-4 w-4 shrink-0', active ? 'text-[#0F2147]' : 'text-[#64748B]')} />
                     <span className="truncate">{item.label === 'General Billing' ? 'Sales Invoice' : item.label}</span>
                   </NavLink>
                 );
@@ -280,7 +281,7 @@ export function AppLayout() {
     <AIGuideProvider>
     <div className="flex h-full min-h-0 w-full flex-col bg-[#F1F4F8] text-[#0F172A]">
       {/* ---------- Top bar ---------- */}
-      <header className="z-30 flex h-14 shrink-0 items-center gap-3 bg-[#16213A] px-3 text-white sm:px-4">
+      <header className="z-30 flex h-[68px] shrink-0 items-center gap-3 bg-[#0F2147] px-3 text-white sm:px-4">
         <button
           type="button"
           onClick={() => setMobileMenuOpen(true)}
@@ -292,20 +293,17 @@ export function AppLayout() {
 
         <NavLink to="/" className="flex min-w-0 items-center gap-2.5 lg:w-[220px] lg:shrink-0">
           {isSafeRasterImageUri(organization?.logo_image) ? (
-            <img
-              src={organization?.logo_image || undefined}
-              alt=""
-              className="h-8 w-8 shrink-0 rounded-[4px] bg-white object-contain p-0.5"
-            />
+            <>
+              <img
+                src={organization?.logo_image || undefined}
+                alt=""
+                className="h-9 max-w-[88px] shrink-0 rounded-[4px] bg-white object-contain p-0.5"
+              />
+              <span className="min-w-0 truncate text-[12.5px] font-bold uppercase tracking-[0.04em]">{companyName}</span>
+            </>
           ) : (
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] bg-[#C9A227] text-[10px] font-bold tracking-wide text-[#16213A]">
-              {initials(companyName, 'ERP')}
-            </span>
+            <SnbLogo tone="onNavy" className="h-auto w-[140px]" />
           )}
-          <span className="min-w-0 leading-tight">
-            <span className="block truncate text-[12.5px] font-bold uppercase tracking-[0.04em]">{companyName}</span>
-            <span className="block text-[10.5px] text-white/60">Billing &amp; Accounts</span>
-          </span>
         </NavLink>
 
         <form onSubmit={handleSearchSubmit} data-ai-guide="global-search" className="relative hidden min-w-0 max-w-[480px] flex-1 md:block">
@@ -338,7 +336,7 @@ export function AppLayout() {
                     navigate(m.path);
                     setGlobalQuery('');
                   }}
-                  className="flex w-full items-center justify-between rounded px-3 py-2 text-left text-[12.5px] hover:bg-[#EEF2FB]"
+                  className="flex w-full items-center justify-between rounded px-3 py-2 text-left text-[12.5px] hover:bg-[#EEF0F5]"
                 >
                   <span className="font-medium">{m.label}</span>
                   <span className="text-[11px] text-[#64748B]">{m.path}</span>
@@ -351,7 +349,7 @@ export function AppLayout() {
                     navigate(`/ai-search?q=${encodeURIComponent(globalQuery.trim())}`);
                     setGlobalQuery('');
                   }}
-                  className="flex w-full items-center gap-2 rounded border-t border-[#F1F5F9] px-3 py-2 text-left text-[12px] font-semibold text-[#1E3A8A] hover:bg-[#EEF2FB]"
+                  className="flex w-full items-center gap-2 rounded border-t border-[#F1F5F9] px-3 py-2 text-left text-[12px] font-semibold text-[#0F2147] hover:bg-[#EEF0F5]"
                 >
                   <Bot className="h-3.5 w-3.5" /> Ask the AI assistant about "{globalQuery.trim()}"
                 </button>
@@ -398,7 +396,7 @@ export function AppLayout() {
                           setNotifOpen(false);
                           navigate('/inventory/stock');
                         }}
-                        className="flex w-full items-center justify-between gap-2 rounded bg-[#F8FAFC] px-2.5 py-2 text-left text-[12px] hover:bg-[#EEF2FB]"
+                        className="flex w-full items-center justify-between gap-2 rounded bg-[#F8FAFC] px-2.5 py-2 text-left text-[12px] hover:bg-[#EEF0F5]"
                       >
                         <span className="truncate">{a.label}</span>
                         <span className={a.tone === 'rose' ? 'font-bold text-[#DC2626]' : 'font-bold text-[#B45309]'}>
@@ -462,8 +460,8 @@ export function AppLayout() {
           <div className="fixed inset-0 z-50 flex lg:hidden">
             <div className="fixed inset-0 bg-slate-900/50" onClick={() => setMobileMenuOpen(false)} />
             <div className="relative z-10 flex h-full w-[260px] max-w-[82vw] flex-col shadow-2xl">
-              <div className="flex h-14 shrink-0 items-center justify-between bg-[#16213A] px-4 text-white">
-                <span className="truncate text-[12.5px] font-bold uppercase tracking-[0.04em]">{companyName}</span>
+              <div className="flex h-[68px] shrink-0 items-center justify-between bg-[#0F2147] px-4 text-white">
+                <SnbLogo tone="onNavy" className="h-auto w-[140px]" />
                 <button
                   type="button"
                   aria-label="Close navigation"
@@ -479,14 +477,15 @@ export function AppLayout() {
         )}
 
         {/* ---------- Workspace ---------- */}
-        <main className="app-main min-w-0 flex-1 px-3 py-4 sm:px-6 sm:py-5">
+        {/* Bottom space lets the last row scroll clear of the assistant button. */}
+        <main className="app-main min-w-0 flex-1 px-3 pb-20 pt-4 sm:px-6 sm:pt-5">
           <div className="app-page mx-auto max-w-[1680px]">
             <Outlet />
           </div>
         </main>
       </div>
       {/* ---------- Status bar ---------- */}
-      <footer className="hidden h-8 shrink-0 items-center gap-4 bg-[#16213A] px-4 text-[11px] text-white/75 lg:flex">
+      <footer className="hidden h-8 shrink-0 items-center gap-4 bg-[#0F2147] px-4 text-[11px] text-white/75 lg:flex">
         {onBillingScreen && (
           <div className="flex min-w-0 items-center gap-3.5 overflow-hidden">
             {BILLING_SHORTCUTS.map(([key, label]) => (
@@ -498,6 +497,7 @@ export function AppLayout() {
           </div>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-4">
+          <span className="max-w-[260px] truncate font-semibold text-white">{companyName}</span>
           {organization?.gstin && <span>GSTIN: {organization.gstin}</span>}
           <span>{todayLabel}</span>
           <span className="flex items-center gap-1.5">
@@ -533,7 +533,7 @@ function MenuButton({
       }}
       className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-[12px] font-medium hover:bg-[#F4F7FB]"
     >
-      <Icon className="h-3.5 w-3.5 text-[#1E3A8A]" /> {label}
+      <Icon className="h-3.5 w-3.5 text-[#0F2147]" /> {label}
     </button>
   );
 }

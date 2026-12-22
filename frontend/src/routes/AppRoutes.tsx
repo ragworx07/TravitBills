@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 
-import { BuildingLoader } from '../components/BuildingLoader';
+import { WorkspaceLoader } from '../components/WorkspaceLoader';
 import { useAuth } from '../contexts/AuthContext';
 import { useRoleNavigation } from '../hooks/useRoleNavigation';
 import { AppLayout } from '../layouts/AppLayout';
@@ -37,7 +37,7 @@ function RoleRoute({ path, children }: { path: string; children: ReactNode }) {
   const { user } = useAuth();
   if (canAccessPath(user?.role, path)) {
     return (
-      <Suspense fallback={<BuildingLoader label="Loading workspace view" />}>
+      <Suspense fallback={<WorkspaceLoader label="Loading workspace view" />}>
         {children}
       </Suspense>
     );
@@ -58,7 +58,7 @@ function DefaultLandingRedirect() {
 
 export function AppRoutes() {
   if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('preview') === 'loader') {
-    return <BuildingLoader label="Initializing Business ERP" fullPage />;
+    return <WorkspaceLoader label="Opening your workspace" fullPage />;
   }
 
   return (
@@ -110,7 +110,7 @@ export function AppRoutes() {
             <Route
               path="/notes"
               element={
-                <Suspense fallback={<BuildingLoader label="Loading notes" />}>
+                <Suspense fallback={<WorkspaceLoader label="Loading notes" />}>
                   <NotesPage />
                 </Suspense>
               }

@@ -221,7 +221,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
         label="Organization Details",
         url="/settings/organization/details",
         menu_path="Settings → Organization Settings → Organization Details",
-        summary="Edit company name, trade name, GSTIN, PAN, address, bank details, UPI ID, invoice terms, and e-signature.",
+        summary="Edit company name, trade name, GSTIN, PAN, address, bank details, UPI ID, invoice terms, logo, and e-signature.",
         keywords=(
             "organization", "organisation", "company", "company name", "company details",
             "gstin", "pan", "bank", "bank account", "ifsc", "upi", "signature", "e-signature",

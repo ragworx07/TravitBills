@@ -204,7 +204,7 @@ export function AIGuideSpotlight() {
       {targetRect ? (
         <div
           aria-hidden="true"
-          className="ai-guide-spotlight-ring pointer-events-none fixed z-[45] rounded-2xl border-[3px] border-[#155EEF] transition-all duration-300 ease-out"
+          className="ai-guide-spotlight-ring pointer-events-none fixed z-[45] rounded-2xl border-[3px] border-[#0F2147] transition-all duration-300 ease-out"
           style={{
             top: Math.max(4, targetRect.top - PADDING),
             left: Math.max(4, targetRect.left - PADDING),
@@ -212,7 +212,7 @@ export function AIGuideSpotlight() {
             height: Math.max(24, targetRect.height + PADDING * 2),
           }}
         >
-          <span className="absolute -top-3.5 left-3 inline-flex items-center gap-1 rounded-full bg-[#155EEF] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-md">
+          <span className="absolute -top-3.5 left-3 inline-flex items-center gap-1 rounded-full bg-[#0F2147] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-md">
             <Sparkles className="h-3 w-3" />
             Here it is
           </span>
@@ -225,7 +225,7 @@ export function AIGuideSpotlight() {
         role="dialog"
         aria-modal="false"
         aria-labelledby={titleId}
-        className="ai-guide-card fixed z-[46] rounded-2xl border border-[#155EEF]/35 p-4 shadow-[0_20px_56px_rgba(15,23,42,0.28)]"
+        className="ai-guide-card fixed z-[46] rounded-2xl border border-[#0F2147]/35 p-4 shadow-[0_20px_56px_rgba(15,23,42,0.28)]"
         style={{
           top: cardStyle.top,
           left: cardStyle.left,
@@ -238,7 +238,7 @@ export function AIGuideSpotlight() {
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="inline-flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wider text-[#155EEF]">
+            <p className="inline-flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wider text-[#0F2147]">
               <MapPin className="h-3 w-3" />
               Guided Walkthrough
             </p>
@@ -263,7 +263,7 @@ export function AIGuideSpotlight() {
           <ol className="mt-3 space-y-2">
             {activeGuide.steps.map((step, index) => (
               <li key={`${step.title}-${index}`} className="flex items-start gap-2.5 text-[12.5px] leading-snug">
-                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#155EEF]/12 text-[11px] font-extrabold text-[#155EEF]">
+                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0F2147]/12 text-[11px] font-extrabold text-[#0F2147]">
                   {index + 1}
                 </span>
                 <div className="min-w-0">
@@ -281,7 +281,7 @@ export function AIGuideSpotlight() {
             ref={gotItRef}
             type="button"
             onClick={handleClose}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#155EEF] px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#1249BE] active:scale-95"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#0F2147] px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#1B3263] active:scale-95"
           >
             <Check className="h-3.5 w-3.5" />
             Got it

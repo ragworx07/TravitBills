@@ -1,16 +1,16 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { WifiOff, RefreshCw, LogIn } from 'lucide-react';
 
-import { BuildingLoader } from '../components/BuildingLoader';
+import { WorkspaceLoader } from '../components/WorkspaceLoader';
 import { useAuth } from '../contexts/AuthContext';
-import { BrandMark } from '../components/BrandMark';
+import { SnbLogo } from '../brand/SnbLogo';
 
 export function ProtectedRoute({ allowedRoles }: { allowedRoles?: string[] }) {
   const { user, token, isAuthReady, connectionError, retryBootstrap, logout } = useAuth();
   const location = useLocation();
 
   if (!isAuthReady) {
-    return <BuildingLoader label="Initializing Business ERP workspace" fullPage />;
+    return <WorkspaceLoader label="Opening your workspace" fullPage />;
   }
 
   // If initial connection to backend failed (e.g. Supabase DNS or offline) but user has token
@@ -23,7 +23,7 @@ export function ProtectedRoute({ allowedRoles }: { allowedRoles?: string[] }) {
           </div>
 
           <div className="mb-2 flex items-center justify-center gap-2">
-            <BrandMark className="h-7 w-7" />
+            <SnbLogo version="symbol" className="h-7 w-auto" title="" />
             <h2 className="text-xl font-black text-graphite">Connection Error</h2>
           </div>
 

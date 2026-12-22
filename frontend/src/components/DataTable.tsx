@@ -1,11 +1,13 @@
 import type { MouseEvent, ReactElement, ReactNode } from 'react';
 import { isValidElement, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDownAZ, ArrowUpAZ, ArrowUpDown, Calendar, ChevronRight, Layers, Printer, Search, X } from 'lucide-react';
 
-import { BUSINESS_ERP_LOGO_DATA_URI } from './BrandMark';
+import { DOCUMENT_FONT, documentFontCss } from '../brand/documentFonts';
+import { documentLogoUri, SNB_NAME } from '../brand/SnbLogo';
 import { useAuditHover } from '../contexts/AuditHoverContext';
 import { api } from '../services/api';
+import type { OrganizationSettings } from '../types/api';
 import { printHtmlDocument } from '../utils/fileActions';
 
 function parseTableDateMs(value: string): number | null {
@@ -188,6 +190,7 @@ export function DataTable({
     return [...new Map(records.filter(Boolean).map((record) => [`${record!.table_name}:${record!.record_id}`, record!])).values()];
   }, [auditRecordIds, auditRowRecords, auditTableName]);
 
+  const queryClient = useQueryClient();
   const { data: auditActors = {} } = useQuery({
     queryKey: ['audit-actors', auditRecords.map((record) => `${record.table_name}:${record.record_id}`)],
     queryFn: () => api.getAuditActors(auditRecords),
@@ -370,6 +373,7 @@ export function DataTable({
           .join('')}</tfoot>`
       : '';
 
+    const organization = queryClient.getQueryData<OrganizationSettings>(['org-settings']);
     printHtmlDocument(`
       <!doctype html>
       <html>
@@ -377,11 +381,12 @@ export function DataTable({
           <title>${escapeHtml(title)}</title>
           <style>
             * { box-sizing: border-box; }
-            body { font-family: Arial, sans-serif; padding: 10mm; color: #111827; background: #ffffff; }
+            ${documentFontCss()}
+            body { font-family: ${DOCUMENT_FONT}; padding: 10mm; color: #111827; background: #ffffff; }
             * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-            .print-header { border-bottom: 3px solid #1f2937; padding-bottom: 8px; margin-bottom: 10px; }
-            .print-brand { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 6px; min-width: 0; }
-            .print-logo { width: 92px; max-height: 54px; object-fit: contain; flex: 0 0 auto; }
+            .print-header { border-bottom: 2px solid #111111; padding-bottom: 8px; margin-bottom: 10px; }
+            .print-brand { display: flex; align-items: center; gap: 18px; margin-bottom: 10px; min-width: 0; }
+            .print-logo { width: 150px; max-height: 54px; object-fit: contain; flex: 0 0 auto; }
             .print-brand-copy { min-width: 0; }
             h1 { font-size: 18px; line-height: 1.2; margin: 0 0 3px; color: #111827; }
             .subtitle { margin: 0 0 6px; color: #475569; font-size: 10px; }
@@ -417,10 +422,10 @@ export function DataTable({
         <body>
           <header class="print-header">
             <div class="print-brand">
-              <img class="print-logo" src="${BUSINESS_ERP_LOGO_DATA_URI}" alt="Business ERP" />
+              <img class="print-logo" src="${escapeHtml(documentLogoUri(organization))}" alt="" />
               <div class="print-brand-copy">
                 <h1>${escapeHtml(title)}</h1>
-                <p class="subtitle">Filtered table printout with selected report context.</p>
+                <p class="subtitle">${escapeHtml(organization?.company_name || SNB_NAME)}</p>
               </div>
             </div>
             ${metadataHtml ? `<section class="meta-grid">${metadataHtml}</section>` : ''}

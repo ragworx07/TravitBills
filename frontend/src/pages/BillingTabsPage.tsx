@@ -133,7 +133,7 @@ export function BillingTabsPage() {
                 data-tab={id}
                 className={`group relative -mb-px flex shrink-0 items-center rounded-t-[6px] border text-[12px] ${
                   selected
-                    ? 'border-[#DDE3EC] border-b-white bg-white text-[#0F172A] shadow-[inset_0_2px_0_#1E3A8A]'
+                    ? 'border-[#DDE3EC] border-b-white bg-white text-[#0F172A] shadow-[inset_0_2px_0_#0F2147]'
                     : 'border-transparent bg-[#EEF1F5] text-[#475569] hover:bg-[#E4E8EF]'
                 }`}
               >
@@ -145,7 +145,7 @@ export function BillingTabsPage() {
                   title={`${name}${s?.number ? ` · ${s.number}` : ''}${i < 9 ? ` (Alt+${i + 1})` : ''}`}
                   className="flex max-w-[230px] items-center gap-1.5 py-2 pl-3 pr-1 text-left"
                 >
-                  <Icon className={`h-3.5 w-3.5 shrink-0 ${selected ? 'text-[#1E3A8A]' : 'text-[#94A3B8]'}`} />
+                  <Icon className={`h-3.5 w-3.5 shrink-0 ${selected ? 'text-[#0F2147]' : 'text-[#94A3B8]'}`} />
                   <span className="truncate font-semibold">{name}</span>
                   {s && s.lines > 0 && <span className="shrink-0 tabular-nums text-[11px] text-[#64748B]">{money(s.total)}</span>}
                   {s?.dirty && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#D97706]" aria-label="Not saved yet" />}
@@ -168,7 +168,7 @@ export function BillingTabsPage() {
             disabled={full}
             title={full ? `Up to ${MAX_TABS} invoices can be open` : 'New invoice tab (Alt+N)'}
             aria-label="New invoice tab"
-            className="mb-1 ml-0.5 inline-flex h-7 shrink-0 items-center gap-1 rounded-[4px] px-2 text-[12px] font-semibold text-[#1E3A8A] hover:bg-[#EEF2FF] disabled:cursor-not-allowed disabled:opacity-40"
+            className="mb-1 ml-0.5 inline-flex h-7 shrink-0 items-center gap-1 rounded-[4px] px-2 text-[12px] font-semibold text-[#0F2147] hover:bg-[#EEF0F5] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Plus className="h-4 w-4" /> New
           </button>

@@ -233,7 +233,7 @@ function customerAddress(c: Customer | null) {
 }
 
 const cellInput =
-  'h-8 w-full rounded-[3px] border border-transparent bg-transparent px-1.5 text-[12.5px] hover:border-[#CBD3DF] focus:border-[#1E3A8A] focus:bg-white focus:outline-none disabled:hover:border-transparent';
+  'h-8 w-full rounded-[3px] border border-transparent bg-transparent px-1.5 text-[12.5px] hover:border-[#CBD3DF] focus:border-[#0F2147] focus:bg-white focus:outline-none disabled:hover:border-transparent';
 
 /* ------------------------------------------------------------------ */
 /* Page                                                                */
@@ -1153,7 +1153,7 @@ export function GeneralBillingPage({
               aria-label={isQuotation ? 'Quotation number' : 'Invoice number'}
               value={billNumber}
               onChange={(e) => setBillNumber(e.target.value)}
-              className="h-7 w-[170px] rounded-[3px] border border-transparent bg-transparent px-1.5 text-[12.5px] text-[#475569] hover:border-[#CBD3DF] focus:border-[#1E3A8A] focus:bg-white focus:outline-none"
+              className="h-7 w-[170px] rounded-[3px] border border-transparent bg-transparent px-1.5 text-[12.5px] text-[#475569] hover:border-[#CBD3DF] focus:border-[#0F2147] focus:bg-white focus:outline-none"
             />
             <div
               role="group"
@@ -1175,7 +1175,7 @@ export function GeneralBillingPage({
                     aria-pressed={active}
                     onClick={() => setMode(value)}
                     title={value === 'quotation' ? 'Create a price quotation (no stock or sales effect)' : undefined}
-                    className={`inline-flex items-center gap-1 rounded-[3px] px-2.5 py-1 ${active ? 'bg-[#1E3A8A] text-white' : 'text-[#475569] hover:text-[#0F172A]'}`}
+                    className={`inline-flex items-center gap-1 rounded-[3px] px-2.5 py-1 ${active ? 'bg-[#0F2147] text-white' : 'text-[#475569] hover:text-[#0F172A]'}`}
                   >
                     {value === 'quotation' && <ClipboardList className="h-3.5 w-3.5" />}
                     {label}
@@ -1189,7 +1189,7 @@ export function GeneralBillingPage({
                   type="checkbox"
                   checked={quoteGst}
                   onChange={(e) => setQuoteGst(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-[#1E3A8A]"
+                  className="h-3.5 w-3.5 accent-[#0F2147]"
                 />
                 Include GST
               </label>
@@ -1247,7 +1247,7 @@ export function GeneralBillingPage({
       )}
 
       {held && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[#C7D2FE] bg-[#EEF2FF] px-3 py-2 text-[12px] text-[#1E3A8A]">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[#C7D2FE] bg-[#EEF0F5] px-3 py-2 text-[12px] text-[#0F2147]">
           <span className="flex min-w-0 items-center gap-2">
             <PauseCircle className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">Invoice on hold: {heldLabel}</span>
@@ -1327,7 +1327,7 @@ export function GeneralBillingPage({
                           key={c.id}
                           type="button"
                           onMouseDown={() => selectCustomer(c)}
-                          className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-[12.5px] hover:bg-[#EEF2FB]"
+                          className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-[12.5px] hover:bg-[#EEF0F5]"
                         >
                           <span className="min-w-0">
                             <span className="block truncate font-semibold text-[#0F172A]">{c.name}</span>
@@ -1347,7 +1347,7 @@ export function GeneralBillingPage({
                 <button
                   type="button"
                   onClick={() => setCustomerModalOpen(true)}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[4px] border border-[#CBD3DF] bg-white text-[#1E3A8A] hover:bg-[#EEF2FB]"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[4px] border border-[#CBD3DF] bg-white text-[#0F2147] hover:bg-[#EEF0F5]"
                   title="Add new customer"
                   aria-label="Add new customer"
                 >
@@ -1445,7 +1445,7 @@ export function GeneralBillingPage({
           <button
             type="button"
             onClick={() => setShowDispatch((v) => !v)}
-            className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#1E3A8A] hover:underline"
+            className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#0F2147] hover:underline"
           >
             {showDispatch ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
             Transport, PO date, e-Invoice &amp; Ship To
@@ -1501,7 +1501,7 @@ export function GeneralBillingPage({
                           key={p.id}
                           type="button"
                           onMouseDown={() => pickEntryProduct(p)}
-                          className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-[12.5px] hover:bg-[#EEF2FB]"
+                          className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-[12.5px] hover:bg-[#EEF0F5]"
                         >
                           <span className="min-w-0">
                             <span className="block truncate font-semibold text-[#0F172A]">{p.name}</span>
@@ -1580,7 +1580,7 @@ export function GeneralBillingPage({
               <div className="hidden sm:block" />
             )}
             <div className="col-span-2 flex gap-2 sm:col-span-1">
-              <button type="button" onClick={commitEntry} className={`${btnOutline} flex-1 border-[#1E3A8A] text-[#1E3A8A] sm:flex-none`}>
+              <button type="button" onClick={commitEntry} className={`${btnOutline} flex-1 border-[#0F2147] text-[#0F2147] sm:flex-none`}>
                 <Plus className="h-4 w-4" /> Add line
               </button>
               {canManageProduct && (
@@ -1738,7 +1738,7 @@ export function GeneralBillingPage({
                 ))}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 border-[#16213A] bg-[#F3F5F9] font-semibold text-[#0F172A]">
+                <tr className="border-t-2 border-[#0F2147] bg-[#F3F5F9] font-semibold text-[#0F172A]">
                   <td className="px-3 py-2.5" />
                   <td className="px-3 py-2.5 text-[11.5px] uppercase tracking-[0.06em]">Total</td>
                   <td />
@@ -1783,7 +1783,7 @@ export function GeneralBillingPage({
                 !isGst
                   ? 'border-[#CBD3DF] bg-[#F3F5F9] text-[#475569]'
                   : supplyType === 'inter_state'
-                    ? 'border-[#C7D2FE] bg-[#EEF2FF] text-[#3730A3]'
+                    ? 'border-[#C7D2FE] bg-[#EEF0F5] text-[#3730A3]'
                     : 'border-[#A7E3C4] bg-[#ECFDF3] text-[#166534]'
               }`}
             >
@@ -1809,7 +1809,7 @@ export function GeneralBillingPage({
                   onBlur={applyInvoiceDiscount}
                   onKeyDown={(e) => e.key === 'Enter' && applyInvoiceDiscount()}
                   placeholder="0 or 5%"
-                  className="h-7 w-24 rounded-[3px] border border-[#CBD3DF] px-2 text-right text-[12px] tabular-nums focus:border-[#1E3A8A] focus:outline-none"
+                  className="h-7 w-24 rounded-[3px] border border-[#CBD3DF] px-2 text-right text-[12px] tabular-nums focus:border-[#0F2147] focus:outline-none"
                 />
               </div>
             )}
@@ -1825,7 +1825,7 @@ export function GeneralBillingPage({
                     type="checkbox"
                     checked={autoRound}
                     onChange={(e) => setAutoRound(e.target.checked)}
-                    className="h-3.5 w-3.5 accent-[#1E3A8A]"
+                    className="h-3.5 w-3.5 accent-[#0F2147]"
                   />
                   auto
                 </span>
@@ -1834,7 +1834,7 @@ export function GeneralBillingPage({
             </div>
           </dl>
 
-          <div className="flex items-center justify-between bg-[#16213A] px-4 py-3.5 text-white">
+          <div className="flex items-center justify-between bg-[#0F2147] px-4 py-3.5 text-white">
             <span className="text-[11.5px] font-bold uppercase tracking-[0.08em]">Grand total (₹)</span>
             <span className="text-[24px] font-bold tabular-nums text-[#F2C14E]">₹ {fmt(totals.total)}</span>
           </div>
@@ -1856,7 +1856,7 @@ export function GeneralBillingPage({
                       type="button"
                       onClick={() => setPaymentMode(mode)}
                       className={`h-9 text-[12px] font-medium ${i % 3 !== 0 ? 'border-l border-[#CBD3DF]' : ''} ${i >= 3 ? 'border-t border-[#CBD3DF]' : ''} ${
-                        paymentMode === mode ? 'bg-[#1E3A8A] text-white' : 'bg-white text-[#334155] hover:bg-[#F5F7FA]'
+                        paymentMode === mode ? 'bg-[#0F2147] text-white' : 'bg-white text-[#334155] hover:bg-[#F5F7FA]'
                       }`}
                     >
                       {mode === 'Bank Transfer' ? 'Bank' : mode}
@@ -1882,7 +1882,7 @@ export function GeneralBillingPage({
                       type="button"
                       disabled={paymentMode === 'Credit'}
                       onClick={() => setAmountReceived(String(totals.total))}
-                      className="absolute right-1 top-1/2 -translate-y-1/2 rounded-[3px] px-1.5 py-0.5 text-[10.5px] font-bold text-[#1E3A8A] hover:bg-[#EEF2FB] disabled:opacity-40"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 rounded-[3px] px-1.5 py-0.5 text-[10.5px] font-bold text-[#0F2147] hover:bg-[#EEF0F5] disabled:opacity-40"
                       title="Received in full"
                     >
                       Full

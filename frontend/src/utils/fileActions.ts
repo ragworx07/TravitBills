@@ -74,6 +74,10 @@ export async function openBlob(blob: Blob, filename: string) {
   return openBlobInBrowser(blob);
 }
 
+/** Longest wait for fonts and images before the print dialog opens anyway. */
+const PRINT_READY_TIMEOUT_MS = 2500;
+
+/** Prints a full HTML document through a hidden frame, once its fonts and images have loaded. */
 export function printHtmlDocument(html: string) {
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
@@ -96,11 +100,20 @@ export function printHtmlDocument(html: string) {
   frameDocument.write(html);
   frameDocument.close();
 
-  window.setTimeout(() => {
+  let printed = false;
+  const print = () => {
+    if (printed) return;
+    printed = true;
     frameWindow.focus();
     frameWindow.print();
     window.setTimeout(() => iframe.remove(), 1000);
-  }, 150);
+  };
+  window.setTimeout(print, PRINT_READY_TIMEOUT_MS);
+  // The first layout starts the font downloads, so look at fonts.ready only after it.
+  window.setTimeout(() => {
+    const images = Array.from(frameDocument.images).map((image) => image.decode().catch(() => undefined));
+    void Promise.all([frameDocument.fonts?.ready, ...images]).then(print, print);
+  }, 50);
 
   return true;
 }
