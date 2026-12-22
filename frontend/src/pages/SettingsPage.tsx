@@ -21,6 +21,7 @@ import { useSearchParams } from 'react-router-dom';
 
 import { AppUpdateSection } from '../components/AppUpdateSection';
 import { BackupSettingsSection } from '../components/BackupSettingsSection';
+import { SampleResetSection } from '../components/SampleResetSection';
 import { SectionCard } from '../components/SectionCard';
 import { useAppearance } from '../contexts/AppearanceContext';
 import {
@@ -186,6 +187,7 @@ export function SettingsPage({ mode = 'preferences' }: { mode?: 'preferences' | 
           <p className="text-sm text-muted">Configure Google Drive / Local ZIP archives, run manual backups, and view history.</p>
         </div>
         <BackupSettingsSection />
+        <SampleResetSection />
       </div>
     );
   }
@@ -504,7 +506,12 @@ export function SettingsPage({ mode = 'preferences' }: { mode?: 'preferences' | 
         </div>
       ) : null}
 
-      {activeTab === 'backup' ? <BackupSettingsSection /> : null}
+      {activeTab === 'backup' ? (
+        <div className="space-y-6">
+          <BackupSettingsSection />
+          <SampleResetSection />
+        </div>
+      ) : null}
 
       {activeTab === 'updates' ? <AppUpdateSection /> : null}
 

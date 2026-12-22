@@ -11,8 +11,9 @@ from sqlalchemy.orm import Session
 from src.api.rest.dependencies import get_current_user, get_db, require_permission
 from src.config import config
 from src.core.services.audit_service import log_action
+from src.core.permissions import is_admin_role
 from src.core.services.backup_service import backup_service
-from src.core.services import organization_drive
+from src.core.services import organization_drive, sample_reset
 from src.data.models.postgres.user import User
 
 logger = logging.getLogger(__name__)
@@ -252,3 +253,32 @@ def download_backup_file(
         )
     except Exception:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to download backup file.")
+
+
+# Temporary: see sample_reset.py.
+class SampleResetPayload(BaseModel):
+    confirm: str
+
+
+def _require_reset_login(user: User = Depends(get_current_user)) -> User:
+    if not is_admin_role(user.role) or not sample_reset.is_kept_login(user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This login cannot reset the app.")
+    return user
+
+
+@router.get("/sample-reset")
+def preview_sample_reset(db: Session = Depends(get_db), user: User = Depends(_require_reset_login)):
+    return sample_reset.preview(db, user)
+
+
+@router.post("/sample-reset")
+def run_sample_reset(
+    payload: SampleResetPayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(_require_reset_login),
+):
+    if payload.confirm != sample_reset.CONFIRMATION:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Type RESET to confirm.")
+    result = sample_reset.run(db, user.id)
+    log_action(db, user, "delete", "all_data", 0, details="Cleared all data and loaded the sample fruit shop")
+    return result
