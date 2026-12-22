@@ -4,6 +4,7 @@ import { DOCUMENT_FONT, documentFontCss, loadDocumentFonts } from '../brand/docu
 import { SNB_NAME, snbLogoRatio, snbLogoUri } from '../brand/SnbLogo';
 import { INVOICE_COPIES, type InvoiceCopy } from '../hooks/useInvoiceCopies';
 import type { Bill, BillItem, OrganizationSettings } from '../types/api';
+import { bankAccounts } from '../utils/bankAccounts';
 import { printHtmlDocument } from '../utils/fileActions';
 import { findGstState } from '../utils/gstStates';
 import { amountToIndianRupeesWords } from '../utils/numberToWords';
@@ -424,7 +425,8 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
   const upiQr = useQrCode(upiText, 'M');
 
   const terms = (bill.terms_and_conditions || org?.default_terms || '').trim();
-  const hasBank = Boolean(org?.bank_name || org?.bank_account_no || org?.bank_ifsc || org?.upi_id);
+  const accounts = bankAccounts(org);
+  const hasBank = accounts.length > 0 || Boolean(org?.upi_id);
 
   /* ---------- Cell styles ---------- */
   const th: CSSProperties = {
@@ -797,22 +799,29 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
               <div>
                 <b>Account Name</b> {orgUpper}
               </div>
-              {(org?.bank_name || org?.bank_branch) && (
-                <div>
-                  <b>Bank</b> {[org?.bank_name, org?.bank_branch].filter(Boolean).join(', ')}
+              {accounts.map((account, i) => (
+                <div
+                  key={i}
+                  style={i ? { borderTop: HAIR, marginTop: '4px', paddingTop: '4px' } : undefined}
+                >
+                  {(account.name || account.branch) && (
+                    <div>
+                      <b>Bank</b> {[account.name, account.branch].filter(Boolean).join(', ')}
+                    </div>
+                  )}
+                  {account.accountNo && (
+                    <div>
+                      <b>A/c No.</b> {account.accountNo}
+                    </div>
+                  )}
+                  {(account.ifsc || account.type) && (
+                    <div>
+                      <Pair k="IFSC" v={account.ifsc} />
+                      <Pair k="Type" v={account.type} />
+                    </div>
+                  )}
                 </div>
-              )}
-              {org?.bank_account_no && (
-                <div>
-                  <b>A/c No.</b> {org.bank_account_no}
-                </div>
-              )}
-              {(org?.bank_ifsc || org?.bank_account_type) && (
-                <div>
-                  <Pair k="IFSC" v={org?.bank_ifsc} />
-                  <Pair k="Type" v={org?.bank_account_type} />
-                </div>
-              )}
+              ))}
               {org?.upi_id && (
                 <div>
                   <b>UPI</b> {org.upi_id}

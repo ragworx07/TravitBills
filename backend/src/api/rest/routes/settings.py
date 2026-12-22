@@ -13,6 +13,7 @@ from src.core.services.audit_service import (
 )
 from src.data.models.postgres.system_setting import SystemSetting
 from src.data.models.postgres.user import User
+from src.core.services.bank_details import BANK_ACCOUNTS, clean_bank_account
 from src.core.services.document_images import check_document_image
 
 router = APIRouter()
@@ -89,6 +90,12 @@ class OrganizationDetailsPayload(BaseModel):
     bank_account_no: str | None = ""
     bank_ifsc: str | None = ""
     bank_branch: str | None = ""
+    # Optional second account, printed under the first one.
+    bank2_name: str | None = Field(default="", max_length=100)
+    bank2_account_no: str | None = Field(default="", max_length=40)
+    bank2_ifsc: str | None = Field(default="", max_length=20)
+    bank2_branch: str | None = Field(default="", max_length=100)
+    bank2_account_type: str | None = Field(default="", max_length=30)
     upi_id: str | None = ""
     default_terms: str | None = ""
     signature_image: str | None = None
@@ -155,6 +162,12 @@ def update_organization_details(
     for field, label in (("logo_image", "logo"), ("signature_image", "signature image")):
         if data[field] != stored.get(field):
             check_document_image(data[field], label)
+    # An app version that does not know the second account must not erase it.
+    for field in BANK_ACCOUNTS["Second bank account"]:
+        if field not in payload.model_fields_set:
+            data[field] = stored.get(field) or ""
+    for label, fields in BANK_ACCOUNTS.items():
+        clean_bank_account(data, stored, label, fields)
     if not setting:
         setting = SystemSetting(key=ORG_DETAILS_KEY, value=data)
         db.add(setting)

@@ -33,6 +33,11 @@ const EMPTY_ORG: OrganizationSettings = {
   bank_account_no: '',
   bank_ifsc: '',
   bank_branch: '',
+  bank2_name: '',
+  bank2_account_no: '',
+  bank2_ifsc: '',
+  bank2_branch: '',
+  bank2_account_type: '',
   upi_id: '',
   default_terms: '',
   signature_image: '',
@@ -45,6 +50,28 @@ const EMPTY_ORG: OrganizationSettings = {
   signatory_name: '',
   signatory_designation: '',
 };
+
+/** Empty or a valid IFSC: four letters, a zero, then six letters or digits. */
+const isIfsc = (value: string) => /^([A-Z]{4}0[A-Z0-9]{6})?$/.test(value.trim());
+
+const BANK_FORMS = [
+  {
+    title: 'Bank Account',
+    name: 'bank_name',
+    accountNo: 'bank_account_no',
+    ifsc: 'bank_ifsc',
+    branch: 'bank_branch',
+    type: 'bank_account_type',
+  },
+  {
+    title: 'Second Bank Account (optional)',
+    name: 'bank2_name',
+    accountNo: 'bank2_account_no',
+    ifsc: 'bank2_ifsc',
+    branch: 'bank2_branch',
+    type: 'bank2_account_type',
+  },
+] as const;
 
 export function OrganizationDetailsPage() {
   const { user } = useAuth();
@@ -246,73 +273,82 @@ export function OrganizationDetailsPage() {
               ))}
             </div>
 
+            {BANK_FORMS.map((bank) => {
+              const ifsc = form[bank.ifsc] || '';
+              return (
+                <div key={bank.title} className="border-t border-line pt-4">
+                  <h3 className="mb-3 text-sm font-extrabold text-graphite">{bank.title}</h3>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {(
+                      [
+                        [bank.name, 'Bank Name'],
+                        [bank.branch, 'Branch'],
+                        [bank.accountNo, 'Account Number'],
+                      ] as const
+                    ).map(([field, label]) => (
+                      <div key={field}>
+                        <label htmlFor={field} className="mb-1 block text-xs font-bold text-graphite">{label}</label>
+                        <input
+                          id={field}
+                          type="text"
+                          inputMode={label === 'Account Number' ? 'numeric' : undefined}
+                          disabled={!canEdit}
+                          value={form[field] || ''}
+                          onChange={(e) => setForm({ ...form, [field]: e.target.value })}
+                          className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                        />
+                      </div>
+                    ))}
+                    <div>
+                      <label htmlFor={bank.ifsc} className="mb-1 block text-xs font-bold text-graphite">IFSC Code</label>
+                      <input
+                        id={bank.ifsc}
+                        type="text"
+                        disabled={!canEdit}
+                        value={ifsc}
+                        onChange={(e) => setForm({ ...form, [bank.ifsc]: e.target.value.toUpperCase() })}
+                        className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm uppercase disabled:bg-slate-100"
+                      />
+                      {!isIfsc(ifsc) && (
+                        <p className="mt-1 text-[11px] font-semibold text-red-700">
+                          An IFSC has 11 characters: four letters, a zero, then six more.
+                        </p>
+                      )}
+                    </div>
+                    <div>
+                      <label htmlFor={bank.type} className="mb-1 block text-xs font-bold text-graphite">Account Type</label>
+                      <select
+                        id={bank.type}
+                        disabled={!canEdit}
+                        value={form[bank.type] || ''}
+                        onChange={(e) => setForm({ ...form, [bank.type]: e.target.value })}
+                        className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                      >
+                        <option value="">Not shown</option>
+                        <option value="Current">Current</option>
+                        <option value="Savings">Savings</option>
+                        <option value="Cash Credit">Cash Credit</option>
+                        <option value="Overdraft">Overdraft</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+
             <div className="border-t border-line pt-4">
-              <h3 className="mb-3 text-sm font-extrabold text-graphite">Bank & UPI Details</h3>
+              <h3 className="mb-3 text-sm font-extrabold text-graphite">UPI</h3>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-graphite">Bank Name</label>
+                  <label htmlFor="upi_id" className="mb-1 block text-xs font-bold text-graphite">UPI ID</label>
                   <input
-                    type="text"
-                    disabled={!canEdit}
-                    value={form.bank_name || ''}
-                    onChange={(e) => setForm({ ...form, bank_name: e.target.value })}
-                    className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-graphite">Account Number</label>
-                  <input
-                    type="text"
-                    disabled={!canEdit}
-                    value={form.bank_account_no || ''}
-                    onChange={(e) => setForm({ ...form, bank_account_no: e.target.value })}
-                    className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-graphite">IFSC Code</label>
-                  <input
-                    type="text"
-                    disabled={!canEdit}
-                    value={form.bank_ifsc || ''}
-                    onChange={(e) => setForm({ ...form, bank_ifsc: e.target.value.toUpperCase() })}
-                    className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm uppercase disabled:bg-slate-100"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-graphite">Branch</label>
-                  <input
-                    type="text"
-                    disabled={!canEdit}
-                    value={form.bank_branch || ''}
-                    onChange={(e) => setForm({ ...form, bank_branch: e.target.value })}
-                    className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-graphite">UPI ID</label>
-                  <input
+                    id="upi_id"
                     type="text"
                     disabled={!canEdit}
                     value={form.upi_id || ''}
                     onChange={(e) => setForm({ ...form, upi_id: e.target.value })}
                     className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
                   />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-graphite">Account Type</label>
-                  <select
-                    disabled={!canEdit}
-                    value={form.bank_account_type || ''}
-                    onChange={(e) => setForm({ ...form, bank_account_type: e.target.value })}
-                    className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
-                  >
-                    <option value="">Not shown</option>
-                    <option value="Current">Current</option>
-                    <option value="Savings">Savings</option>
-                    <option value="Cash Credit">Cash Credit</option>
-                    <option value="Overdraft">Overdraft</option>
-                  </select>
                 </div>
               </div>
               <p className="mt-2 text-xs text-slate-500">With a UPI ID set, the invoice prints a scan-to-pay QR code for the invoice amount.</p>
@@ -344,14 +380,16 @@ export function OrganizationDetailsPage() {
 
             <div className="grid grid-cols-1 gap-4 border-t border-line pt-4 lg:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-bold text-graphite">Default Terms & Conditions</label>
+                <label htmlFor="default_terms" className="mb-1 block text-xs font-bold text-graphite">Default Terms & Conditions</label>
                 <textarea
-                  rows={3}
+                  id="default_terms"
+                  rows={7}
                   disabled={!canEdit}
                   value={form.default_terms}
                   onChange={(e) => setForm({ ...form, default_terms: e.target.value })}
                   className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
                 />
+                <p className="mt-1 text-[11px] text-muted">Put each term on its own line. They print on every invoice that has no terms of its own.</p>
               </div>
 
               {(

@@ -231,7 +231,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
         details=("These details appear automatically on printed GST Tax Invoices and Non-GST Receipts."),
         steps=(
             GuideStep("Open Organization Details", "Go to Settings → Organization Settings → Organization Details."),
-            GuideStep("Update business profile", "Enter company name, GSTIN, PAN, state, address, bank/UPI details, and default terms."),
+            GuideStep("Update business profile", "Enter company name, GSTIN, PAN, state, address, up to two bank accounts, UPI ID, and default terms."),
             GuideStep("Save profile", "Save changes so all new invoices reflect the updated header and payment details."),
         ),
     ),
