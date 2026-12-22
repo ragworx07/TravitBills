@@ -9,10 +9,11 @@ import {
   Plus,
   Printer,
   Search,
+  Truck,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 import { downloadInvoicePdf, InvoicePDF, printInvoiceElement } from '../components/InvoicePDF';
 import { PaymentsToReverse } from '../components/PaymentsToReverse';
@@ -23,6 +24,7 @@ import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { api } from '../services/api';
 import type { Bill } from '../types/api';
 import { hasPermission } from '../utils/access';
+import { canMakeChallan, challanFromBillPath } from '../utils/challans';
 import { getApiErrorMessage } from '../utils/errors';
 import { formatDate, localDateKey } from '../utils/format';
 
@@ -36,6 +38,7 @@ function money(val: number | undefined | null) {
 export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 'billing' | 'finance' }) {
   const { user } = useAuth();
   const notify = useNotify();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState('');
@@ -455,6 +458,17 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
                             >
                               <Eye className="h-4 w-4" />
                             </button>
+                            {canCreate && canMakeChallan(bill) && (
+                              <button
+                                type="button"
+                                onClick={() => navigate(challanFromBillPath(bill.id))}
+                                className="rounded-lg p-1.5 text-graphite hover:bg-sand/60"
+                                title="Make delivery challan"
+                                aria-label={`Make delivery challan from ${bill.bill_number}`}
+                              >
+                                <Truck className="h-4 w-4" />
+                              </button>
+                            )}
                             {canPay && bill.status !== 'cancelled' && Number(bill.balance_amount) > 0 && (
                               <button
                                 type="button"
@@ -544,6 +558,15 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
                       <Download className="h-3.5 w-3.5" /> Download PDF
                     </button>
                   </>
+                )}
+                {canCreate && canMakeChallan(selectedBill) && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(challanFromBillPath(selectedBill.id))}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-bold text-graphite hover:bg-sand/40"
+                  >
+                    <Truck className="h-3.5 w-3.5" /> Make delivery challan
+                  </button>
                 )}
                 <button
                   type="button"

@@ -13,6 +13,7 @@ from src.api.rest.dependencies import (
 )
 from src.core.services.audit_service import log_action
 from src.core.services.calculation_service import calculate_document_totals, q2, to_decimal
+from src.core.services.challan_billing import mark_challan_invoiced, reopen_challans_for_bill
 from src.core.services.inventory_service import (
     allow_negative_stock,
     apply_stock_movement,
@@ -570,6 +571,8 @@ def create_bill(
         source_quotation.status = "converted"
         source_quotation.converted_bill_id = bill.id
         db.add(source_quotation)
+    if payload.source_challan_id:
+        mark_challan_invoiced(db, payload.source_challan_id, bill)
 
     db.commit()
     db.refresh(bill)
@@ -730,6 +733,7 @@ def cancel_bill(
             created_by_id=user.id,
         )
 
+    reopen_challans_for_bill(db, bill.id)
     bill.cancelled_at = datetime.utcnow()
     bill.cancel_reason = payload.reason
     bill.status = "cancelled"

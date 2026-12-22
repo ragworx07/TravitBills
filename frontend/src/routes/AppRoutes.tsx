@@ -13,6 +13,8 @@ const AISearchPage = lazy(() => import('../pages/AISearchPage').then((m) => ({ d
 const ExpensesPage = lazy(() => import('../pages/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
 const LetterPadPage = lazy(() => import('../pages/LetterPadPage').then((m) => ({ default: m.LetterPadPage })));
 const QuotationsPage = lazy(() => import('../pages/QuotationsPage').then((m) => ({ default: m.QuotationsPage })));
+const DeliveryChallansPage = lazy(() => import('../pages/DeliveryChallansPage').then((m) => ({ default: m.DeliveryChallansPage })));
+const ChallanEditorPage = lazy(() => import('../pages/ChallanEditorPage').then((m) => ({ default: m.ChallanEditorPage })));
 const AllBillsPage = lazy(() => import('../pages/AllBillsPage').then((m) => ({ default: m.AllBillsPage })));
 const FinanceAnalyticsPage = lazy(() => import('../pages/FinanceAnalyticsPage').then((m) => ({ default: m.FinanceAnalyticsPage })));
 const FinanceDashboardPage = lazy(() => import('../pages/FinanceDashboardPage').then((m) => ({ default: m.FinanceDashboardPage })));
@@ -73,6 +75,9 @@ export function AppRoutes() {
             {/* Section 1: Billing */}
             <Route path="/billing" element={<RoleRoute path="/billing"><BillingTabsPage /></RoleRoute>} />
             <Route path="/billing/quotations" element={<RoleRoute path="/billing/quotations"><QuotationsPage /></RoleRoute>} />
+            <Route path="/billing/challans" element={<RoleRoute path="/billing/challans"><DeliveryChallansPage /></RoleRoute>} />
+            <Route path="/billing/challans/new" element={<RoleRoute path="/billing/challans"><ChallanEditorPage key="new" /></RoleRoute>} />
+            <Route path="/billing/challans/:challanId/edit" element={<RoleRoute path="/billing/challans"><ChallanEditorPage key="edit" /></RoleRoute>} />
             <Route path="/billing/letter-pad" element={<RoleRoute path="/billing/letter-pad"><LetterPadPage /></RoleRoute>} />
             <Route path="/billing/all-bills" element={<RoleRoute path="/billing/all-bills"><AllBillsPage contextSection="billing" /></RoleRoute>} />
 

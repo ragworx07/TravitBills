@@ -8,6 +8,7 @@ from src.api.rest.routes import (
     chat,
     chatbot,
     clients,
+    delivery_challans,
     finance,
     health,
     material_master,
@@ -28,6 +29,7 @@ api_router.include_router(settings.router, prefix="/settings", tags=["settings"]
 # Section 1: Billing
 api_router.include_router(billing.router, prefix="/billing", tags=["billing"])
 api_router.include_router(quotations.router, prefix="/quotations", tags=["quotations"])
+api_router.include_router(delivery_challans.router, prefix="/delivery-challans", tags=["delivery-challans"])
 api_router.include_router(letters.router, prefix="/letters", tags=["letters"])
 api_router.include_router(clients.router, prefix="/clients", tags=["customers"])
 

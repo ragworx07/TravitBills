@@ -3,6 +3,7 @@ from .audit_log import *  # noqa: F401,F403
 from .bill import *  # noqa: F401,F403
 from .bill_payment import *  # noqa: F401,F403
 from .client import *  # noqa: F401,F403
+from .delivery_challan import *  # noqa: F401,F403
 from .enums import *  # noqa: F401,F403
 from .expense_log import *  # noqa: F401,F403
 from .expense_master import *  # noqa: F401,F403

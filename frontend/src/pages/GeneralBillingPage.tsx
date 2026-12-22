@@ -11,6 +11,7 @@ import {
   Printer,
   Search,
   Trash2,
+  Truck,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -24,8 +25,9 @@ import { btnOutline, btnPrimary, Card, Field, inputCls, readOnlyCls } from '../c
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
 import { api } from '../services/api';
-import type { Bill, BillDocType, BillInput, Customer, Product, Quotation, SupplyType } from '../types/api';
+import type { Bill, BillDocType, BillInput, Challan, Customer, Product, Quotation, SupplyType } from '../types/api';
 import { hasPermission } from '../utils/access';
+import { canMakeChallan, challanFromBillPath, customerStreet } from '../utils/challans';
 import { getApiErrorMessage } from '../utils/errors';
 import { addDaysToDateKey, localDateKey } from '../utils/format';
 import { findGstState, GST_STATES, sameState } from '../utils/gstStates';
@@ -82,9 +84,11 @@ interface HeldInvoice {
   /** Kept only in an open tab's draft: the quotation it edits or bills. */
   editingQuotation?: LinkedQuotation | null;
   sourceQuotation?: LinkedQuotation | null;
+  /** Kept only in an open tab's draft: the delivery challan it bills. */
+  sourceChallan?: LinkedQuotation | null;
 }
 
-/** A quotation linked to the form: being edited, or being turned into an invoice. */
+/** A quotation or challan linked to the form: being edited, or being turned into an invoice. */
 interface LinkedQuotation {
   id: number;
   number: string;
@@ -225,6 +229,42 @@ function dispatchFromPayload(p: BillInput): DispatchForm {
   };
 }
 
+/** A delivery challan as an invoice entry, so it loads into the form the same way as a quotation. */
+function billInputFromChallan(c: Challan, customer?: Customer): BillInput {
+  const d = c.document;
+  // The invoice bills the customer's own address, so goods sent anywhere else need a Ship To.
+  const sentElsewhere =
+    d.client_id && !(customer && customerStreet(customer) === (d.consignee_address || '') && (customer.city || '') === (d.consignee_city || ''));
+  return {
+    is_gst: d.charge_gst,
+    client_id: d.client_id,
+    bill_date: d.challan_date,
+    client_name: d.consignee_name,
+    party_gstin: d.consignee_gstin,
+    place_of_supply: d.consignee_state,
+    supply_type: d.supply_type,
+    billing_address: d.consignee_address,
+    billing_city: d.consignee_city,
+    billing_pincode: d.consignee_pincode,
+    billing_state: d.consignee_state,
+    ...(sentElsewhere && {
+      shipping_name: d.consignee_name,
+      shipping_address: d.consignee_address,
+      shipping_city: d.consignee_city,
+      shipping_pincode: d.consignee_pincode,
+      shipping_state: d.consignee_state,
+      shipping_gstin: d.consignee_gstin,
+    }),
+    transport_name: [d.transport_mode, d.transporter_name].filter(Boolean).join(' · ') || null,
+    vehicle_number: d.vehicle_number,
+    eway_bill_no: d.eway_bill_no,
+    reference_no: d.order_ref_no,
+    po_date: d.order_date,
+    notes: `Against delivery challan ${c.challan_number}`,
+    items: d.items.map(({ amount: _amount, remarks: _remarks, ...item }) => item),
+  };
+}
+
 function customerAddress(c: Customer | null) {
   if (!c) return '';
   return [c.address_line1, c.address_line2, c.city, c.state && c.pincode ? `${c.state} – ${c.pincode}` : c.state || c.pincode]
@@ -283,6 +323,7 @@ export function GeneralBillingPage({
   const [quoteGst, setQuoteGst] = useState(true);
   const [editingQuotation, setEditingQuotation] = useState<LinkedQuotation | null>(null);
   const [sourceQuotation, setSourceQuotation] = useState<LinkedQuotation | null>(null);
+  const [sourceChallan, setSourceChallan] = useState<LinkedQuotation | null>(null);
   const [billNumber, setBillNumber] = useState('');
   const [billDate, setBillDate] = useState(localDateKey());
   const [terms, setTerms] = useState(''); // '' none, number of days, or 'custom'
@@ -404,6 +445,33 @@ export function GeneralBillingPage({
     setSearchParams({}, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkedQuotation, quotationParam]);
+
+  /* Bill a delivery challan from the Delivery Challans page: ?challan=<id> */
+  const challanParam = active ? Number(searchParams.get('challan')) || 0 : 0;
+  const { data: linkedChallan } = useQuery({
+    queryKey: ['challan', challanParam],
+    queryFn: () => api.getChallan(challanParam),
+    enabled: challanParam > 0,
+    refetchOnMount: true,
+  });
+  useEffect(() => {
+    if (!linkedChallan || linkedChallan.id !== challanParam) return;
+    if (linkedChallan.status !== 'open') {
+      notify.warning(`Delivery challan ${linkedChallan.challan_number} is already ${linkedChallan.status === 'cancelled' ? 'cancelled' : `billed on ${linkedChallan.converted_bill_number || 'an invoice'}`}.`);
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    if (busyWithOtherWork()) {
+      onNeedFreshTab?.();
+      return;
+    }
+    const { id, challan_number: number, document } = linkedChallan;
+    const customer = customers.find((c) => c.id === document.client_id);
+    loadEntry(billInputFromChallan(linkedChallan, customer), { isGst: document.charge_gst, createdAt: linkedChallan.created_at });
+    setSourceChallan({ id, number });
+    setSearchParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedChallan, challanParam]);
 
   useEffect(() => {
     if (terms === '') setDueDate('');
@@ -642,12 +710,20 @@ export function GeneralBillingPage({
 
   /** Fills the form from a saved quotation, to edit it or to turn it into an invoice. */
   function loadQuotation(q: Quotation, mode: 'edit' | 'convert') {
-    const p = q.payload;
+    const converting = mode === 'convert';
+    loadEntry(q.payload, { isGst: q.is_gst, createdAt: q.created_at, asQuotation: !converting });
+    const link = { id: q.id, number: q.quotation_number };
+    setEditingQuotation(converting ? null : link);
+    setSourceQuotation(converting ? link : null);
+  }
+
+  /** Fills the form from a saved entry. A new invoice gets today's date and no due date. */
+  function loadEntry(p: BillInput, { isGst: gst, createdAt, asQuotation = false }: { isGst: boolean; createdAt: string; asQuotation?: boolean }) {
     const customer =
       customers.find((c) => c.id === p.client_id) ??
       ({
         id: p.client_id ?? 0,
-        name: p.client_name || q.client_name,
+        name: p.client_name,
         company_name: p.company_name,
         phone: p.billing_phone || '',
         gst_number: p.party_gstin,
@@ -659,19 +735,19 @@ export function GeneralBillingPage({
         credit_limit: 0,
         payment_terms_days: 0,
         active: true,
-        created_at: q.created_at,
+        created_at: createdAt,
       } as Customer);
-    const converting = mode === 'convert';
-    setIsQuotation(!converting);
-    setQuoteGst(q.is_gst);
-    if (converting) setDocType(q.is_gst ? 'gst_tax_invoice' : 'non_gst_bill');
-    setEditingQuotation(converting ? null : { id: q.id, number: q.quotation_number });
-    setSourceQuotation(converting ? { id: q.id, number: q.quotation_number } : null);
+    setIsQuotation(asQuotation);
+    setQuoteGst(gst);
+    if (!asQuotation) setDocType(gst ? 'gst_tax_invoice' : 'non_gst_bill');
+    setEditingQuotation(null);
+    setSourceQuotation(null);
+    setSourceChallan(null);
     setSelectedCustomer(customer);
     setCustomerSearch(customer.name);
-    setBillDate(converting ? localDateKey() : p.bill_date);
-    setTerms(!converting && p.due_date ? 'custom' : '');
-    setDueDate(!converting && p.due_date ? p.due_date : '');
+    setBillDate(asQuotation ? p.bill_date : localDateKey());
+    setTerms(asQuotation && p.due_date ? 'custom' : '');
+    setDueDate(asQuotation && p.due_date ? p.due_date : '');
     setPlaceOfSupply(p.place_of_supply || orgState);
     setSupplyType(p.supply_type === 'inter_state' ? 'inter_state' : 'intra_state');
     setInvoiceDiscount(Number(p.invoice_discount_amount || 0));
@@ -706,6 +782,7 @@ export function GeneralBillingPage({
   function resetForm() {
     setEditingQuotation(null);
     setSourceQuotation(null);
+    setSourceChallan(null);
     setLines([]);
     setSelectedCustomer(null);
     setCustomerSearch('');
@@ -763,6 +840,7 @@ export function GeneralBillingPage({
   function applySnapshot(s: HeldInvoice) {
     setEditingQuotation(s.editingQuotation ?? null);
     setSourceQuotation(s.sourceQuotation ?? null);
+    setSourceChallan(s.sourceChallan ?? null);
     setDocType(s.docType);
     setIsQuotation(Boolean(s.isQuotation));
     setQuoteGst(s.quoteGst ?? true);
@@ -789,7 +867,7 @@ export function GeneralBillingPage({
   function resumeHeld() {
     if (!held) return;
     if (isDirty && !window.confirm('Replace the invoice you are working on with the one on hold?')) return;
-    applySnapshot({ ...held, editingQuotation: null, sourceQuotation: null });
+    applySnapshot({ ...held, editingQuotation: null, sourceQuotation: null, sourceChallan: null });
     discardHeld();
   }
 
@@ -812,10 +890,10 @@ export function GeneralBillingPage({
   useEffect(() => {
     if (!tabId) return undefined;
     const t = window.setTimeout(() => {
-      if (isDirty || editingQuotation || sourceQuotation) {
+      if (isDirty || editingQuotation || sourceQuotation || sourceChallan) {
         window.localStorage.setItem(
           TAB_DRAFT_PREFIX + tabId,
-          JSON.stringify({ ...makeSnapshot(), editingQuotation, sourceQuotation }),
+          JSON.stringify({ ...makeSnapshot(), editingQuotation, sourceQuotation, sourceChallan }),
         );
       } else {
         clearTabDraft(tabId);
@@ -845,6 +923,7 @@ export function GeneralBillingPage({
     dispatch,
     editingQuotation,
     sourceQuotation,
+    sourceChallan,
   ]);
 
   const summaryCustomer = selectedCustomer?.company_name || selectedCustomer?.name || '';
@@ -985,15 +1064,20 @@ export function GeneralBillingPage({
         doc_type: docType,
         initial_paid_amount: received,
         source_quotation_id: sourceQuotation?.id,
+        source_challan_id: sourceChallan?.id,
       }),
     onSuccess: (created, { andPrint }) => {
       notify.success(
-        `Saved ${created.is_gst ? 'tax invoice' : 'bill'} ${created.bill_number}${sourceQuotation ? ` from quotation ${sourceQuotation.number}` : ''}.`,
+        `Saved ${created.is_gst ? 'tax invoice' : 'bill'} ${created.bill_number}${sourceQuotation ? ` from quotation ${sourceQuotation.number}` : ''}${sourceChallan ? ` for delivery challan ${sourceChallan.number}` : ''}.`,
       );
       setViewer({ bill: created, preview: false });
       if (andPrint) setPendingPrint(created.bill_number);
       resetForm();
       if (sourceQuotation) void queryClient.invalidateQueries({ queryKey: ['quotations'] });
+      if (sourceChallan) {
+        void queryClient.invalidateQueries({ queryKey: ['challans'] });
+        void queryClient.invalidateQueries({ queryKey: ['challan', sourceChallan.id] });
+      }
       for (const key of [
         'products-active',
         'products-list',
@@ -1186,6 +1270,14 @@ export function GeneralBillingPage({
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={() => navigate('/billing/challans/new')}
+                title="Make a delivery challan (no stock or sales effect until it is invoiced). For a saved invoice, use All Bills."
+                className="inline-flex items-center gap-1 rounded-[3px] px-2.5 py-1 text-[#475569] hover:text-[#0F172A]"
+              >
+                <Truck className="h-3.5 w-3.5" /> Delivery challan
+              </button>
             </div>
             {isQuotation && (
               <label className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#475569]">
@@ -1203,6 +1295,9 @@ export function GeneralBillingPage({
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={btnOutline} onClick={() => navigate('/billing/quotations')}>
             <ClipboardList className="h-4 w-4" /> Quotations
+          </button>
+          <button type="button" className={btnOutline} onClick={() => navigate('/billing/challans')}>
+            <Truck className="h-4 w-4" /> Challans
           </button>
           <button type="button" className={btnOutline} onClick={preview}>
             <Eye className="h-4 w-4" /> Preview
@@ -1232,6 +1327,21 @@ export function GeneralBillingPage({
                 quotation will be marked as converted.
               </span>
             )}
+          </span>
+          <button type="button" onClick={cancelInvoice} className="shrink-0 font-semibold underline">
+            Start a new one instead
+          </button>
+        </div>
+      )}
+
+      {sourceChallan && !isQuotation && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[#A7E3C4] bg-[#ECFDF3] px-3 py-2 text-[12px] text-[#166534]">
+          <span className="flex min-w-0 items-center gap-2">
+            <Truck className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              Billing delivery challan <b>{sourceChallan.number}</b>. Check prices and stock, then save. Stock is reduced now, and the
+              challan will be marked as invoiced.
+            </span>
           </span>
           <button type="button" onClick={cancelInvoice} className="shrink-0 font-semibold underline">
             Start a new one instead
@@ -1995,6 +2105,11 @@ export function GeneralBillingPage({
                       <Download className="h-4 w-4" /> PDF
                     </button>
                   </>
+                )}
+                {!viewer.preview && canCreateBill && canMakeChallan(viewer.bill) && (
+                  <button type="button" className={btnOutline} onClick={() => navigate(challanFromBillPath(viewer.bill.id))}>
+                    <Truck className="h-4 w-4" /> Make delivery challan
+                  </button>
                 )}
                 <button type="button" onClick={() => setViewer(null)} className="rounded p-1.5 text-[#64748B] hover:bg-[#F1F5F9]" aria-label="Close">
                   <X className="h-5 w-5" />

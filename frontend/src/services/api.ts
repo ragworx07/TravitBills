@@ -14,6 +14,9 @@ import type {
   BusinessExpenseInput,
   ExpenseFilters,
   ExpenseSummary,
+  Challan,
+  ChallanDraft,
+  ChallanInput,
   ChatMessage,
   Customer,
   CustomerLedgerSummaryItem,
@@ -26,6 +29,7 @@ import type {
   NoteAttachment,
   OrganizationSettings,
   PagedBillsResponse,
+  PagedChallansResponse,
   Product,
   ProfitLossResponse,
   PurchaseBill,
@@ -148,6 +152,20 @@ export const api = {
     (await http.put<Quotation>(`/quotations/${quotationId}`, payload)).data,
   cancelQuotation: async (quotationId: number, reason: string) =>
     (await http.post<Quotation>(`/quotations/${quotationId}/cancel`, { reason })).data,
+
+  // Delivery challans (goods sent out: no stock or sales effect until an invoice is made)
+  getNextChallanNumber: async () =>
+    (await http.get<{ challan_number: string }>('/delivery-challans/next-number')).data,
+  getChallans: async (params: { search?: string; status_filter?: string; page: number; page_size: number }) =>
+    (await http.get<PagedChallansResponse>('/delivery-challans', { params })).data,
+  getChallan: async (challanId: number) => (await http.get<Challan>(`/delivery-challans/${challanId}`)).data,
+  getChallanDraftFromBill: async (billId: number) =>
+    (await http.get<ChallanDraft>(`/delivery-challans/from-bill/${billId}`)).data,
+  createChallan: async (payload: ChallanInput & { source_bill_id?: number }) => (await http.post<Challan>('/delivery-challans', payload)).data,
+  updateChallan: async (challanId: number, payload: ChallanInput) =>
+    (await http.put<Challan>(`/delivery-challans/${challanId}`, payload)).data,
+  cancelChallan: async (challanId: number, reason: string) =>
+    (await http.post<Challan>(`/delivery-challans/${challanId}/cancel`, { reason })).data,
 
   // Letter Pad (letters on the company letterhead; no accounting effect)
   getNextLetterNumber: async () => (await http.get<{ letter_number: string }>('/letters/next-number')).data,

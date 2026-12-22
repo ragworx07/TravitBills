@@ -325,6 +325,8 @@ export interface BillInput extends BillDispatchDetails {
   initial_paid_amount?: number;
   /** Set when this invoice is made from a quotation; the quotation is then marked converted. */
   source_quotation_id?: number | null;
+  /** Set when this invoice bills a delivery challan; the challan is then marked invoiced. */
+  source_challan_id?: number | null;
   items: BillItemInput[];
 }
 
@@ -346,6 +348,96 @@ export interface Quotation {
   payload: BillInput;
   document: Bill;
   created_at: string;
+}
+
+export type ChallanReason = 'job_work' | 'supply_on_approval' | 'sale' | 'sales_return' | 'repair_service' | 'others';
+/** `with_invoice`: made from an invoice, so its goods are already billed. */
+export type ChallanStatus = 'open' | 'invoiced' | 'with_invoice' | 'cancelled';
+
+export interface ChallanItemInput {
+  product_id?: number | null;
+  description: string;
+  hsn_code: string;
+  unit: string;
+  quantity: number;
+  rate: number;
+  tax_rate: number;
+  remarks: string;
+}
+
+export interface ChallanInput {
+  /** Leave out to get the next free number. */
+  challan_number?: string | null;
+  challan_date: string;
+  order_ref_no?: string | null;
+  order_date?: string | null;
+  client_id?: number | null;
+  consignee_name: string;
+  consignee_address?: string | null;
+  consignee_city?: string | null;
+  consignee_pincode?: string | null;
+  consignee_state?: string | null;
+  consignee_gstin?: string | null;
+  reason: ChallanReason;
+  reason_other?: string | null;
+  transport_mode?: string | null;
+  vehicle_number?: string | null;
+  transporter_name?: string | null;
+  lr_number?: string | null;
+  eway_bill_no?: string | null;
+  /** Local date and time, e.g. 2026-12-22T14:30. */
+  removal_at?: string | null;
+  charge_gst: boolean;
+  supply_type: SupplyType;
+  remarks?: string | null;
+  items: ChallanItemInput[];
+}
+
+/** An invoice turned into a challan entry, not saved yet. */
+export interface ChallanDraft {
+  bill_id: number;
+  bill_number: string;
+  draft: ChallanInput;
+  existing_challans: string[];
+  services_left_out: string[];
+}
+
+/** The saved challan with the amounts calculated by the server. */
+export interface ChallanDocumentData extends ChallanInput {
+  challan_number: string;
+  items: Array<ChallanItemInput & { amount: number }>;
+  taxable_amount: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  igst_amount: number;
+  total_amount: number;
+}
+
+export interface ChallanListItem {
+  id: number;
+  challan_number: string;
+  challan_date: string;
+  order_ref_no?: string | null;
+  consignee_name: string;
+  reason: ChallanReason;
+  total_amount: number;
+  status: ChallanStatus;
+  converted_bill_id?: number | null;
+  converted_bill_number?: string | null;
+}
+
+export interface Challan extends ChallanListItem {
+  document: ChallanDocumentData;
+  created_at: string;
+}
+
+export interface PagedChallansResponse {
+  items: ChallanListItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  open_count: number;
+  open_value: number;
 }
 
 export interface Bill extends BillDispatchDetails {
@@ -746,6 +838,7 @@ export interface GeneralSettings {
   credit_note_prefix: string;
   purchase_prefix: string;
   quotation_prefix?: string;
+  challan_prefix?: string;
   letter_prefix?: string;
   default_bill_type: 'gst_tax_invoice' | 'non_gst_bill';
   default_tax_rate: number;
