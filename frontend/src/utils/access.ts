@@ -240,6 +240,7 @@ const CUSTOM_ROLES_STORAGE_KEY = 'cido_custom_roles_v2';
 export const routeRequiredPermissions: Array<{ match: string; anyOf: PermissionKey[] }> = [
   { match: '/billing/all-bills', anyOf: ['tab_all_bills'] },
   { match: '/billing/quotations', anyOf: ['tab_billing', 'tab_all_bills'] },
+  { match: '/billing/challans', anyOf: ['tab_billing', 'tab_all_bills'] },
   { match: '/billing/letter-pad', anyOf: ['tab_billing', 'tab_all_bills'] },
   { match: '/billing', anyOf: ['tab_billing'] },
   { match: '/inventory/products', anyOf: ['tab_products', 'tab_inventory'] },

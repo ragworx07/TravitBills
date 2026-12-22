@@ -77,6 +77,8 @@ class BillCreate(BillBase):
     initial_paid_amount: float = Field(default=0, ge=0)
     # Set when the invoice is created from a quotation; marks that quotation as converted.
     source_quotation_id: int | None = None
+    # Set when the invoice bills the goods of a delivery challan; marks that challan as invoiced.
+    source_challan_id: int | None = None
     items: list[BillItemBase] = Field(min_length=1)
 
 

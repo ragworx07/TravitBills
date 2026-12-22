@@ -58,6 +58,7 @@ DEFAULT_GENERAL_SETTINGS = {
     "credit_note_prefix": "CN",
     "purchase_prefix": "PB",
     "quotation_prefix": "QTN",
+    "challan_prefix": "DC",
     "letter_prefix": "LTR",
     "default_bill_type": "gst_tax_invoice",
     "default_tax_rate": 18.0,
@@ -106,6 +107,8 @@ class GeneralSettingsPayload(BaseModel):
     credit_note_prefix: str = Field(default="CN", min_length=1, max_length=15)
     purchase_prefix: str = Field(default="PB", min_length=1, max_length=15)
     quotation_prefix: str = Field(default="QTN", min_length=1, max_length=15)
+    # Short, so that DC-2026-0001 stays within the 16 characters Rule 55 allows.
+    challan_prefix: str = Field(default="DC", min_length=1, max_length=6)
     letter_prefix: str = Field(default="LTR", min_length=1, max_length=15)
     default_bill_type: str = "gst_tax_invoice"
     default_tax_rate: float = Field(default=18.0, ge=0, le=100)

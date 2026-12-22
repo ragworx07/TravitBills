@@ -16,6 +16,7 @@ TABLE_CATEGORY_MAP: dict[str, tuple[str, str]] = {
     "bills": ("Sales Invoices", "Billing > All Bills"),
     "bill_payments": ("Customer Payments", "Billing > Payments"),
     "quotations": ("Quotations", "Billing > Quotations"),
+    "delivery_challans": ("Delivery Challans", "Billing > Delivery Challans"),
     "letters": ("Letter Pad", "Billing > Letter Pad"),
     "clients": ("Customers", "Billing > Customers"),
     "material_master": ("Products", "Inventory > Products"),

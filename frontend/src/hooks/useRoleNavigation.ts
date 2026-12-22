@@ -12,6 +12,7 @@ export const ALL_NAV_ITEMS: NavItem[] = [
   // Section 1: Billing
   { label: 'General Billing', path: '/billing', group: 'BILLING' },
   { label: 'Quotations', path: '/billing/quotations', group: 'BILLING' },
+  { label: 'Delivery Challans', path: '/billing/challans', group: 'BILLING' },
   { label: 'Letter Pad', path: '/billing/letter-pad', group: 'BILLING' },
   { label: 'All Bills', path: '/billing/all-bills', group: 'BILLING' },
 
