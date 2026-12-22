@@ -36,6 +36,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { SNB_NAME, SnbLogo } from '../brand/SnbLogo';
 import { AIGuideSpotlight } from '../components/ai/AIGuideSpotlight';
 import { FloatingAIChatbot } from '../components/ai/FloatingAIChatbot';
+import { AIChatSessionProvider } from '../contexts/AIChatSessionContext';
 import { AIGuideProvider } from '../contexts/AIGuideContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useRoleNavigation, type NavItem } from '../hooks/useRoleNavigation';
@@ -280,6 +281,7 @@ export function AppLayout() {
 
   return (
     <AIGuideProvider>
+    <AIChatSessionProvider>
     <div className="flex h-full min-h-0 w-full flex-col bg-[#F1F4F8] text-[#0F172A]">
       {/* ---------- Top bar ---------- */}
       <header className="z-30 flex h-[68px] shrink-0 items-center gap-3 bg-[#0F2147] px-3 text-white sm:px-4">
@@ -510,6 +512,7 @@ export function AppLayout() {
       <FloatingAIChatbot />
       <AIGuideSpotlight />
     </div>
+    </AIChatSessionProvider>
     </AIGuideProvider>
   );
 }

@@ -269,6 +269,17 @@ class ChatQueryService:
         )
 
     def _guidance_response(self, plan: SQLPlan, question: str, current_user: User) -> AIChatResponse:
+        # Respect explicit non-navigation answers (such as session summaries or follow-up synthesis)
+        # so keyword matching never hijacks them into opening a settings page.
+        if plan.nav_target is None and not plan.auto_navigate and plan.answer:
+            return AIChatResponse(
+                type="text",
+                title=plan.title or "Session Summary",
+                summary=plan.summary,
+                text=plan.answer,
+                intent="general_inquiry",
+            )
+
         entry = resolve_knowledge_entry(plan.nav_target)
         if entry is None:
             matched_key = match_knowledge_by_question(question)
