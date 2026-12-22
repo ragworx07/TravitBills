@@ -351,7 +351,8 @@ export interface Quotation {
 }
 
 export type ChallanReason = 'job_work' | 'supply_on_approval' | 'sale' | 'sales_return' | 'repair_service' | 'others';
-export type ChallanStatus = 'open' | 'invoiced' | 'cancelled';
+/** `with_invoice`: made from an invoice, so its goods are already billed. */
+export type ChallanStatus = 'open' | 'invoiced' | 'with_invoice' | 'cancelled';
 
 export interface ChallanItemInput {
   product_id?: number | null;
@@ -390,6 +391,15 @@ export interface ChallanInput {
   supply_type: SupplyType;
   remarks?: string | null;
   items: ChallanItemInput[];
+}
+
+/** An invoice turned into a challan entry, not saved yet. */
+export interface ChallanDraft {
+  bill_id: number;
+  bill_number: string;
+  draft: ChallanInput;
+  existing_challans: string[];
+  services_left_out: string[];
 }
 
 /** The saved challan with the amounts calculated by the server. */

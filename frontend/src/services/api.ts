@@ -15,6 +15,7 @@ import type {
   ExpenseFilters,
   ExpenseSummary,
   Challan,
+  ChallanDraft,
   ChallanInput,
   ChatMessage,
   Customer,
@@ -154,7 +155,9 @@ export const api = {
   getChallans: async (params: { search?: string; status_filter?: string; page: number; page_size: number }) =>
     (await http.get<PagedChallansResponse>('/delivery-challans', { params })).data,
   getChallan: async (challanId: number) => (await http.get<Challan>(`/delivery-challans/${challanId}`)).data,
-  createChallan: async (payload: ChallanInput) => (await http.post<Challan>('/delivery-challans', payload)).data,
+  getChallanDraftFromBill: async (billId: number) =>
+    (await http.get<ChallanDraft>(`/delivery-challans/from-bill/${billId}`)).data,
+  createChallan: async (payload: ChallanInput & { source_bill_id?: number }) => (await http.post<Challan>('/delivery-challans', payload)).data,
   updateChallan: async (challanId: number, payload: ChallanInput) =>
     (await http.put<Challan>(`/delivery-challans/${challanId}`, payload)).data,
   cancelChallan: async (challanId: number, reason: string) =>

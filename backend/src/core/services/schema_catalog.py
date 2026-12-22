@@ -71,7 +71,7 @@ TABLE_NOTES: dict[str, str] = {
     "bills": "Sales invoices & non-GST bills. doc_type is 'gst_tax_invoice', 'non_gst_bill', or 'credit_note'. is_gst boolean indicates taxable GST supply. status is 'unpaid', 'partial', 'paid', or 'cancelled'. Exclude status='cancelled' and cancelled_at IS NOT NULL when summing active sales.",
     "bill_items": "Line items of a sales invoice (linked to bills.id and optionally material_master.id via product_id).",
     "bill_payments": "Customer payments recorded against sales invoices (linked to bills.id and clients.id).",
-    "delivery_challans": "Delivery challans for goods sent out. Not sales: never add them to revenue. status is 'open', 'invoiced' (converted_bill_id is the invoice), or 'cancelled'.",
+    "delivery_challans": "Delivery challans for goods sent out. Not sales: never add them to revenue. status is 'open', 'invoiced' (an invoice was made from it), 'with_invoice' (it was made from an invoice) or 'cancelled'. converted_bill_id is that invoice.",
     "purchase_bills": "Supplier purchase bills. supplier_invoice_no is the supplier's bill reference. status is 'unpaid', 'partial', 'paid', or 'cancelled'. Exclude status='cancelled' when summing active purchases.",
     "purchase_bill_items": "Line items of a purchase bill (linked to purchase_bills.id and material_master.id via product_id).",
     "purchase_bill_payments": "Payments made to suppliers against purchase bills.",

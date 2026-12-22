@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Eye, Plus, Save, Trash2, UserPlus } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Eye, Plus, Save, Trash2, Truck, UserPlus } from 'lucide-react';
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { NewCustomerModal } from '../components/billing/QuickCreateModals';
 import { btnOutline, btnPrimary, Card, Field, inputCls } from '../components/billing/ui';
@@ -10,9 +10,9 @@ import { WorkspaceLoader } from '../components/WorkspaceLoader';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
 import { api } from '../services/api';
-import type { Challan, ChallanInput, ChallanItemInput, ChallanReason, Customer, Product } from '../types/api';
+import type { Challan, ChallanDraft, ChallanInput, ChallanItemInput, ChallanReason, Customer, Product } from '../types/api';
 import { hasPermission } from '../utils/access';
-import { calculateChallan, CHALLAN_REASONS, customerStreet, rupees } from '../utils/challans';
+import { calculateChallan, canEditChallan, CHALLAN_REASONS, customerStreet, rupees } from '../utils/challans';
 import { getApiErrorMessage } from '../utils/errors';
 import { localDateKey } from '../utils/format';
 import { findGstState, GST_STATES, sameState } from '../utils/gstStates';
@@ -42,33 +42,53 @@ function blankForm(): Form {
   };
 }
 
-function formFrom({ document }: Challan): Form {
+function formFrom(entry: ChallanInput): Form {
   const form = blankForm();
   for (const key of Object.keys(form) as (keyof Form)[]) {
-    if (key !== 'lines') Object.assign(form, { [key]: document[key] ?? (key === 'client_id' ? null : '') });
+    if (key !== 'lines') Object.assign(form, { [key]: entry[key] ?? (key === 'client_id' ? null : '') });
   }
-  form.lines = document.items.map(({ amount: _amount, ...item }) => withKey(item));
+  form.lines = entry.items.map(withKey);
   return form;
+}
+
+function savedEntry({ document }: Challan): ChallanInput {
+  return { ...document, items: document.items.map(({ amount: _amount, ...item }) => item) };
 }
 
 export function ChallanEditorPage() {
   const id = Number(useParams().challanId) || 0;
+  const [params] = useSearchParams();
+  const billId = id ? 0 : Number(params.get('bill')) || 0;
   const { data, error } = useQuery({
     queryKey: ['challan', id],
     queryFn: () => api.getChallan(id),
     enabled: id > 0,
     refetchOnMount: true,
   });
+  const { data: source, error: sourceError } = useQuery({
+    queryKey: ['challans', 'from-bill', billId],
+    queryFn: () => api.getChallanDraftFromBill(billId),
+    enabled: billId > 0,
+    // Always read again: the invoice, or the challans already made from it, may have changed.
+    gcTime: 0,
+    staleTime: 0,
+    refetchOnMount: true,
+  });
+  if (billId) {
+    if (sourceError) return <p role="alert" className="text-[13px] text-[#DC2626]">{getApiErrorMessage(sourceError, 'Could not open the invoice')}</p>;
+    if (!source) return <WorkspaceLoader label="Copying the invoice" />;
+    return <ChallanEditor key={`bill-${billId}`} source={source} />;
+  }
   if (!id) return <ChallanEditor />;
   if (error) return <p role="alert" className="text-[13px] text-[#DC2626]">{getApiErrorMessage(error, 'Could not open the challan')}</p>;
   if (!data) return <WorkspaceLoader label="Opening the challan" />;
-  if (data.status !== 'open') {
+  if (!canEditChallan(data.status)) {
     return <p className="text-[13px] text-[#475569]">Delivery challan {data.challan_number} is already {data.status}, so it cannot be changed.</p>;
   }
   return <ChallanEditor key={data.id} saved={data} />;
 }
 
-function ChallanEditor({ saved }: { saved?: Challan }) {
+function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDraft }) {
   const { user } = useAuth();
   const notify = useNotify();
   const navigate = useNavigate();
@@ -88,9 +108,13 @@ function ChallanEditor({ saved }: { saved?: Challan }) {
     refetchOnMount: true,
   });
 
-  const [form, setForm] = useState<Form>(() => (saved ? formFrom(saved) : blankForm()));
+  const [form, setForm] = useState<Form>(() => {
+    if (saved) return formFrom(savedEntry(saved));
+    // The goods leave today, whatever the date on the invoice.
+    return source ? { ...formFrom(source.draft), challan_date: localDateKey() } : blankForm();
+  });
   const [dirty, setDirty] = useState(false);
-  const [gstChosen, setGstChosen] = useState(Boolean(saved));
+  const [gstChosen, setGstChosen] = useState(Boolean(saved || source));
   const [customerOpen, setCustomerOpen] = useState(false);
   const [customerModal, setCustomerModal] = useState(false);
   const [itemQuery, setItemQuery] = useState('');
@@ -105,7 +129,9 @@ function ChallanEditor({ saved }: { saved?: Challan }) {
   const patchLine = (key: number, changes: Partial<ChallanItemInput>) =>
     patch({ lines: form.lines.map((l) => (l.key === key ? { ...l, ...changes } : l)) });
 
-  const interState = Boolean(form.consignee_state && organization?.state && !sameState(form.consignee_state, organization.state));
+  // A challan that goes with an invoice keeps the invoice's kind of GST, even when the goods go to another state.
+  const billedSupply = source?.draft.supply_type ?? (saved?.status === 'with_invoice' ? saved.document.supply_type : null);
+  const interState = billedSupply ? billedSupply === 'inter_state' : Boolean(form.consignee_state && organization?.state && !sameState(form.consignee_state, organization.state));
   const entry = useMemo<ChallanInput>(() => {
     const { lines, ...fields } = form;
     return {
@@ -188,7 +214,7 @@ function ChallanEditor({ saved }: { saved?: Challan }) {
   }
 
   const save = useMutation({
-    mutationFn: () => (saved ? api.updateChallan(saved.id, entry) : api.createChallan(entry)),
+    mutationFn: () => (saved ? api.updateChallan(saved.id, entry) : api.createChallan({ ...entry, source_bill_id: source?.bill_id })),
     onSuccess: (challan) => {
       notify.success(`${saved ? 'Updated' : 'Saved'} delivery challan ${challan.challan_number}.`);
       queryClient.setQueryData(['challan', challan.id], challan);
@@ -236,7 +262,7 @@ function ChallanEditor({ saved }: { saved?: Challan }) {
           <button
             type="button"
             className={btnOutline}
-            onClick={() => (!dirty || window.confirm('Leave without saving this challan?')) && navigate('/billing/challans')}
+            onClick={() => (!dirty || window.confirm('Leave without saving this challan?')) && navigate(source ? '/billing/all-bills' : '/billing/challans')}
           >
             Back
           </button>
@@ -250,6 +276,27 @@ function ChallanEditor({ saved }: { saved?: Challan }) {
           )}
         </div>
       </div>
+
+      {source && (
+        <div className="space-y-1 rounded-[4px] border border-[#A7E3C4] bg-[#ECFDF3] px-3 py-2 text-[12px] text-[#166534]">
+          <p className="flex items-center gap-2">
+            <Truck className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              Copied from invoice <b>{source.bill_number}</b>. The invoice already reduced stock, so this challan does not reduce it again.
+            </span>
+          </p>
+          {source.services_left_out.length > 0 && <p className="pl-[22px]">Left out because they are services: {source.services_left_out.join(', ')}.</p>}
+        </div>
+      )}
+      {source && source.existing_challans.length > 0 && (
+        <p role="status" className="flex items-center gap-2 rounded-[4px] border border-[#F2C94C] bg-[#FFF8E1] px-3 py-2 text-[12px] text-[#7A5600]">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          <span>
+            This invoice already has {source.existing_challans.length === 1 ? 'challan' : 'challans'} <b>{source.existing_challans.join(', ')}</b>. If you are
+            sending the goods in parts, keep only what goes out now.
+          </span>
+        </p>
+      )}
 
       <Card title="Challan details">
         <div className={grid}>

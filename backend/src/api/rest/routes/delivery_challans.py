@@ -1,19 +1,20 @@
 """Delivery challans: goods sent out under Rule 55. They never count as sales or move stock.
 
-Stock and revenue change only when an invoice is made from the challan.
+Stock and revenue change only with an invoice: one made from the challan, or the one the challan was made from.
 """
 
 import re
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import Integer, cast, func, or_
+from sqlalchemy import Integer, cast, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer
 
 from src.api.rest.dependencies import get_current_user, require_any_permission, require_permission
 from src.core.services.audit_service import log_action
 from src.core.services.calculation_service import calculate_document_totals
+from src.core.services.challan_billing import challan_draft_from_bill, check_bill_can_have_challan
 from src.data.clients.session import get_db
 from src.data.models.postgres.bill import Bill
 from src.data.models.postgres.client import Client
@@ -22,6 +23,8 @@ from src.data.models.postgres.system_setting import SystemSetting
 from src.data.models.postgres.user import User
 from src.schemas.delivery_challan import (
     ChallanCancelRequest,
+    ChallanCreate,
+    ChallanDraftResponse,
     ChallanInput,
     ChallanListItem,
     ChallanResponse,
@@ -62,7 +65,7 @@ def _document(db: Session, payload: ChallanInput, number: str) -> dict:
     )
     if calc.total_amount > MAX_TOTAL:
         raise HTTPException(status_code=400, detail="The challan total is too large")
-    document = payload.model_dump(mode="json")
+    document = payload.model_dump(mode="json", include=set(ChallanInput.model_fields))
     document["challan_number"] = number
     for item, line in zip(document["items"], calc.lines, strict=True):
         item["amount"] = float(line.taxable_amount)
@@ -111,11 +114,11 @@ def _response(db: Session, challan: DeliveryChallan) -> ChallanResponse:
     return res
 
 
-def _get_open(db: Session, challan_id: int) -> DeliveryChallan:
+def _get_editable(db: Session, challan_id: int) -> DeliveryChallan:
     challan = db.query(DeliveryChallan).filter(DeliveryChallan.id == challan_id).with_for_update().first()
     if not challan or challan.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Delivery challan not found")
-    if challan.status != "open":
+    if challan.status not in ("open", "with_invoice"):
         raise HTTPException(status_code=400, detail=f"Delivery challan {challan.challan_number} is already {challan.status}")
     return challan
 
@@ -144,6 +147,9 @@ def list_challans(
                 DeliveryChallan.challan_number.icontains(term, autoescape=True),
                 DeliveryChallan.consignee_name.icontains(term, autoescape=True),
                 DeliveryChallan.order_ref_no.icontains(term, autoescape=True),
+                DeliveryChallan.converted_bill_id.in_(
+                    select(Bill.id).where(Bill.bill_number.icontains(term, autoescape=True))
+                ),
             )
         )
     total = db.query(func.count(DeliveryChallan.id)).filter(*filters).scalar()
@@ -178,6 +184,16 @@ def next_challan_number(db: Session = Depends(get_db), _: User = Depends(get_cur
     return NextChallanNumberResponse(challan_number=_next_number(db))
 
 
+@router.get("/from-bill/{bill_id}", response_model=ChallanDraftResponse)
+def draft_from_bill(
+    bill_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permission("bill_create")),
+):
+    """Everything the challan form needs from an invoice, in one request. Saves nothing."""
+    return challan_draft_from_bill(db, bill_id)
+
+
 @router.get("/{challan_id}", response_model=ChallanResponse)
 def get_challan(
     challan_id: int,
@@ -196,14 +212,24 @@ def get_challan(
 
 @router.post("", response_model=ChallanResponse, status_code=status.HTTP_201_CREATED)
 def create_challan(
-    payload: ChallanInput,
+    payload: ChallanCreate,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("bill_create")),
 ):
+    bill = None
+    if payload.source_bill_id:
+        # Locked, so the invoice cannot be cancelled while its challan is being saved.
+        bill = check_bill_can_have_challan(
+            db.query(Bill).filter(Bill.id == payload.source_bill_id).with_for_update().first()
+        )
     # Two people saving at once can be offered the same number, so the loser takes the next one.
     for _ in range(NUMBER_ATTEMPTS):
         number = payload.challan_number or _next_number(db)
-        challan = DeliveryChallan(status="open", created_by_id=user.id)
+        challan = DeliveryChallan(
+            status="with_invoice" if bill else "open",
+            converted_bill_id=bill.id if bill else None,
+            created_by_id=user.id,
+        )
         _apply(challan, payload, _document(db, payload, number))
         if _flush_number(db, challan):
             break
@@ -218,7 +244,8 @@ def create_challan(
         "create",
         "delivery_challans",
         challan.id,
-        details=f"Created delivery challan {challan.challan_number} for {challan.consignee_name} · ₹{float(challan.total_amount):,.2f}",
+        details=f"Created delivery challan {challan.challan_number} for {challan.consignee_name} · ₹{float(challan.total_amount):,.2f}"
+        + (f" from invoice {bill.bill_number}" if bill else ""),
     )
     return _response(db, challan)
 
@@ -230,7 +257,7 @@ def update_challan(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("bill_create")),
 ):
-    challan = _get_open(db, challan_id)
+    challan = _get_editable(db, challan_id)
     document = _document(db, payload, payload.challan_number or challan.challan_number)
     with db.no_autoflush:
         _apply(challan, payload, document)
@@ -250,7 +277,7 @@ def cancel_challan(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("bill_create")),
 ):
-    challan = _get_open(db, challan_id)
+    challan = _get_editable(db, challan_id)
     challan.status = "cancelled"
     db.commit()
     log_action(

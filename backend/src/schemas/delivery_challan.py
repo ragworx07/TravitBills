@@ -67,6 +67,11 @@ class ChallanInput(BaseModel):
         return self
 
 
+class ChallanCreate(ChallanInput):
+    # Set when the challan is made from a saved invoice, which already bills these goods.
+    source_bill_id: int | None = None
+
+
 class ChallanItem(ChallanItemInput):
     amount: float
 
@@ -108,6 +113,18 @@ class PagedChallansResponse(BaseModel):
     # Across all challans, whatever the filters.
     open_count: int
     open_value: float
+
+
+class ChallanDraftResponse(BaseModel):
+    """An invoice turned into a challan entry, not saved yet."""
+
+    bill_id: int
+    bill_number: str
+    draft: ChallanInput
+    # Challans that already cover this invoice.
+    existing_challans: list[str]
+    # Services on the invoice; they are not goods, so the draft leaves them out.
+    services_left_out: list[str]
 
 
 class NextChallanNumberResponse(BaseModel):

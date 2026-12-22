@@ -27,7 +27,7 @@ import { useNotify } from '../contexts/NotificationContext';
 import { api } from '../services/api';
 import type { Bill, BillDocType, BillInput, Challan, Customer, Product, Quotation, SupplyType } from '../types/api';
 import { hasPermission } from '../utils/access';
-import { customerStreet } from '../utils/challans';
+import { canMakeChallan, challanFromBillPath, customerStreet } from '../utils/challans';
 import { getApiErrorMessage } from '../utils/errors';
 import { addDaysToDateKey, localDateKey } from '../utils/format';
 import { findGstState, GST_STATES, sameState } from '../utils/gstStates';
@@ -457,7 +457,7 @@ export function GeneralBillingPage({
   useEffect(() => {
     if (!linkedChallan || linkedChallan.id !== challanParam) return;
     if (linkedChallan.status !== 'open') {
-      notify.warning(`Delivery challan ${linkedChallan.challan_number} is already ${linkedChallan.status}.`);
+      notify.warning(`Delivery challan ${linkedChallan.challan_number} is already ${linkedChallan.status === 'cancelled' ? 'cancelled' : `billed on ${linkedChallan.converted_bill_number || 'an invoice'}`}.`);
       setSearchParams({}, { replace: true });
       return;
     }
@@ -1269,7 +1269,7 @@ export function GeneralBillingPage({
               <button
                 type="button"
                 onClick={() => navigate('/billing/challans/new')}
-                title="Make a delivery challan (no stock or sales effect until it is invoiced)"
+                title="Make a delivery challan (no stock or sales effect until it is invoiced). For a saved invoice, use All Bills."
                 className="inline-flex items-center gap-1 rounded-[3px] px-2.5 py-1 text-[#475569] hover:text-[#0F172A]"
               >
                 <Truck className="h-3.5 w-3.5" /> Delivery challan
@@ -2100,6 +2100,11 @@ export function GeneralBillingPage({
                       <Download className="h-4 w-4" /> PDF
                     </button>
                   </>
+                )}
+                {!viewer.preview && canCreateBill && canMakeChallan(viewer.bill) && (
+                  <button type="button" className={btnOutline} onClick={() => navigate(challanFromBillPath(viewer.bill.id))}>
+                    <Truck className="h-4 w-4" /> Make delivery challan
+                  </button>
                 )}
                 <button type="button" onClick={() => setViewer(null)} className="rounded p-1.5 text-[#64748B] hover:bg-[#F1F5F9]" aria-label="Close">
                   <X className="h-5 w-5" />

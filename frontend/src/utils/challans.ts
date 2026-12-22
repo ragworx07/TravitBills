@@ -1,4 +1,4 @@
-import type { ChallanDocumentData, ChallanInput, ChallanReason, ChallanStatus, Customer } from '../types/api';
+import type { Bill, ChallanDocumentData, ChallanInput, ChallanReason, ChallanStatus, Customer } from '../types/api';
 
 /** In the order they are printed on the challan. */
 export const CHALLAN_REASONS: ReadonlyArray<readonly [ChallanReason, string]> = [
@@ -10,11 +10,28 @@ export const CHALLAN_REASONS: ReadonlyArray<readonly [ChallanReason, string]> = 
   ['others', 'Others'],
 ];
 
-export const CHALLAN_STATUS_LABEL: Record<ChallanStatus, string> = { open: 'Open', invoiced: 'Invoiced', cancelled: 'Cancelled' };
+export const CHALLAN_STATUS_LABEL: Record<ChallanStatus, string> = {
+  open: 'Open',
+  invoiced: 'Invoiced',
+  with_invoice: 'With invoice',
+  cancelled: 'Cancelled',
+};
 
 export function challanReasonLabel(reason: ChallanReason) {
   return CHALLAN_REASONS.find(([key]) => key === reason)?.[1] ?? reason;
 }
+
+/** A challan made from an invoice can still be corrected; one that was billed later is locked. */
+export function canEditChallan(status: ChallanStatus) {
+  return status === 'open' || status === 'with_invoice';
+}
+
+/** Whether a saved bill can be turned into a delivery challan. */
+export function canMakeChallan(bill: Pick<Bill, 'doc_type' | 'status'>) {
+  return bill.status !== 'cancelled' && bill.doc_type !== 'credit_note' && bill.doc_type !== 'quotation';
+}
+
+export const challanFromBillPath = (billId: number) => `/billing/challans/new?bill=${billId}`;
 
 /** Goods coming back to a supplier are not a sale, so they are never invoiced. */
 export function canInvoiceChallan(challan: { status: ChallanStatus; reason: ChallanReason }) {

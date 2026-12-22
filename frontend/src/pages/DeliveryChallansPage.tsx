@@ -11,7 +11,7 @@ import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { api } from '../services/api';
 import type { ChallanListItem, ChallanStatus } from '../types/api';
 import { hasPermission } from '../utils/access';
-import { canInvoiceChallan, CHALLAN_STATUS_LABEL, challanReasonLabel, rupees } from '../utils/challans';
+import { canEditChallan, canInvoiceChallan, CHALLAN_STATUS_LABEL, challanReasonLabel, rupees } from '../utils/challans';
 import { getApiErrorMessage } from '../utils/errors';
 import { formatDate } from '../utils/format';
 
@@ -20,6 +20,7 @@ const PAGE_SIZE = 25;
 const STATUS_STYLE: Record<ChallanStatus, string> = {
   open: 'border-[#C7D2FE] bg-[#EEF0F5] text-[#3730A3]',
   invoiced: 'border-[#A7E3C4] bg-[#ECFDF3] text-[#166534]',
+  with_invoice: 'border-[#A7E3C4] bg-[#ECFDF3] text-[#166534]',
   cancelled: 'border-[#E2E8F0] bg-[#F1F5F9] text-[#64748B]',
 };
 
@@ -85,7 +86,8 @@ export function DeliveryChallansPage() {
             <Truck className="h-5 w-5 text-[#0F2147]" /> Delivery challans
           </h1>
           <p className="mt-0.5 text-[12px] text-[#64748B]">
-            For goods sent with or without a sale. Stock and sales change only when you make an invoice from the challan.
+            For goods sent with or without a sale. Stock and sales change only through an invoice. To make a challan from
+            an invoice, open All Bills.
           </p>
         </div>
         {canCreate && (
@@ -123,8 +125,8 @@ export function DeliveryChallansPage() {
                   setSearch(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Number, consignee or order no."
-                className={`${inputCls} h-8 w-60 pl-8`}
+                placeholder="Challan, invoice, consignee or order no."
+                className={`${inputCls} h-8 w-72 pl-8`}
               />
             </div>
             <select
@@ -201,7 +203,7 @@ export function DeliveryChallansPage() {
                         <button type="button" className={`${btnOutline} h-8 px-2.5`} onClick={() => setViewing(c.id)} title="View and print">
                           <Eye className="h-3.5 w-3.5" /> View
                         </button>
-                        {c.status === 'open' && canCreate && (
+                        {canEditChallan(c.status) && canCreate && (
                           <>
                             <button type="button" className={`${btnOutline} h-8 px-2.5`} onClick={() => navigate(`/billing/challans/${c.id}/edit`)}>
                               <Pencil className="h-3.5 w-3.5" /> Edit
