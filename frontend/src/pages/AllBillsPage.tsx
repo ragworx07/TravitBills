@@ -6,6 +6,7 @@ import {
   CreditCard,
   Download,
   Eye,
+  Pencil,
   Plus,
   Printer,
   Search,
@@ -24,6 +25,7 @@ import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { api } from '../services/api';
 import type { Bill } from '../types/api';
 import { hasPermission } from '../utils/access';
+import { editBillPath, editBlockedReason } from '../utils/bills';
 import { canMakeChallan, challanFromBillPath } from '../utils/challans';
 import { getApiErrorMessage } from '../utils/errors';
 import { formatDate, localDateKey } from '../utils/format';
@@ -68,6 +70,7 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
   const printRef = useRef<HTMLDivElement>(null);
 
   const canCreate = hasPermission(user?.role, 'bill_create');
+  const canEdit = hasPermission(user?.role, 'bill_edit') && hasPermission(user?.role, 'tab_billing');
   const canPrint = hasPermission(user?.role, 'bill_print');
   const canPay = hasPermission(user?.role, 'bill_payment_record');
   const canCancel = hasPermission(user?.role, 'bill_cancel');
@@ -458,6 +461,18 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
                             >
                               <Eye className="h-4 w-4" />
                             </button>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                disabled={editBlockedReason(bill) !== null}
+                                onClick={() => navigate(editBillPath(bill.id))}
+                                className="rounded-lg p-1.5 text-graphite hover:bg-sand/60 disabled:cursor-not-allowed disabled:opacity-30"
+                                title={editBlockedReason(bill) ?? 'Edit Invoice'}
+                                aria-label={`Edit ${bill.bill_number}`}
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </button>
+                            )}
                             {canCreate && canMakeChallan(bill) && (
                               <button
                                 type="button"
@@ -558,6 +573,15 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
                       <Download className="h-3.5 w-3.5" /> Download PDF
                     </button>
                   </>
+                )}
+                {canEdit && !editBlockedReason(selectedBill) && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(editBillPath(selectedBill.id))}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-bold text-graphite hover:bg-sand/40"
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> Edit
+                  </button>
                 )}
                 {canCreate && canMakeChallan(selectedBill) && (
                   <button

@@ -1,0 +1,211 @@
+"""Editing a saved invoice: stock, payments, permissions, e-invoices and the change history."""
+
+from datetime import date
+
+import pytest
+
+from src.data.models.postgres.audit_log import AuditLog
+from src.data.models.postgres.bill import Bill
+from src.data.models.postgres.bill_payment import BillPayment
+from src.data.models.postgres.client import Client
+from src.data.models.postgres.delivery_challan import DeliveryChallan
+from src.data.models.postgres.material_master import MaterialMaster
+from src.data.models.postgres.stock_movement import StockMovement
+from tests.test_general_erp import erp_ctx  # noqa: F401  (shared fixture)
+from tests.test_phase1_safety import _bill, _line, _product, staff  # noqa: F401
+
+BILLS = "/api/v1/billing/bills"
+DAY = "2026-12-22"
+
+
+@pytest.fixture()
+def ctx(erp_ctx):  # noqa: F811
+    db = erp_ctx["db"]
+
+    def edit(bill_id, headers=None, **body):
+        payload = {"bill_date": DAY, "client_name": "Phase One", "items": [_line()], **body}
+        return erp_ctx["client"].put(f"{BILLS}/{bill_id}", json=payload, headers=headers or erp_ctx["admin_hdrs"])
+
+    def stock(product_id):
+        db.expire_all()
+        return float(db.get(MaterialMaster, product_id).current_stock)
+
+    def moves(bill_id):
+        db.expire_all()
+        rows = db.query(StockMovement).filter(StockMovement.reference_id == bill_id, StockMovement.reference_type == "bill")
+        return [(m.product_id, m.movement_type, float(m.quantity_change)) for m in rows.order_by(StockMovement.id)]
+
+    return {**erp_ctx, "edit": edit, "stock": stock, "moves": moves}
+
+
+def _customer(ctx, name, **fields):
+    customer = Client(name=name, company_name=name, phone="9", **{"address_line1": "1 Mill Road", "city": "Salem", "state": "Tamil Nadu", "pincode": "636001", **fields})
+    ctx["db"].add(customer)
+    ctx["db"].commit()
+    ctx["created_clients"].append(customer.id)
+    return customer
+
+
+def _get(ctx, bill_id):
+    return ctx["client"].get(f"{BILLS}/{bill_id}", headers=ctx["admin_hdrs"]).json()
+
+
+def test_edit_recalculates_totals_and_posts_only_the_stock_difference(ctx):
+    a, b = _product(ctx, opening_stock=10), _product(ctx, opening_stock=10)
+    c = _product(ctx, opening_stock=3)
+    bill = _bill(ctx, items=[_line(product_id=a, quantity=4, tax_rate=18), _line(product_id=b, quantity=2)]).json()
+
+    same = ctx["edit"](bill["id"], notes="Only a note", items=[_line(product_id=a, quantity=4, tax_rate=18), _line(product_id=b, quantity=2)])
+    assert same.status_code == 200, same.text
+    assert same.json()["total_amount"] == bill["total_amount"] and len(ctx["moves"](bill["id"])) == 2
+
+    res = ctx["edit"](bill["id"], items=[_line(product_id=a, quantity=9, tax_rate=18), _line(product_id=c, quantity=3)])
+    assert res.status_code == 200, res.text
+    saved = res.json()
+    assert (saved["id"], saved["bill_number"]) == (bill["id"], bill["bill_number"])
+    assert (saved["subtotal"], saved["cgst_amount"], saved["sgst_amount"], saved["total_amount"]) == (1200, 81, 81, 1362)
+    assert (ctx["stock"](a), ctx["stock"](b), ctx["stock"](c)) == (1, 10, 0)
+    assert ctx["moves"](bill["id"])[2:] == [(a, "sale_edit", -5), (b, "sale_edit", 2), (c, "sale_edit", -3)]
+
+    # Cancelling afterwards puts back exactly what is out.
+    assert ctx["client"].post(f"{BILLS}/{bill['id']}/cancel", json={"reason": "x"}, headers=ctx["admin_hdrs"]).status_code == 200
+    assert (ctx["stock"](a), ctx["stock"](b), ctx["stock"](c)) == (10, 10, 3)
+    assert ctx["edit"](bill["id"]).status_code == 400
+
+
+def test_refused_edit_changes_nothing(ctx):
+    a, b = _product(ctx, opening_stock=5), _product(ctx, opening_stock=1)
+    bill = _bill(ctx, items=[_line(product_id=a, quantity=2)]).json()
+    res = ctx["edit"](bill["id"], items=[_line(product_id=a, quantity=1), _line(product_id=b, quantity=2)])
+    assert res.status_code == 400 and "Insufficient stock" in res.json()["detail"]
+    after = _get(ctx, bill["id"])
+    assert after["total_amount"] == bill["total_amount"] and [i["quantity"] for i in after["items"]] == [2]
+    assert (ctx["stock"](a), ctx["stock"](b)) == (3, 1)
+
+
+def test_payments_stay_and_follow_the_customer(ctx):
+    db = ctx["db"]
+    first, second = (_customer(ctx, f"Pytest edit {n}") for n in "AB")
+    bill = _bill(ctx, client_id=first.id, initial_paid_amount=60).json()
+
+    low = ctx["edit"](bill["id"], client_id=first.id, items=[_line(rate=50)])
+    assert low.status_code == 400 and "Reverse the payment first" in low.json()["detail"]
+    exact = ctx["edit"](bill["id"], client_id=first.id, items=[_line(rate=60)]).json()
+    assert (exact["status"], exact["balance_amount"]) == ("paid", 0)
+    moved = ctx["edit"](bill["id"], client_id=second.id, client_name=second.name, items=[_line(rate=200)]).json()
+    assert (moved["status"], moved["paid_amount"], moved["balance_amount"]) == ("partial", 60, 140)
+    db.expire_all()
+    assert [p.client_id for p in db.query(BillPayment).filter(BillPayment.bill_id == bill["id"])] == [second.id]
+
+
+def test_edit_keeps_what_the_screen_does_not_show(ctx):
+    db = ctx["db"]
+    customer = _customer(ctx, "Pytest keep", gst_number="33AAAAA0000A1Z5")
+    bill = _bill(ctx, client_id=customer.id, terms_and_conditions="Net 30", signature_image="data:x", seal_type="alt").json()
+    customer.city, customer.gst_number = "Erode", "33BBBBB0000B1Z5"
+    db.commit()
+
+    saved = ctx["edit"](bill["id"], client_id=customer.id, client_name=customer.name).json()
+    assert (saved["terms_and_conditions"], saved["signature_image"]) == ("Net 30", "data:x")
+    assert (saved["billing_city"], saved["party_gstin"]) == ("Salem", "33AAAAA0000A1Z5")
+    db.expire_all()
+    assert db.get(Bill, bill["id"]).seal_type == "alt"
+
+
+def test_stale_copy_is_refused_but_a_payment_does_not_block(ctx):
+    bill = _bill(ctx).json()
+    revision = _get(ctx, bill["id"])["revision"]
+    pay = {"payment_date": DAY, "amount": 10, "payment_mode": "Cash"}
+    assert ctx["client"].post(f"{BILLS}/{bill['id']}/record-payment", json=pay, headers=ctx["admin_hdrs"]).status_code == 200
+    first = ctx["edit"](bill["id"], revision=revision, notes="First")
+    assert first.status_code == 200, first.text
+    assert ctx["edit"](bill["id"], revision=revision, notes="Second").status_code == 409
+    assert first.json()["revision"] == _get(ctx, bill["id"])["revision"]
+    assert ctx["edit"](bill["id"], revision=first.json()["revision"], notes="Second").status_code == 200
+
+
+def test_einvoice_particulars_are_locked(ctx):
+    bill = _bill(ctx, irn="a" * 64).json()
+    keep = {"irn": "a" * 64}
+    ok = ctx["edit"](bill["id"], **keep, vehicle_number="TN37AB1", notes="Sent", due_date="2027-01-05")
+    assert ok.status_code == 200, ok.text
+    res = ctx["edit"](bill["id"], **keep, items=[_line(quantity=2)])
+    assert res.status_code == 400 and "Total, Items" in res.json()["detail"]
+    # Dropping the IRN in the same save is not a way around it; removing a mistyped one on its own is.
+    assert ctx["edit"](bill["id"], items=[_line(quantity=2)]).status_code == 400
+    assert ctx["edit"](bill["id"]).status_code == 200
+    assert ctx["edit"](bill["id"], items=[_line(quantity=2)]).json()["total_amount"] == 200
+
+
+def test_type_is_fixed_and_credit_notes_can_be_edited(ctx):
+    a = _product(ctx, opening_stock=5)
+    note = _bill(ctx, doc_type="credit_note", items=[_line(product_id=a, quantity=2)]).json()
+    assert ctx["stock"](a) == 7
+    assert ctx["edit"](note["id"], doc_type="gst_tax_invoice").status_code == 400
+    assert ctx["edit"](note["id"], doc_type="credit_note", items=[_line(product_id=a, quantity=1)]).status_code == 200
+    assert ctx["stock"](a) == 6
+    plain = _bill(ctx, doc_type="non_gst_bill").json()
+    saved = ctx["edit"](plain["id"], items=[_line(tax_rate=18)]).json()
+    assert (saved["doc_type"], saved["is_gst"], saved["tax_amount"]) == ("non_gst_bill", False, 0)
+
+
+def test_saved_prices_and_discounts_may_stay_without_extra_permissions(ctx, staff):  # noqa: F811
+    a = _product(ctx, opening_stock=50)
+    line = _line(product_id=a, rate=80, discount_percent=5)
+    bill = _bill(ctx, items=[line], invoice_discount_amount=6).json()
+    _, editor = staff("p1_editor", ["bill_edit"])
+
+    def status_of(**changes):
+        discount = changes.pop("invoice_discount_amount", 6)
+        return ctx["edit"](bill["id"], editor, items=[{**line, **changes}], invoice_discount_amount=discount).status_code
+
+    assert status_of(quantity=3) == 200
+    assert status_of(rate=70) == 403
+    assert status_of(discount_percent=10) == 403
+    assert status_of(invoice_discount_amount=20) == 403
+    assert status_of(rate=100, discount_percent=0, invoice_discount_amount=0) == 200
+    _, viewer = staff("p1_viewer", ["bill_create", "tab_all_bills"])
+    assert ctx["edit"](bill["id"], viewer).status_code == 403
+
+
+def test_old_bill_without_stock_is_not_deducted_now(ctx):
+    a = _product(ctx, opening_stock=5)
+    bill = _bill(ctx, items=[_line(product_id=a, quantity=2)]).json()
+    db = ctx["db"]
+    # As imported from before stock was tracked: the product is listed, but no stock was ever taken.
+    db.query(StockMovement).filter(StockMovement.reference_id == bill["id"], StockMovement.reference_type == "bill").delete()
+    db.get(MaterialMaster, a).current_stock = 5
+    db.get(Bill, bill["id"]).stock_posted = False
+    db.commit()
+    assert ctx["edit"](bill["id"], notes="Fixed", items=[_line(product_id=a, quantity=2)]).status_code == 200
+    assert ctx["stock"](a) == 5
+    assert ctx["edit"](bill["id"], items=[_line(product_id=a, quantity=3)]).status_code == 200
+    assert ctx["stock"](a) == 4
+
+
+def test_history_says_what_changed(ctx):
+    bill = _bill(ctx).json()
+    ctx["edit"](bill["id"], client_name="New Name", due_date=str(date(2027, 1, 1)), items=[_line(quantity=2, rate=90), _line(description="Extra", rate=5)])
+    ctx["edit"](bill["id"], client_name="New Name", due_date=str(date(2027, 1, 1)), items=[_line(quantity=2, rate=90), _line(description="Extra", rate=5)])
+    ctx["db"].expire_all()
+    rows = ctx["db"].query(AuditLog).filter(AuditLog.table_name == "bills", AuditLog.record_id == bill["id"], AuditLog.action == "update").all()
+    assert len(rows) == 1, "an edit that changes nothing is not logged"
+    for part in ("Phase One → New Name", "₹100.00 → ₹185.00", "Loose item qty 1 → 2", "rate ₹100.00 → ₹90.00", "added Extra × 1", "Due date"):
+        assert part in rows[0].details
+
+
+def test_opened_invoice_names_its_challans(ctx):
+    bill = _bill(ctx).json()
+    assert _get(ctx, bill["id"])["linked_challans"] == []
+    challan = DeliveryChallan(
+        challan_number="PYT/EDIT", challan_date=date(2026, 12, 22), consignee_name="X", reason="sale",
+        status="with_invoice", converted_bill_id=bill["id"], document={},
+    )
+    ctx["db"].add(challan)
+    ctx["db"].commit()
+    try:
+        assert _get(ctx, bill["id"])["linked_challans"] == ["PYT/EDIT"]
+        assert ctx["edit"](bill["id"], items=[_line(quantity=2)]).status_code == 200
+    finally:
+        ctx["db"].delete(challan)
+        ctx["db"].commit()

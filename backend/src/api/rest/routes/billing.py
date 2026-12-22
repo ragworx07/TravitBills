@@ -12,6 +12,14 @@ from src.api.rest.dependencies import (
     user_has_permission,
 )
 from src.core.services.audit_service import log_action
+from src.core.services.bill_editing import (
+    adjust_stock_for_edit,
+    bill_revision,
+    bill_snapshot,
+    check_einvoice_unchanged,
+    describe_changes,
+    move_payments_to_customer,
+)
 from src.core.services.calculation_service import calculate_document_totals, q2, to_decimal
 from src.core.services.challan_billing import mark_challan_invoiced, reopen_challans_for_bill
 from src.core.services.inventory_service import (
@@ -23,6 +31,7 @@ from src.data.clients.session import get_db
 from src.data.models.postgres.bill import Bill, BillItem
 from src.data.models.postgres.bill_payment import BillPayment
 from src.data.models.postgres.client import Client
+from src.data.models.postgres.delivery_challan import DeliveryChallan
 from src.data.models.postgres.material_master import MaterialMaster
 from src.data.models.postgres.quotation import Quotation
 from src.data.models.postgres.system_setting import SystemSetting
@@ -138,6 +147,17 @@ def _hydrate_customer_details(db: Session, payload: BillCreate | BillUpdate) -> 
     }
 
 
+SAVED_CUSTOMER_FIELDS = (
+    "client_name",
+    "company_name",
+    "party_gstin",
+    "place_of_supply",
+    "supply_type",
+    "billing_address",
+    "billing_city",
+    "billing_pincode",
+)
+
 DISPATCH_TEXT_FIELDS = (
     "shipping_name",
     "shipping_address",
@@ -252,16 +272,33 @@ def quotation_free_text_lines(quotation: Quotation) -> set[tuple[str, Decimal]]:
     return {_free_text_key(i.get("description"), i.get("rate")) for i in items if not i.get("product_id")}
 
 
+def _line_discount_key(item) -> tuple:
+    """A line and its discount. The amount only matters when no percentage was given."""
+    percent = q2(to_decimal(item.discount_percent))
+    line = item.product_id or (item.description or "").strip().casefold()
+    return (line, percent, Decimal("0") if percent > 0 else q2(to_decimal(item.discount_amount)))
+
+
 def enforce_item_permissions(
     db: Session,
     user: User,
     payload: BillCreate | BillUpdate,
     approved_lines: set[tuple[str, Decimal]] | frozenset = frozenset(),
+    saved_bill: Bill | None = None,
 ) -> None:
-    """`approved_lines` are free-text lines already saved on the document being edited or converted."""
+    """`approved_lines` are free-text lines already saved on the document being edited or converted.
+
+    Prices and discounts already on `saved_bill` were allowed when it was made, so they may stay.
+    """
     perms_map = get_role_permissions_map(db)
-    has_discount = to_decimal(payload.invoice_discount_amount or payload.discount_amount) > Decimal("0") or any(
-        to_decimal(item.discount_percent) > Decimal("0") or to_decimal(item.discount_amount) > Decimal("0")
+    saved_items = saved_bill.items if saved_bill else []
+    saved_discounts = {_line_discount_key(i) for i in saved_items}
+    saved_prices = {(i.product_id, q2(to_decimal(i.rate))) for i in saved_items if i.product_id}
+    bill_discount = q2(to_decimal(payload.invoice_discount_amount or payload.discount_amount))
+    saved_bill_discount = q2(to_decimal(saved_bill.invoice_discount_amount)) if saved_bill else Decimal("0")
+    has_discount = bill_discount not in (Decimal("0"), saved_bill_discount) or any(
+        (to_decimal(item.discount_percent) > Decimal("0") or to_decimal(item.discount_amount) > Decimal("0"))
+        and _line_discount_key(item) not in saved_discounts
         for item in payload.items
     )
     if has_discount and not user_has_permission(db, user, "bill_discount_apply", role_permissions_map=perms_map):
@@ -294,7 +331,8 @@ def enforce_item_permissions(
         else:
             catalog_price = q2(to_decimal(product.selling_price))
             entered_price = q2(to_decimal(item.rate))
-            if abs(entered_price - catalog_price) > Decimal("0.01") and not can_override:
+            unchanged = (product.id, entered_price) in saved_prices
+            if abs(entered_price - catalog_price) > Decimal("0.01") and not unchanged and not can_override:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=f"Permission 'bill_price_override' is required to change unit price for '{product.name}'",
@@ -596,7 +634,19 @@ def get_bill(
     bill = db.query(Bill).options(selectinload(Bill.items)).filter(Bill.id == bill_id).first()
     if not bill:
         raise HTTPException(status_code=404, detail="Invoice not found")
-    return _build_bill_response(bill)
+    res = _build_bill_response(bill)
+    res.revision = bill_revision(bill)
+    res.linked_challans = [
+        number
+        for (number,) in db.query(DeliveryChallan.challan_number)
+        .filter(
+            DeliveryChallan.converted_bill_id == bill.id,
+            DeliveryChallan.status != "cancelled",
+            DeliveryChallan.deleted_at.is_(None),
+        )
+        .order_by(DeliveryChallan.id)
+    ]
+    return res
 
 
 @router.put("/bills/{bill_id}", response_model=BillResponse)
@@ -611,87 +661,76 @@ def update_bill(
         raise HTTPException(status_code=404, detail="Invoice not found")
     if bill.cancelled_at is not None:
         raise HTTPException(status_code=400, detail="Cancelled invoices cannot be edited")
+    sent = payload.model_fields_set
+    if payload.revision and payload.revision != bill_revision(bill):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{bill.bill_number} was changed by someone else after you opened it. Close this copy and open it again to edit the latest one.",
+        )
+    if "doc_type" in sent and _normalize_doc_type(payload.doc_type, payload.is_gst)[0] != bill.doc_type:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "GST invoices, non-GST bills and credit notes are numbered separately, so the type cannot be changed. "
+                "Cancel this one and make a new one instead."
+            ),
+        )
 
-    doc_type, is_gst = _normalize_doc_type(payload.doc_type, payload.is_gst)
-    enforce_item_permissions(db, user, payload, free_text_lines(bill.items))
-    hydrated = _hydrate_customer_details(db, payload)
-    calc = calculate_payload_totals(payload, is_gst, hydrated["supply_type"])
+    old_items = list(bill.items)
+    enforce_item_permissions(db, user, payload, free_text_lines(old_items), saved_bill=bill)
+    if payload.client_id == bill.client_id:
+        # Same customer: keep what the invoice says, not whatever the customer record says today.
+        kept = {field: getattr(bill, field) for field in SAVED_CUSTOMER_FIELDS if field not in sent}
+        hydrated = _hydrate_customer_details(db, payload.model_copy(update={"client_id": None, **kept}))
+    else:
+        hydrated = _hydrate_customer_details(db, payload)
+    calc = calculate_payload_totals(payload, bill.is_gst, hydrated["supply_type"])
 
-    paid =q2(to_decimal(bill.paid_amount))
+    paid = q2(to_decimal(bill.paid_amount))
     if paid > calc.total_amount:
-        raise HTTPException(status_code=400, detail="Invoice total cannot be reduced below already-recorded payments")
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"₹{paid:,.2f} is already recorded as paid, so the total cannot be less than that "
+                f"(it would be ₹{calc.total_amount:,.2f}). Reverse the payment first."
+            ),
+        )
 
+    before = bill_snapshot(bill)
+    saved_irn = bill.irn
+    customer_changed = payload.client_id != bill.client_id
     if payload.bill_number is not None and payload.bill_number.strip():
-        bill.bill_number = _resolve_bill_number(db, payload.bill_number, doc_type, exclude_id=bill.id)
-
-    reverse_stock_movements_for_reference(
-        db,
-        reference_type="bill",
-        reference_id=bill.id,
-        reversal_movement_type="sale_cancel",
-        reference_no=bill.bill_number,
-        movement_date=payload.bill_date,
-        notes=f"Reversed stock before editing {bill.bill_number}",
-        created_by_id=user.id,
-    )
-
-    bill.doc_type = doc_type
-    bill.is_gst = is_gst
+        bill.bill_number = _resolve_bill_number(db, payload.bill_number, bill.doc_type, exclude_id=bill.id)
     bill.client_id = payload.client_id
     bill.bill_date = payload.bill_date
     bill.due_date = payload.due_date or payload.bill_date
-    bill.client_name = hydrated["client_name"]
-    bill.company_name = hydrated["company_name"]
-    bill.party_gstin = hydrated["party_gstin"]
-    bill.place_of_supply = hydrated["place_of_supply"]
-    bill.supply_type = hydrated["supply_type"]
-    bill.billing_address = hydrated["billing_address"]
-    bill.billing_city = hydrated["billing_city"]
-    bill.billing_pincode = hydrated["billing_pincode"]
-    for field, value in totals_fields(calc).items():
+    for field, value in {**hydrated, **totals_fields(calc), **_dispatch_details(payload)}.items():
         setattr(bill, field, value)
     bill.status = "paid" if paid >= calc.total_amount and calc.total_amount > 0 else ("partial" if paid > 0 else "unpaid")
     bill.payment_mode = payload.payment_mode
     bill.reference_no = payload.reference_no
-    bill.terms_and_conditions = payload.terms_and_conditions
     bill.notes = payload.notes
-    bill.signature_image = payload.signature_image
-    for field, value in _dispatch_details(payload).items():
-        setattr(bill, field, value)
+    for field in ("terms_and_conditions", "signature_image", "seal_type"):
+        # The billing screen does not show these, so leaving them out must not wipe them.
+        if field in sent:
+            setattr(bill, field, getattr(payload, field))
+    bill.items = [BillItem(**line_item_fields(line)) for line in calc.lines]
     bill.stock_posted = True
 
-    allow_neg = allow_negative_stock(db)
-    db.query(BillItem).filter(BillItem.bill_id == bill.id).delete()
-    for line in calc.lines:
-        db.add(BillItem(bill_id=bill.id, **line_item_fields(line)))
-        if line.product_id:
-            mov_type, delta = ("sale_return", line.quantity) if doc_type == "credit_note" else ("sale", -line.quantity)
-            apply_stock_movement(
-                db,
-                product_id=line.product_id,
-                movement_type=mov_type,
-                quantity_change=delta,
-                unit_cost=line.unit_price,
-                movement_date=bill.bill_date,
-                reference_type="bill",
-                reference_id=bill.id,
-                reference_no=bill.bill_number,
-                notes=f"Updated {doc_type} · {bill.client_name}",
-                created_by_id=user.id,
-                allow_neg=allow_neg,
-            )
+    after = bill_snapshot(bill)
+    check_einvoice_unchanged(saved_irn, before, after)
+    adjust_stock_for_edit(db, bill, old_items, user.id)
+    if customer_changed:
+        move_payments_to_customer(db, bill)
 
     db.commit()
     db.refresh(bill)
-    log_action(
-        db,
-        user,
-        "update",
-        "bills",
-        bill.id,
-        details=f"Updated {bill.bill_number} · ₹{float(bill.total_amount):,.2f}",
-    )
-    return _build_bill_response(bill)
+    changes = describe_changes(before, after)
+    if changes:
+        log_action(db, user, "update", "bills", bill.id, details=f"Edited {bill.bill_number} · {'; '.join(changes)}")
+    res = _build_bill_response(bill)
+    res.revision = bill_revision(bill)
+    return res
 
 
 @router.post("/bills/{bill_id}/cancel", response_model=BillResponse)

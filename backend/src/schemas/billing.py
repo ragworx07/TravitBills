@@ -84,6 +84,8 @@ class BillCreate(BillBase):
 
 class BillUpdate(BillBase):
     bill_number: str | None = Field(default=None, max_length=50)
+    # From the copy being edited; the save is refused when the invoice has changed since.
+    revision: str | None = None
     items: list[BillItemBase] = Field(min_length=1)
 
 
@@ -174,6 +176,9 @@ class BillResponse(ORMModel):
     cancel_reason: str | None = None
     created_at: datetime
     items: list[BillItemResponse] = Field(default_factory=list)
+    # Filled in only when one invoice is opened or saved, not in lists.
+    revision: str | None = None
+    linked_challans: list[str] = Field(default_factory=list)
 
 
 class PagedBillsResponse(BaseModel):

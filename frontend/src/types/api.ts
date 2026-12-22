@@ -327,6 +327,8 @@ export interface BillInput extends BillDispatchDetails {
   source_quotation_id?: number | null;
   /** Set when this invoice bills a delivery challan; the challan is then marked invoiced. */
   source_challan_id?: number | null;
+  /** Edits only: the copy being changed, so a newer one is never overwritten. */
+  revision?: string | null;
   items: BillItemInput[];
 }
 
@@ -478,6 +480,9 @@ export interface Bill extends BillDispatchDetails {
   cancelled_at?: string | null;
   cancel_reason?: string | null;
   created_at: string;
+  /** Sent only when one invoice is opened or saved. `revision` changes with every edit. */
+  revision?: string | null;
+  linked_challans?: string[];
   items: BillItem[];
 }
 

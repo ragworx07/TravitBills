@@ -1,6 +1,8 @@
 import { ClipboardList, FileText, Plus, Receipt, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
+import { useNotify } from '../contexts/NotificationContext';
 import { clearTabDraft, GeneralBillingPage, type BillingTabSummary } from './GeneralBillingPage';
 
 /**
@@ -45,6 +47,8 @@ export function BillingTabsPage() {
   const [tabs, setTabs] = useState<TabsState>(readTabs);
   const [summaries, setSummaries] = useState<Record<string, BillingTabSummary>>({});
   const [numberEpoch, setNumberEpoch] = useState(0);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const notify = useNotify();
   const stripRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -118,6 +122,20 @@ export function BillingTabsPage() {
 
   const full = tabs.ids.length >= MAX_TABS;
 
+  /* Editing an invoice that is already open brings its tab forward instead of opening a second copy. */
+  const editParam = Number(searchParams.get('edit')) || 0;
+  const openEditTab = editParam ? tabs.ids.find((id) => summaries[id]?.editingBillId === editParam) : undefined;
+  useEffect(() => {
+    if (!openEditTab) return;
+    selectTab(openEditTab);
+    setSearchParams({}, { replace: true });
+  }, [openEditTab, selectTab, setSearchParams]);
+
+  const openFreshTab = useCallback(() => {
+    if (full) notify.warning(`${MAX_TABS} invoices are already open. Close one to open this one.`);
+    else addTab();
+  }, [full, addTab, notify]);
+
   return (
     <div className="space-y-3">
       <div className="flex items-end gap-2 border-b border-[#DDE3EC]">
@@ -184,7 +202,7 @@ export function BillingTabsPage() {
             numberEpoch={numberEpoch}
             onSaved={onSaved}
             onSummary={summaryFor(id)}
-            onNeedFreshTab={addTab}
+            onNeedFreshTab={openFreshTab}
           />
         </div>
       ))}
