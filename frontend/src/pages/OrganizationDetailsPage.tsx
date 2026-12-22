@@ -389,7 +389,7 @@ export function OrganizationDetailsPage() {
                   onChange={(e) => setForm({ ...form, default_terms: e.target.value })}
                   className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm disabled:bg-slate-100"
                 />
-                <p className="mt-1 text-[11px] text-muted">Put each term on its own line. They print on every invoice that has no terms of its own.</p>
+                <p className="mt-1 text-[11px] text-muted">Put each term on its own line. They print as a numbered list on every invoice that has no terms of its own.</p>
               </div>
 
               {(
