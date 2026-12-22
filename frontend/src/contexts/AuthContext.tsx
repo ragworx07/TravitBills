@@ -112,7 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           window.location.replace('/login');
         }
       } else {
-        const message = errorInfo.message || 'Cannot reach the Business ERP server. Please check your connection.';
+        const message = errorInfo.message || 'Cannot reach the server. Please check your connection.';
         setConnectionError(message);
       }
     } finally {

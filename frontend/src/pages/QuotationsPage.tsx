@@ -18,7 +18,7 @@ const money = (v: number | null | undefined) =>
   `₹${Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const STATUS_STYLE: Record<QuotationStatus, string> = {
-  open: 'border-[#C7D2FE] bg-[#EEF2FF] text-[#3730A3]',
+  open: 'border-[#C7D2FE] bg-[#EEF0F5] text-[#3730A3]',
   converted: 'border-[#A7E3C4] bg-[#ECFDF3] text-[#166534]',
   cancelled: 'border-[#E2E8F0] bg-[#F1F5F9] text-[#64748B]',
 };
@@ -80,7 +80,7 @@ export function QuotationsPage() {
         <div>
           <p className="text-[11.5px] text-[#64748B]">Transactions · Sales</p>
           <h1 className="mt-1 flex items-center gap-2 text-[21px] font-bold tracking-tight text-[#0F172A]">
-            <ClipboardList className="h-5 w-5 text-[#1E3A8A]" /> Quotations
+            <ClipboardList className="h-5 w-5 text-[#0F2147]" /> Quotations
           </h1>
           <p className="mt-0.5 text-[12px] text-[#64748B]">
             Price offers for customers. They do not reduce stock or count as sales until you convert them into an invoice.
@@ -126,7 +126,7 @@ export function QuotationsPage() {
               aria-label="Filter by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'all' | QuotationStatus)}
-              className={`${inputCls} h-8 w-36`}
+              className={`${inputCls} h-8 !w-36`}
             >
               <option value="all">All statuses</option>
               <option value="open">Open</option>

@@ -279,7 +279,7 @@ export function ExpensesPage() {
         <div>
           <p className="text-[11.5px] text-[#64748B]">Reports &amp; Finance</p>
           <h1 className="mt-1 flex items-center gap-2 text-[21px] font-bold tracking-tight text-[#0F172A]">
-            <Wallet className="h-5 w-5 text-[#1E3A8A]" /> Expenses
+            <Wallet className="h-5 w-5 text-[#0F2147]" /> Expenses
           </h1>
           <p className="mt-0.5 text-[12px] text-[#64748B]">
             Day-to-day business spending. Net expense (after GST input credit) flows into Profit &amp; Loss; claimed GST shows in GST
@@ -352,13 +352,13 @@ export function ExpensesPage() {
           </div>
         </Field>
         <label className="mb-2 inline-flex items-center gap-1.5 text-[12px] text-[#475569]">
-          <input type="checkbox" className="h-3.5 w-3.5 accent-[#1E3A8A]" checked={gstOnly} onChange={(e) => setGstOnly(e.target.checked)} />
+          <input type="checkbox" className="h-3.5 w-3.5 accent-[#0F2147]" checked={gstOnly} onChange={(e) => setGstOnly(e.target.checked)} />
           GST credit only
         </label>
         {filtersActive && (
           <button
             type="button"
-            className="mb-2 text-[12px] font-semibold text-[#1E3A8A] underline"
+            className="mb-2 text-[12px] font-semibold text-[#0F2147] underline"
             onClick={() => {
               setCategory('all');
               setMode('all');
@@ -403,7 +403,7 @@ export function ExpensesPage() {
                 key={c.label}
                 type="button"
                 onClick={() => setCategory(category === c.label ? 'all' : c.label)}
-                className={`block w-full rounded-[4px] px-1 py-0.5 text-left hover:bg-[#F5F7FA] ${category === c.label ? 'bg-[#EEF2FF]' : ''}`}
+                className={`block w-full rounded-[4px] px-1 py-0.5 text-left hover:bg-[#F5F7FA] ${category === c.label ? 'bg-[#EEF0F5]' : ''}`}
                 title="Show only this category"
               >
                 <div className="flex justify-between gap-2 text-[12.5px]">
@@ -413,7 +413,7 @@ export function ExpensesPage() {
                   </span>
                 </div>
                 <div className="mt-1 h-1.5 rounded-full bg-[#EEF1F5]">
-                  <div className="h-1.5 rounded-full bg-[#1E3A8A]" style={{ width: `${Math.max(2, (c.amount / maxCat) * 100)}%` }} />
+                  <div className="h-1.5 rounded-full bg-[#0F2147]" style={{ width: `${Math.max(2, (c.amount / maxCat) * 100)}%` }} />
                 </div>
               </button>
             ))}
@@ -436,7 +436,7 @@ export function ExpensesPage() {
                     tickFormatter={(v: number) => (v >= 100000 ? `${r2(v / 100000)}L` : v >= 1000 ? `${r2(v / 1000)}k` : String(v))}
                   />
                   <Tooltip formatter={(v) => [money(Number(v)), 'Spent']} cursor={{ fill: '#F1F5F9' }} />
-                  <Bar dataKey="amount" fill="#1E3A8A" radius={[3, 3, 0, 0]} maxBarSize={42} />
+                  <Bar dataKey="amount" fill="#0F2147" radius={[3, 3, 0, 0]} maxBarSize={42} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -471,7 +471,7 @@ export function ExpensesPage() {
                   <td colSpan={8} className="px-4 py-10 text-center text-[#64748B]">
                     {filtersActive ? 'No expenses match these filters.' : 'No expenses in this period yet.'}
                     {canManage && !filtersActive && (
-                      <button type="button" onClick={openNew} className="ml-1 font-semibold text-[#1E3A8A] underline">
+                      <button type="button" onClick={openNew} className="ml-1 font-semibold text-[#0F2147] underline">
                         Add one
                       </button>
                     )}
@@ -656,7 +656,7 @@ export function ExpensesPage() {
                   <label className="inline-flex items-center gap-1.5">
                     <input
                       type="checkbox"
-                      className="h-3.5 w-3.5 accent-[#1E3A8A]"
+                      className="h-3.5 w-3.5 accent-[#0F2147]"
                       checked={form.is_gst_eligible}
                       onChange={(e) => set('is_gst_eligible', e.target.checked)}
                     />

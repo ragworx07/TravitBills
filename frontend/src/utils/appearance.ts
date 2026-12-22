@@ -12,7 +12,7 @@ export type AppThemeId =
 
 export type AppThemeMode = 'light' | 'dark';
 
-export type AppFontFamily = 'manrope' | 'inter' | 'system' | 'serif' | 'mono' | 'nunito';
+export type AppFontFamily = 'montserrat' | 'manrope' | 'inter' | 'system' | 'serif' | 'mono' | 'nunito';
 
 export type AppFontSize = 'small' | 'medium' | 'large' | 'very-large';
 
@@ -101,10 +101,10 @@ export const themeOptions: Array<{
   },
   {
     value: 'azure',
-    label: 'Cobalt Enterprise',
-    description: 'Deep navy sidebar, ice-slate canvas & cobalt blue.',
+    label: 'SNB Navy & Gold',
+    description: 'The SNB Enterprises brand colours. App default.',
     mode: 'light',
-    swatch: { bg: '#f3f6fb', panel: '#ffffff', accent: '#155eef', ink: '#0f172a' },
+    swatch: { bg: '#f3f6fb', panel: '#ffffff', accent: '#0f2147', ink: '#0f172a' },
   },
   {
     value: 'midnight',
@@ -156,15 +156,21 @@ export const fontFamilyOptions: Array<{
   preview: string;
 }> = [
   {
+    value: 'montserrat',
+    label: 'Montserrat',
+    description: 'The SNB brand font, as on invoices and letters.',
+    preview: '"Montserrat", Arial, sans-serif',
+  },
+  {
     value: 'manrope',
     label: 'Manrope',
-    description: 'App default. Geometric and compact.',
+    description: 'Geometric and compact.',
     preview: '"Manrope", ui-sans-serif, system-ui, sans-serif',
   },
   {
     value: 'inter',
     label: 'Inter',
-    description: 'Neutral UI font with tall x-height.',
+    description: 'App default. Compact, easy to read in tables.',
     preview: '"Inter", ui-sans-serif, system-ui, sans-serif',
   },
   {

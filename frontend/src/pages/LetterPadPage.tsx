@@ -352,9 +352,9 @@ export function LetterPadPage() {
         <div>
           <p className="text-[11.5px] text-[#64748B]">Transactions · Correspondence</p>
           <h1 className="mt-1 flex items-center gap-2 text-[21px] font-bold tracking-tight text-[#0F172A]">
-            <NotebookPen className="h-5 w-5 text-[#1E3A8A]" /> Letter Pad
+            <NotebookPen className="h-5 w-5 text-[#0F2147]" /> Letter Pad
             {editingId && (
-              <span className="rounded-[3px] border border-[#C7D2FE] bg-[#EEF2FF] px-1.5 py-0.5 text-[10px] font-bold tracking-[0.08em] text-[#3730A3]">
+              <span className="rounded-[3px] border border-[#C7D2FE] bg-[#EEF0F5] px-1.5 py-0.5 text-[10px] font-bold tracking-[0.08em] text-[#3730A3]">
                 EDITING {draft.letter_number}
               </span>
             )}
@@ -534,7 +534,7 @@ export function LetterPadPage() {
                 <label key={key} className="inline-flex items-center gap-1.5">
                   <input
                     type="checkbox"
-                    className="h-3.5 w-3.5 accent-[#1E3A8A]"
+                    className="h-3.5 w-3.5 accent-[#0F2147]"
                     checked={options[key]}
                     onChange={(e) => setOptions((o) => ({ ...o, [key]: e.target.checked }))}
                   />
@@ -622,7 +622,7 @@ export function LetterPadPage() {
                 </tr>
               ) : (
                 letters.map((l) => (
-                  <tr key={l.id} className={editingId === l.id ? 'bg-[#EEF2FF]' : 'even:bg-[#FAFBFD]'}>
+                  <tr key={l.id} className={editingId === l.id ? 'bg-[#EEF0F5]' : 'even:bg-[#FAFBFD]'}>
                     <td className="border-b border-[#EEF1F5] px-4 py-2 font-semibold text-[#0F172A]">{l.letter_number}</td>
                     <td className="border-b border-[#EEF1F5] px-3 py-2 whitespace-nowrap">{letterDate(l.letter_date)}</td>
                     <td className="border-b border-[#EEF1F5] px-3 py-2">{l.recipient_company || l.recipient_name || '—'}</td>

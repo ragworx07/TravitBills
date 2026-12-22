@@ -1,5 +1,7 @@
 import { forwardRef, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 
+import { DOCUMENT_FONT, documentFontCss, loadDocumentFonts } from '../brand/documentFonts';
+import { SNB_NAME, snbLogoRatio, snbLogoUri } from '../brand/SnbLogo';
 import type { Bill, BillItem, OrganizationSettings } from '../types/api';
 import { printHtmlDocument } from '../utils/fileActions';
 import { findGstState } from '../utils/gstStates';
@@ -36,7 +38,7 @@ export async function renderInvoiceCanvas(element: HTMLElement) {
   document.head.appendChild(probeFix);
 
   try {
-    if (document.fonts?.ready) await document.fonts.ready;
+    await loadDocumentFonts();
     const canvas = await html2canvas(clone, {
       scale: 2,
       useCORS: true,
@@ -89,6 +91,7 @@ export function printInvoiceElement(element: HTMLElement, title: string) {
   <meta charset="utf-8" />
   <title>${escapeHtml(title)}</title>
   <style>
+    ${documentFontCss()}
     * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     body { margin: 0; padding: 0; background: #fff; }
     table { width: 100%; border-collapse: collapse; }
@@ -109,7 +112,8 @@ const RULE = '#b4b4b4';
 const HAIR = `1px solid ${RULE}`;
 const FRAME = '1px solid #8a8a8a';
 const HEAVY = '2px solid #111111';
-const FONT = 'Roboto, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+/** Printed logo width; the guidelines set 30mm (113px) as the minimum. */
+const LOGO_WIDTH_PX = 170;
 const NUM: CSSProperties = { fontVariantNumeric: 'tabular-nums', textAlign: 'right', whiteSpace: 'nowrap' };
 /** Item rows are padded with blank lines up to this count so short invoices keep their shape. */
 const MIN_ITEM_ROWS = 6;
@@ -141,17 +145,6 @@ function invoiceDate(value?: string | null) {
 function pct(rate: number | undefined | null) {
   const r = Number(rate || 0);
   return `${Number.isInteger(r) ? r : r2(r)}%`;
-}
-
-function initials(name: string) {
-  const words = name.replace(/[^A-Za-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
-  if (words.length === 0) return 'B';
-  if (words.length === 1) return words[0].slice(0, 3).toUpperCase();
-  return words
-    .slice(0, 3)
-    .map((w) => w[0])
-    .join('')
-    .toUpperCase();
 }
 
 function daysBetween(from?: string | null, to?: string | null) {
@@ -293,7 +286,7 @@ function hsnSummary(items: BillItem[]): HsnRow[] {
 
 export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function InvoicePDF({ bill, organization }, ref) {
   const org = organization;
-  const orgName = org?.company_name || 'Business ERP';
+  const orgName = org?.company_name || SNB_NAME;
   const orgUpper = orgName.toUpperCase();
   const logo = org?.logo_image;
   const signature = bill.signature_image || org?.signature_image;
@@ -456,7 +449,7 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
       style={{
         backgroundColor: '#ffffff',
         color: INK,
-        fontFamily: FONT,
+        fontFamily: DOCUMENT_FONT,
         fontSize: '10px',
         lineHeight: 1.4,
         padding: '18px 18px 12px',
@@ -467,32 +460,23 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
       {/* ---------- Letterhead ---------- */}
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', paddingBottom: '8px', borderBottom: '2.5px solid #111' }}>
         {isSafeRasterImageUri(logo) ? (
-          <img src={logo} alt={orgName} style={{ width: '72px', height: '72px', objectFit: 'contain', flexShrink: 0 }} />
+          <img src={logo} alt={orgName} style={{ maxWidth: `${LOGO_WIDTH_PX}px`, height: '64px', objectFit: 'contain', flexShrink: 0 }} />
         ) : (
-          <div
+          <img
+            src={snbLogoUri('horizontal', 'black')}
+            alt={SNB_NAME}
             style={{
-              width: '72px',
-              height: '72px',
+              width: `${LOGO_WIDTH_PX}px`,
+              height: `${LOGO_WIDTH_PX / snbLogoRatio('horizontal')}px`,
               flexShrink: 0,
-              background: '#111',
-              color: '#fff',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              textAlign: 'center',
+              marginRight: '4px',
             }}
-          >
-            <div style={{ fontSize: '20px', fontWeight: 800, lineHeight: 1.1 }}>{initials(orgName)}</div>
-            <div style={{ fontSize: '5.5px', letterSpacing: '0.08em', marginTop: '6px', maxWidth: '64px', lineHeight: 1.3 }}>
-              {orgUpper.split(/\s+/).slice(1).join(' ')}
-            </div>
-          </div>
+          />
         )}
         <div style={{ flex: '1 1 0', minWidth: 0 }}>
-          <div style={{ fontSize: '23px', fontWeight: 800, lineHeight: 1.1, letterSpacing: '0.01em' }}>{orgUpper}</div>
+          <div style={{ fontSize: '13px', fontWeight: 700, lineHeight: 1.2, letterSpacing: '0.02em' }}>{orgUpper}</div>
           {(org?.tagline || (org?.trade_name && org.trade_name !== orgName)) && (
-            <div style={{ fontStyle: 'italic', color: MUTED, fontSize: '9.5px', marginTop: '1px' }}>{org?.tagline || org?.trade_name}</div>
+            <div style={{ fontStyle: 'italic', color: MUTED, fontSize: '9px', marginTop: '1px' }}>{org?.tagline || org?.trade_name}</div>
           )}
           <div style={{ fontSize: '9px', marginTop: '3px', lineHeight: 1.45 }}>
             {orgAddress && <div>{orgAddress}</div>}
@@ -509,8 +493,8 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
           </div>
         </div>
         <div style={{ textAlign: 'right', flexShrink: 0 }}>
-          <div style={{ fontSize: '25px', fontWeight: 800, letterSpacing: '0.01em', lineHeight: 1.1 }}>{docHeading.toUpperCase()}</div>
-          {bill.status === 'cancelled' && <div style={{ fontWeight: 800, fontSize: '11px', marginTop: '2px' }}>CANCELLED</div>}
+          <div style={{ fontSize: '19px', fontWeight: 600, letterSpacing: '0.04em', lineHeight: 1.15 }}>{docHeading.toUpperCase()}</div>
+          {bill.status === 'cancelled' && <div style={{ fontWeight: 700, fontSize: '11px', marginTop: '2px' }}>CANCELLED</div>}
           {isQuote ? (
             <div style={{ fontSize: '8.5px', marginTop: '6px', color: MUTED }}>Not a tax invoice</div>
           ) : (
@@ -613,7 +597,7 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
           <col />
           <col style={{ width: '50px' }} />
           <col style={{ width: '36px' }} />
-          <col style={{ width: '36px' }} />
+          <col style={{ width: '44px' }} />
           <col style={{ width: '64px' }} />
           <col style={{ width: '44px' }} />
           <col style={{ width: isGst ? '74px' : '84px' }} />
@@ -756,10 +740,10 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
               {isGst && sumRow('IGST', money(igst))}
               {sumRow('Round Off', signedMoney(Number(bill.round_off || 0)))}
               <tr style={{ background: SHADE }}>
-                <td style={{ padding: '8px 10px', fontWeight: 800, fontSize: '11px', borderTop: `1px solid ${INK}` }}>
+                <td style={{ padding: '8px 0 8px 10px', fontWeight: 700, fontSize: '10px', whiteSpace: 'nowrap', borderTop: `1px solid ${INK}` }}>
                   {`${docWord === 'Credit Note' ? 'NOTE' : docWord.toUpperCase()} TOTAL (₹)`}
                 </td>
-                <td style={{ padding: '8px 10px', fontWeight: 800, fontSize: '15px', borderTop: `1px solid ${INK}`, ...NUM }}>
+                <td style={{ padding: '8px 10px', fontWeight: 700, fontSize: '15px', borderTop: `1px solid ${INK}`, ...NUM }}>
                   {money(total)}
                 </td>
               </tr>

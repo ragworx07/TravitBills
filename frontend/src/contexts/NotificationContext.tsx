@@ -81,7 +81,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       success: (message: string, options?: NotificationOptions) => notify('success', message, options),
       error: (message: string, options?: NotificationOptions) => notify('error', message, options),
       networkError: (
-        message = 'Cannot connect to Business ERP server. Please check your network.',
+        message = 'Cannot connect to the server. Please check your network.',
         options?: NotificationOptions,
       ) =>
         notify('network', message, {

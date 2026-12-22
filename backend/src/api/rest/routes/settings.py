@@ -13,6 +13,7 @@ from src.core.services.audit_service import (
 )
 from src.data.models.postgres.system_setting import SystemSetting
 from src.data.models.postgres.user import User
+from src.core.services.document_images import check_document_image
 
 router = APIRouter()
 
@@ -22,7 +23,7 @@ ORG_DETAILS_RECORD_ID = 9001
 GENERAL_SETTINGS_RECORD_ID = 9002
 
 DEFAULT_ORGANIZATION_DETAILS = {
-    "company_name": "Business ERP",
+    "company_name": "SNB ENTERPRISES",
     "trade_name": "",
     "gstin": "",
     "pan": "",
@@ -146,6 +147,11 @@ def update_organization_details(
 ):
     data = payload.model_dump()
     setting = db.query(SystemSetting).filter(SystemSetting.key == ORG_DETAILS_KEY).first()
+    stored = setting.value if setting and isinstance(setting.value, dict) else {}
+    # Only new images are checked, so one saved earlier never blocks other edits.
+    for field, label in (("logo_image", "logo"), ("signature_image", "signature image")):
+        if data[field] != stored.get(field):
+            check_document_image(data[field], label)
     if not setting:
         setting = SystemSetting(key=ORG_DETAILS_KEY, value=data)
         db.add(setting)

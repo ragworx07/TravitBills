@@ -1,6 +1,9 @@
 import { forwardRef, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
+import { DOCUMENT_FONT, documentFontCss, loadDocumentFonts } from '../brand/documentFonts';
+import { isSnbName, SNB_COLOURS, SNB_NAME, snbLogoRatio, snbLogoUri } from '../brand/SnbLogo';
 import type { LetterInput, OrganizationSettings } from '../types/api';
+import { printHtmlDocument } from '../utils/fileActions';
 import { escapeHtml, isSafeRasterImageUri } from '../utils/sanitize';
 
 /**
@@ -22,10 +25,7 @@ const BODY_PAD_BOTTOM = 14;
 const BODY_FIRST = PAGE_H - HEADER_FIRST - FOOTER - BODY_PAD_TOP - BODY_PAD_BOTTOM;
 const BODY_NEXT = PAGE_H - HEADER_NEXT - FOOTER - BODY_PAD_TOP - BODY_PAD_BOTTOM;
 
-const SERIF = 'Lora, Georgia, "Times New Roman", serif';
-const SANS = 'Manrope, "Segoe UI", Arial, sans-serif';
-const FONT_LINK =
-  'https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Manrope:wght@500;600;700;800&display=swap';
+const WATERMARK = 360;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -35,16 +35,15 @@ interface Palette {
   ink: string;
   muted: string;
   rule: string;
-  mark: string;
 }
 
-const COLOUR: Palette = { navy: '#1D2640', gold: '#A9803A', ink: '#1F2433', muted: '#6B7280', rule: '#A3A8B4', mark: '#F1EDE3' };
-const MONO: Palette = { navy: '#111111', gold: '#4D4D4D', ink: '#111111', muted: '#555555', rule: '#9A9A9A', mark: '#F0F0F0' };
+const COLOUR: Palette = { navy: SNB_COLOURS.navy, gold: SNB_COLOURS.gold, ink: '#1F2433', muted: SNB_COLOURS.graphite, rule: '#A3A8B4' };
+const MONO: Palette = { navy: '#111111', gold: '#4D4D4D', ink: '#111111', muted: '#555555', rule: '#9A9A9A' };
 
 export interface LetterheadOptions {
   /** Black and white for printers without colour. */
   monochrome?: boolean;
-  /** Faint company monogram in the middle of each page. */
+  /** Faint logo symbol in the middle of each page. */
   watermark?: boolean;
   /** Print the signature image saved in Organisation Details. */
   signature?: boolean;
@@ -62,17 +61,6 @@ export function letterDate(value?: string | null) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
   if (!m) return value;
   return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1] ?? m[2]} ${m[1]}`;
-}
-
-function initials(name: string) {
-  const words = name.replace(/[^A-Za-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
-  if (words.length === 0) return '';
-  if (words.length === 1) return words[0].slice(0, 3).toUpperCase();
-  return words
-    .slice(0, 3)
-    .map((w) => w[0])
-    .join('')
-    .toUpperCase();
 }
 
 function clean(value?: string | null) {
@@ -102,9 +90,9 @@ function buildBlocks(letter: LetterheadDocumentProps['letter']): Block[] {
   return blocks;
 }
 
-const TEXT: CSSProperties = { fontFamily: SERIF, fontSize: '12.5px', lineHeight: 1.65 };
+const TEXT: CSSProperties = { fontFamily: DOCUMENT_FONT, fontSize: '12px', lineHeight: 1.65 };
 const PARA: CSSProperties = { ...TEXT, whiteSpace: 'pre-wrap', textAlign: 'justify', paddingBottom: '11px', margin: 0 };
-const LINE_PX = 12.5 * 1.65;
+const LINE_PX = 12 * 1.65;
 
 /** Splits a block list into pages, breaking long paragraphs between words. */
 function paginate(blocks: Block[], measurer: HTMLElement): Block[][] {
@@ -190,9 +178,11 @@ export const LetterheadDocument = forwardRef<HTMLDivElement, LetterheadDocumentP
 ) {
   const c = monochrome ? MONO : COLOUR;
   const org = organization;
-  const company = clean(org?.company_name) || 'Your Company Name';
-  const monogram = initials(company);
+  const company = clean(org?.company_name) || SNB_NAME;
   const logo = org?.logo_image && isSafeRasterImageUri(org.logo_image) ? org.logo_image : null;
+  const tone = monochrome ? 'black' : 'colour';
+  // The SNB logo spells out the company name; any other name or logo still needs it in text.
+  const showName = Boolean(logo) || !isSnbName(company);
   const signatureImage = signature && org?.signature_image && isSafeRasterImageUri(org.signature_image) ? org.signature_image : null;
 
   const blocks = useMemo(() => buildBlocks(letter), [letter]);
@@ -206,13 +196,12 @@ export const LetterheadDocument = forwardRef<HTMLDivElement, LetterheadDocumentP
     };
     run();
     // Measure again once the letterhead fonts have loaded, since they change line breaks.
-    document.fonts?.ready.then(run).catch(() => {});
+    void loadDocumentFonts().then(run);
     return () => {
       cancelled = true;
     };
   }, [blocks, signatureImage, org?.company_name]);
 
-  const nameSize = company.length > 32 ? 20 : company.length > 22 ? 24 : 29;
   const contacts = (
     [
       ['Tel', clean(org?.phone)],
@@ -229,51 +218,29 @@ export const LetterheadDocument = forwardRef<HTMLDivElement, LetterheadDocumentP
   ]
     .filter(Boolean)
     .join(', ');
-  const footerLeft = [
+  const footerDetails = [
+    clean(org?.website),
     clean(org?.registration_no) && `CIN / Udyam ${clean(org?.registration_no)}`,
     clean(org?.branches) && `Branches ${clean(org?.branches)}`,
+    clean(org?.certifications),
   ].filter(Boolean) as string[];
 
   const label: CSSProperties = {
-    fontFamily: SANS,
     fontSize: '8.5px',
-    fontWeight: 700,
-    letterSpacing: '0.2em',
+    fontWeight: 500,
+    letterSpacing: '0.18em',
     textTransform: 'uppercase',
   };
 
-  const Monogram = ({ size }: { size: number }) =>
+  const Logo = ({ height }: { height: number }) =>
     logo ? (
-      <img src={logo} alt="" style={{ maxHeight: `${size}px`, maxWidth: `${size * 1.6}px`, objectFit: 'contain', display: 'block' }} />
+      <img src={logo} alt="" style={{ height: `${height}px`, maxWidth: `${height * 3.2}px`, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
     ) : (
-      <div
-        style={{
-          width: `${size}px`,
-          height: `${size}px`,
-          borderRadius: '50%',
-          border: `1.5px solid ${c.gold}`,
-          padding: `${Math.max(2, size / 20)}px`,
-          flexShrink: 0,
-        }}
-      >
-        <div
-          style={{
-            width: '100%',
-            height: '100%',
-            borderRadius: '50%',
-            border: `0.75px solid ${c.gold}`,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontFamily: SERIF,
-            fontSize: `${Math.round(size * (monogram.length > 2 ? 0.27 : 0.34))}px`,
-            color: c.navy,
-            letterSpacing: '0.02em',
-          }}
-        >
-          {monogram}
-        </div>
-      </div>
+      <img
+        src={snbLogoUri('horizontal', tone)}
+        alt={SNB_NAME}
+        style={{ height: `${height}px`, width: `${height * snbLogoRatio('horizontal')}px`, display: 'block', flexShrink: 0 }}
+      />
     );
 
   const Rule = ({ goldWidth }: { goldWidth: number }) => (
@@ -372,7 +339,7 @@ export const LetterheadDocument = forwardRef<HTMLDivElement, LetterheadDocumentP
                 overflow: 'hidden',
                 background: '#ffffff',
                 color: c.ink,
-                fontFamily: SERIF,
+                fontFamily: DOCUMENT_FONT,
                 display: 'flex',
                 flexDirection: 'column',
                 boxShadow: '0 1px 3px rgba(15,23,42,0.12)',
@@ -384,62 +351,38 @@ export const LetterheadDocument = forwardRef<HTMLDivElement, LetterheadDocumentP
               <div style={{ position: 'absolute', top: '4px', left: 0, right: 0, height: '1.5px', background: c.gold }} />
 
               {watermark && (
-                <div
-                  aria-hidden="true"
+                <img
+                  src={logo || snbLogoUri('symbol', tone)}
+                  alt=""
                   style={{
                     position: 'absolute',
-                    left: '50%',
-                    top: '560px',
-                    width: '340px',
-                    height: '340px',
-                    marginLeft: '-170px',
-                    marginTop: '-170px',
-                    borderRadius: '50%',
-                    border: `2px solid ${c.mark}`,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontFamily: SERIF,
-                    fontSize: monogram.length > 2 ? '92px' : '110px',
-                    color: c.mark,
-                    letterSpacing: '0.02em',
+                    left: `${(PAGE_W - WATERMARK) / 2}px`,
+                    top: `${560 - WATERMARK / 2}px`,
+                    width: `${WATERMARK}px`,
+                    height: `${WATERMARK}px`,
+                    objectFit: 'contain',
+                    opacity: 0.05,
                   }}
-                >
-                  {monogram}
-                </div>
+                />
               )}
 
               {first ? (
                 <div style={{ position: 'relative', height: `${HEADER_FIRST}px`, padding: `50px ${SIDE}px 0`, flexShrink: 0 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '20px', height: '100px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '18px', minWidth: 0 }}>
-                      <Monogram size={78} />
-                      <div style={{ minWidth: 0 }}>
-                        <div
-                          style={{
-                            fontFamily: SERIF,
-                            fontSize: `${nameSize}px`,
-                            fontWeight: 500,
-                            letterSpacing: '0.12em',
-                            textTransform: 'uppercase',
-                            color: c.navy,
-                            lineHeight: 1.15,
-                          }}
-                        >
-                          {company}
+                    <div style={{ minWidth: 0 }}>
+                      <Logo height={72} />
+                      {(showName || clean(org?.tagline)) && (
+                        <div style={{ marginTop: '10px', lineHeight: 1.3 }}>
+                          {showName && <div style={{ fontSize: '13px', fontWeight: 600, color: c.navy }}>{company}</div>}
+                          {clean(org?.tagline) && <div style={{ fontSize: '10.5px', color: c.muted }}>{clean(org?.tagline)}</div>}
                         </div>
-                        {clean(org?.tagline) && (
-                          <div style={{ fontFamily: SERIF, fontStyle: 'italic', fontSize: '13px', color: c.gold, marginTop: '6px' }}>
-                            {clean(org?.tagline)}
-                          </div>
-                        )}
-                      </div>
+                      )}
                     </div>
                     <div style={{ textAlign: 'right', flexShrink: 0, lineHeight: 1.38 }}>
                       {contacts.map(([k, v]) => (
                         <div key={k} style={{ whiteSpace: 'nowrap' }}>
                           <span style={{ ...label, color: c.gold, marginRight: '8px' }}>{k}</span>
-                          <span style={{ fontFamily: SERIF, fontSize: '12px' }}>{v}</span>
+                          <span style={{ fontSize: '11px' }}>{v}</span>
                         </div>
                       ))}
                     </div>
@@ -465,11 +408,9 @@ export const LetterheadDocument = forwardRef<HTMLDivElement, LetterheadDocumentP
               ) : (
                 <div style={{ position: 'relative', height: `${HEADER_NEXT}px`, padding: `40px ${SIDE}px 0`, flexShrink: 0 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', height: '50px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                      <Monogram size={46} />
-                      <span style={{ fontFamily: SERIF, fontSize: '17px', letterSpacing: '0.14em', textTransform: 'uppercase', color: c.navy }}>
-                        {company}
-                      </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                      <Logo height={42} />
+                      {showName && <span style={{ fontSize: '12px', fontWeight: 600, color: c.navy }}>{company}</span>}
                     </div>
                     <span style={{ ...label, color: c.muted }}>
                       {clean(letter?.letter_number) ? `${clean(letter?.letter_number)} · ` : ''}Page {index + 1} of {total}
@@ -488,23 +429,12 @@ export const LetterheadDocument = forwardRef<HTMLDivElement, LetterheadDocumentP
               </div>
 
               <div style={{ position: 'relative', height: `${FOOTER}px`, padding: `0 ${SIDE}px`, flexShrink: 0 }}>
-                <div style={{ borderTop: `1px solid ${c.rule}`, paddingTop: '11px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '16px', alignItems: 'baseline' }}>
-                    <span style={{ fontFamily: SERIF, fontSize: '11.5px' }}>{address && `Registered Office: ${address}`}</span>
-                    {clean(org?.website) && (
-                      <span style={{ ...label, fontSize: '9.5px', letterSpacing: '0.16em', color: c.navy, whiteSpace: 'nowrap' }}>
-                        {clean(org?.website)}
-                      </span>
-                    )}
+                <div style={{ borderTop: `1px solid ${c.navy}`, paddingTop: '11px', display: 'flex', gap: '18px', alignItems: 'flex-start' }}>
+                  <div style={{ flex: '1 1 0', minWidth: 0, fontSize: '10px', lineHeight: 1.5, color: c.muted }}>
+                    {address && <div>Registered Office: {address}</div>}
+                    {footerDetails.length > 0 && <div style={{ marginTop: '2px' }}>{footerDetails.join('  ·  ')}</div>}
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '16px', marginTop: '6px' }}>
-                    <span style={{ ...label, fontWeight: 600, letterSpacing: '0.14em', color: c.muted }}>{footerLeft.join('   ·   ')}</span>
-                    {clean(org?.certifications) && (
-                      <span style={{ ...label, fontWeight: 600, letterSpacing: '0.14em', color: c.muted, whiteSpace: 'nowrap' }}>
-                        {clean(org?.certifications)}
-                      </span>
-                    )}
-                  </div>
+                  {!logo && <img src={snbLogoUri('symbol', tone)} alt="" style={{ width: '32px', height: '32px', flexShrink: 0 }} />}
                 </div>
               </div>
             </div>
@@ -519,7 +449,7 @@ function pageNodes(container: HTMLElement) {
   return Array.from(container.querySelectorAll<HTMLElement>('[data-letter-page]'));
 }
 
-/** Prints the letter pages as vector text, waiting for the letterhead fonts first. */
+/** Prints the letter pages as vector text, on the brand letterhead. */
 export function printLetterhead(container: HTMLElement, title: string) {
   const pages = pageNodes(container)
     .map((p) => {
@@ -530,46 +460,20 @@ export function printLetterhead(container: HTMLElement, title: string) {
     .join('');
   const html = `<!doctype html>
 <html><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title>
-<link rel="stylesheet" href="${FONT_LINK}" />
 <style>
+  ${documentFontCss()}
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   html, body { margin: 0; padding: 0; background: #fff; }
   @page { size: A4; margin: 0; }
 </style></head><body>${pages}</body></html>`;
 
-  const iframe = document.createElement('iframe');
-  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
-  iframe.setAttribute('aria-hidden', 'true');
-  document.body.appendChild(iframe);
-  const win = iframe.contentWindow;
-  const doc = iframe.contentDocument || win?.document;
-  if (!win || !doc) {
-    iframe.remove();
-    return false;
-  }
-  doc.open();
-  doc.write(html);
-  doc.close();
-  let printed = false;
-  const go = () => {
-    if (printed) return;
-    printed = true;
-    win.focus();
-    win.print();
-    window.setTimeout(() => iframe.remove(), 1000);
-  };
-  // Print as soon as the fonts are ready, or after a short wait if they are slow to load.
-  window.setTimeout(go, 2500);
-  window.setTimeout(() => {
-    doc.fonts?.ready.then(() => window.setTimeout(go, 60)).catch(go);
-  }, 50);
-  return true;
+  return printHtmlDocument(html);
 }
 
 /** Saves the letter as an A4 PDF, one image per page. */
 export async function downloadLetterheadPdf(container: HTMLElement, filename: string) {
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
-  if (document.fonts?.ready) await document.fonts.ready;
+  await loadDocumentFonts();
   const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4', compress: true });
   const host = document.createElement('div');
   host.style.cssText = `position:fixed;left:-10000px;top:0;width:${PAGE_W}px;background:#fff;`;

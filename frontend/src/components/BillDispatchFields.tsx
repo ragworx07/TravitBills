@@ -209,7 +209,7 @@ export function BillDispatchFields({
           type="checkbox"
           checked={value.shipToDifferent}
           onChange={(e) => onChange({ shipToDifferent: e.target.checked })}
-          className="h-4 w-4 rounded-[3px] border-[#CBD3DF] accent-[#1E3A8A]"
+          className="h-4 w-4 rounded-[3px] border-[#CBD3DF] accent-[#0F2147]"
         />
         Ship to a different address (otherwise the invoice uses the billing address)
       </label>

@@ -3,11 +3,11 @@ import type { ReactNode } from 'react';
 /** Shared look for the sales invoice screen: square inputs, hairline borders, navy accents. */
 export const labelCls = 'mb-1 block text-[11.5px] font-medium text-[#475569]';
 export const inputCls =
-  'h-9 w-full rounded-[4px] border border-[#CBD3DF] bg-white px-2.5 text-[13px] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#1E3A8A] focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]/15 disabled:bg-[#F4F6F9] disabled:text-[#64748B]';
+  'h-9 w-full rounded-[4px] border border-[#CBD3DF] bg-white px-2.5 text-[13px] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0F2147] focus:outline-none focus:ring-2 focus:ring-[#0F2147]/15 disabled:bg-[#F4F6F9] disabled:text-[#64748B]';
 export const readOnlyCls =
   'flex h-9 w-full items-center truncate rounded-[4px] border border-[#E1E6EE] bg-[#F7F9FB] px-2.5 text-[13px] text-[#334155]';
 export const btnPrimary =
-  'inline-flex h-9 items-center justify-center gap-1.5 rounded-[4px] bg-[#1E3A8A] px-4 text-[12.5px] font-semibold text-white hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex h-9 items-center justify-center gap-1.5 rounded-[4px] bg-[#0F2147] px-4 text-[12.5px] font-semibold text-white hover:bg-[#1B3263] disabled:cursor-not-allowed disabled:opacity-50';
 export const btnOutline =
   'inline-flex h-9 items-center justify-center gap-1.5 rounded-[4px] border border-[#CBD3DF] bg-white px-4 text-[12.5px] font-semibold text-[#1E293B] hover:bg-[#F5F7FA] disabled:cursor-not-allowed disabled:opacity-50';
 

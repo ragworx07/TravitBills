@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowRight, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
 
-import { BrandMark } from '../components/BrandMark';
+import { SnbLogo } from '../brand/SnbLogo';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
 import { getGoogleClientId } from '../services/auth';
@@ -102,38 +102,32 @@ export function LoginPage() {
       <div className="pointer-events-none absolute -right-24 bottom-0 h-96 w-96 rounded-full bg-sand/70 blur-3xl" />
 
       <div className="relative my-auto grid w-full max-w-[min(1180px,100%)] overflow-auto rounded-[32px] border border-white/80 bg-white/80 shadow-[0_28px_80px_rgba(27,27,24,0.14)] backdrop-blur-xl lg:grid-cols-[minmax(0,1.02fr)_minmax(0,0.98fr)]">
-        <section className="relative hidden min-h-0 overflow-auto bg-[linear-gradient(145deg,#0d1a2d_0%,#13233a_42%,#16325c_76%,#155eef_100%)] px-8 py-10 text-white lg:flex lg:flex-col lg:justify-between xl:px-14 xl:py-12">
-          <div className="pointer-events-none absolute inset-0 opacity-[0.08] [background-image:linear-gradient(rgba(255,255,255,0.7)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.7)_1px,transparent_1px)] [background-size:42px_42px]" />
-          <div className="pointer-events-none absolute -right-24 -top-28 h-96 w-96 rounded-full bg-[#3B82F6]/20 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-32 -right-20 h-80 w-80 rounded-full bg-[#155EEF]/30 blur-3xl" />
+        <section className="relative hidden min-h-0 overflow-hidden bg-[#0F2147] px-8 py-10 text-white lg:flex lg:flex-col lg:justify-between xl:px-14 xl:py-12">
+          <SnbLogo
+            version="symbol"
+            tone="onNavy"
+            title=""
+            className="pointer-events-none absolute -right-40 top-1/2 h-[560px] w-auto -translate-y-1/2 opacity-[0.07]"
+          />
 
           <div className="relative flex flex-1 flex-col items-center justify-center py-8 text-center">
-            <div className="pointer-events-none absolute h-72 w-72 rounded-full bg-[#155EEF]/20 blur-3xl" />
-            <div className="relative flex h-[min(9rem,24dvh)] w-[min(9rem,24dvh)] items-center justify-center rounded-[32px] bg-[#0D1A2D] p-5 shadow-[0_28px_65px_rgba(0,0,0,0.34)] ring-1 ring-white/40">
-              <BrandMark className="h-20 w-20" />
-            </div>
-            <p className="relative mt-7 text-lg font-bold tracking-[0.06em] text-white xl:text-xl">Business ERP</p>
-            <span className="relative mt-5 h-px w-20 bg-white/30" />
-            <p className="relative mt-5 text-xs font-bold uppercase tracking-[0.24em] text-[#93C5FD]">Billing · Inventory · Finance</p>
-            <p className="relative mx-auto mt-4 max-w-sm text-sm leading-6 text-white/75 xl:text-base xl:leading-7">
-              One unified platform for sales invoicing, customer ledgers, inventory stock, and financial reports.
-            </p>
+            <SnbLogo version="stacked" tone="onNavy" className="h-[min(15rem,34dvh)] w-auto" />
+            <span className="mt-10 h-[3px] w-14 bg-[#C9A86A]" />
+            <p className="mt-6 text-xs font-semibold uppercase tracking-[0.18em] text-[#E8D3A2]">Billing · Inventory · Accounts</p>
           </div>
 
-          <div className="relative flex items-center gap-3 text-xs text-white/45">
-            <ShieldCheck size={16} className="text-sand/80" />
-            <span>Built for modern GST accounting and business billing.</span>
+          <div className="relative flex items-center justify-center gap-2.5 text-xs text-white/70">
+            <ShieldCheck size={16} className="text-[#C9A86A]" />
+            <span>Private workspace for SNB Enterprises staff</span>
           </div>
         </section>
 
         <section className="flex min-w-0 items-center justify-center bg-white p-5 sm:p-10 md:p-12 lg:p-10 xl:p-14">
           <div className="w-full max-w-[480px]">
-            <div className="mx-auto mb-7 flex h-16 w-16 items-center justify-center rounded-[20px] bg-[#0D1A2D] shadow-[0_12px_30px_rgba(21,94,239,0.22)] ring-1 ring-slate-100 lg:hidden">
-              <BrandMark className="h-9 w-9" />
-            </div>
+            <SnbLogo className="mx-auto mb-8 h-auto w-[200px] lg:hidden" />
             <div className="w-full text-center lg:text-left">
-              <p className="text-xs font-bold uppercase tracking-[0.24em] text-clay">Welcome back</p>
-              <h1 className="mt-3 font-display text-3xl leading-tight text-graphite sm:text-4xl">Sign in to Business ERP</h1>
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#8A6A38]">Welcome back</p>
+              <h1 className="mt-3 font-display text-2xl font-semibold leading-tight text-graphite sm:text-3xl">Sign in to your account</h1>
             </div>
 
             <form onSubmit={handleSubmit} className="mt-7 w-full space-y-5 text-left">
@@ -193,9 +187,9 @@ export function LoginPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="group flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-graphite px-4 text-sm font-bold text-white shadow-[0_12px_24px_rgba(27,27,24,0.15)] hover:bg-clay disabled:cursor-not-allowed disabled:opacity-60"
+                className="group flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#0F2147] px-4 text-sm font-bold text-white hover:bg-[#1B3263] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B08A50] disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {loading ? 'Signing you in...' : 'Continue to workspace'}
+                {loading ? 'Signing you in...' : 'Sign in'}
                 {!loading && <ArrowRight size={18} className="transition-transform group-hover:translate-x-1" />}
               </button>
             </form>

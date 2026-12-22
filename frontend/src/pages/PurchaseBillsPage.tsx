@@ -8,12 +8,14 @@ import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { api } from '../services/api';
-import type { PurchaseBill, SupplyType } from '../types/api';
+import type { OrganizationSettings, PurchaseBill, SupplyType } from '../types/api';
 import { hasPermission } from '../utils/access';
 import { getApiErrorMessage } from '../utils/errors';
 import { printHtmlDocument } from '../utils/fileActions';
 import { formatDate, localDateKey } from '../utils/format';
 import { escapeHtml } from '../utils/sanitize';
+import { DOCUMENT_FONT, documentFontCss } from '../brand/documentFonts';
+import { documentLogoUri } from '../brand/SnbLogo';
 
 function money(val: number | undefined | null) {
   return `₹${Number(val || 0).toLocaleString('en-IN', {
@@ -207,8 +209,13 @@ export function PurchaseBillsPage() {
       </tr>`,
       )
       .join('');
-    printHtmlDocument(`<!doctype html><html><body style="font-family:sans-serif;padding:24px;">
-      <h2>Purchase Bill Voucher: ${escapeHtml(pb.bill_number)}</h2>
+    const organization = queryClient.getQueryData<OrganizationSettings>(['org-settings']);
+    printHtmlDocument(`<!doctype html><html><head><title>${escapeHtml(pb.bill_number)}</title><style>${documentFontCss()}</style></head>
+    <body style="font-family:${DOCUMENT_FONT};font-size:12px;padding:24px;">
+      <div style="border-bottom:2px solid #111;padding-bottom:14px;">
+        <img src="${escapeHtml(documentLogoUri(organization))}" alt="" style="width:170px;max-height:64px;object-fit:contain;" />
+      </div>
+      <h2 style="font-size:18px;font-weight:600;">Purchase Bill Voucher: ${escapeHtml(pb.bill_number)}</h2>
       <p><strong>Supplier:</strong> ${escapeHtml(pb.supplier_name)} | <strong>Supplier Inv #:</strong> ${escapeHtml(pb.supplier_invoice_no || '-')}</p>
       <p><strong>Purchase Date:</strong> ${escapeHtml(formatDate(pb.purchase_date))} | <strong>Status:</strong> ${escapeHtml(pb.status.toUpperCase())}</p>
       <table style="width:100%;border-collapse:collapse;margin-top:14px;">

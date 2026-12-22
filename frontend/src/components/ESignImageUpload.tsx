@@ -1,45 +1,13 @@
 import type { ChangeEvent } from 'react';
 
+import { imageFileToDataUrl } from '../utils/imageFiles';
+
 type ESignImageUploadProps = {
   onChange: (dataUrl: string) => void;
   onClear: () => void;
   initialValue?: string | null;
   label?: string;
 };
-
-function readFileAsDataUrl(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}
-
-function loadImage(src: string) {
-  return new Promise<HTMLImageElement>((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error('Unable to read signature image.'));
-    image.src = src;
-  });
-}
-
-async function fileToSignatureDataUrl(file: File) {
-  const raw = await readFileAsDataUrl(file);
-  const image = await loadImage(raw);
-  const maxWidth = 720;
-  const maxHeight = 280;
-  const ratio = Math.min(maxWidth / image.width, maxHeight / image.height, 1);
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(image.width * ratio));
-  canvas.height = Math.max(1, Math.round(image.height * ratio));
-  const context = canvas.getContext('2d');
-  if (!context) return raw;
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/png');
-}
 
 export function ESignImageUpload({
   onChange,
@@ -51,7 +19,7 @@ export function ESignImageUpload({
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file || !file.type.startsWith('image/')) return;
-    const dataUrl = await fileToSignatureDataUrl(file);
+    const dataUrl = await imageFileToDataUrl(file, 720, 280);
     onChange(dataUrl);
   }
 
