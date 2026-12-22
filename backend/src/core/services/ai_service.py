@@ -10,6 +10,7 @@ import httpx
 from pydantic import ValidationError
 
 from src.config import config
+from src.core.services.app_knowledge import match_knowledge_by_question, render_knowledge_prompt
 from src.core.services.schema_catalog import METRIC_GUIDE, schema_prompt
 from src.prompts.system_prompt import CHAT_INTENT_SYSTEM_PROMPT, SQL_ANALYST_SYSTEM_PROMPT
 from src.schemas.chat import ChatIntentExtraction, ChatMessage, SQLPlan
@@ -72,10 +73,10 @@ class AIService:
     def _retry_after_seconds(header_value: str | None, attempt: int) -> float:
         try:
             if header_value:
-                return min(float(header_value), 10.0)
+                return min(float(header_value), 2.5)
         except ValueError:
             pass
-        return min(1.5 * (2**attempt), 8.0)
+        return min(1.0 * (2**attempt), 2.5)
 
     async def generate_sql_plan(
         self,
@@ -95,6 +96,8 @@ class AIService:
         system_prompt = "\n\n".join(
             [
                 SQL_ANALYST_SYSTEM_PROMPT.strip(),
+                "Product Knowledge Pack (pages, settings, themes, workflows, exact nav keys):\n"
+                + render_knowledge_prompt(),
                 "Database schema (PostgreSQL):\n" + schema_prompt(),
                 METRIC_GUIDE,
             ]
@@ -119,13 +122,13 @@ class AIService:
             "model": self.model,
             "messages": messages,
             "temperature": 0,
-            # Reasoning models spend completion tokens on thinking; too small a budget
-            # truncates the JSON and Groq rejects the whole response.
-            "max_completion_tokens": 6000,
+            # Reasoning models spend completion tokens on thinking; give enough headroom
+            # without exhausting free-tier TPM quotas on back-to-back chat questions.
+            "max_completion_tokens": 2048,
             "response_format": {"type": "json_object"},
         }
 
-        content = await self._chat_completion(payload, purpose="SQL plan generation")
+        content = await self._chat_completion(payload, purpose="SQL plan generation", attempts=2)
         if content is None:
             return None
         try:
@@ -229,37 +232,16 @@ class AIService:
         elif "this year" in lowered or "yearly" in lowered:
             date_range = "this_year"
 
-        if any(phrase in lowered for phrase in [
+        nav_phrases = (
             "where should i", "where do i", "how to enter", "how do i add",
-            "how to log", "navigate to", "open", "where is", "where are",
-            "how to record", "where can i enter", "where to enter", "how to create",
-        ]):
-            target = "general"
-            if any(k in lowered for k in ["product", "sku", "hsn", "item", "barcode"]):
-                target = "products"
-            elif any(k in lowered for k in ["stock", "adjust", "reorder"]):
-                target = "stock"
-            elif any(k in lowered for k in ["purchase bill", "purchase invoice", "buy"]):
-                target = "purchase_bills"
-            elif any(k in lowered for k in ["supplier", "vendor"]):
-                target = "suppliers"
-            elif any(k in lowered for k in ["profit", "loss", "p&l"]):
-                target = "profit_loss"
-            elif any(k in lowered for k in ["gst", "cgst", "sgst", "igst", "filing"]):
-                target = "gst"
-            elif any(k in lowered for k in ["analytics", "chart", "trend"]):
-                target = "analytics"
-            elif any(k in lowered for k in ["report"]):
-                target = "reports"
-            elif any(k in lowered for k in ["expense", "overhead"]):
-                target = "finance"
-            elif any(k in lowered for k in ["all bills", "bill list", "invoice list"]):
-                target = "all_bills"
-            elif any(k in lowered for k in ["bill", "invoice", "customer", "receipt"]):
-                target = "billing"
-            elif any(k in lowered for k in ["backup", "role", "user", "audit", "setting"]):
-                target = "settings"
-
+            "how to log", "navigate to", "open ", "where is", "where are",
+            "where can i", "how do i", "how to ", "change theme", "colour theme",
+            "color theme", "dark mode", "light mode", "accent colour", "accent color",
+            "change font", "page zoom", "show me how", "take me to", "guide me",
+            "how to record", "where to enter", "how to create", "how to change",
+        )
+        if any(phrase in lowered for phrase in nav_phrases):
+            target = match_knowledge_by_question(lowered) or "general_settings"
             return ChatIntentExtraction(
                 intent="navigation_guidance",
                 target_action=target,

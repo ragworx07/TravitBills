@@ -16,7 +16,8 @@ import {
   Type,
   ZoomIn,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { AppUpdateSection } from '../components/AppUpdateSection';
 import { BackupSettingsSection } from '../components/BackupSettingsSection';
@@ -148,7 +149,20 @@ function ThemeSwatch({ swatch }: { swatch: { bg: string; panel: string; accent: 
 
 export function SettingsPage({ mode = 'preferences' }: { mode?: 'preferences' | 'updates' | 'backups' }) {
   const { appearance, setPreference, stepZoom, resetAppearance, isDefault } = useAppearance();
-  const [activeTab, setActiveTab] = useState<TabId>('appearance');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const validTabs: TabId[] = ['appearance', 'typography', 'display', 'accessibility', 'backup', 'updates'];
+  const initialTabParam = searchParams.get('tab') as TabId | null;
+  const [activeTab, setActiveTab] = useState<TabId>(
+    initialTabParam && validTabs.includes(initialTabParam) ? initialTabParam : 'appearance',
+  );
+
+  useEffect(() => {
+    const param = searchParams.get('tab') as TabId | null;
+    if (param && validTabs.includes(param) && param !== activeTab) {
+      setActiveTab(param);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   if (mode === 'updates') {
     return (
@@ -197,7 +211,7 @@ export function SettingsPage({ mode = 'preferences' }: { mode?: 'preferences' | 
         </button>
       </div>
 
-      <div className="flex min-w-0 flex-wrap gap-2">
+      <div className="flex min-w-0 flex-wrap gap-2" data-ai-guide="appearance-tabs">
         {tabs.filter((t) => t.id !== 'backup' && t.id !== 'updates').map((tab) => {
           const Icon = tab.icon;
           const active = tab.id === activeTab;
@@ -205,7 +219,10 @@ export function SettingsPage({ mode = 'preferences' }: { mode?: 'preferences' | 
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                setActiveTab(tab.id);
+                setSearchParams({ tab: tab.id }, { replace: true });
+              }}
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition ${
                 active
                   ? 'bg-clay text-[color:var(--on-accent)]'
@@ -221,6 +238,7 @@ export function SettingsPage({ mode = 'preferences' }: { mode?: 'preferences' | 
 
       {activeTab === 'appearance' ? (
         <>
+          <div data-ai-guide="theme-section" className="scroll-mt-24">
           <SectionCard title="Theme">
             <div className="space-y-5">
               <div>
@@ -264,7 +282,9 @@ export function SettingsPage({ mode = 'preferences' }: { mode?: 'preferences' | 
               </div>
             </div>
           </SectionCard>
+          </div>
 
+          <div data-ai-guide="accent-section" className="scroll-mt-24">
           <SectionCard title="Accent Colour">
             <p className="mb-3 text-sm font-semibold text-slate">
               Highlights buttons, links and selected rows across every page.
@@ -294,7 +314,9 @@ export function SettingsPage({ mode = 'preferences' }: { mode?: 'preferences' | 
               })}
             </div>
           </SectionCard>
+          </div>
 
+          <div data-ai-guide="corners-section" className="scroll-mt-24">
           <SectionCard title="Corner Style">
             <div className="grid gap-3 sm:grid-cols-3">
               {cornerOptions.map((option) => (
@@ -308,11 +330,13 @@ export function SettingsPage({ mode = 'preferences' }: { mode?: 'preferences' | 
               ))}
             </div>
           </SectionCard>
+          </div>
         </>
       ) : null}
 
       {activeTab === 'typography' ? (
         <>
+          <div data-ai-guide="typography-section" className="scroll-mt-24">
           <SectionCard title="Font Style">
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {fontFamilyOptions.map((option) => (
@@ -334,7 +358,9 @@ export function SettingsPage({ mode = 'preferences' }: { mode?: 'preferences' | 
               ))}
             </div>
           </SectionCard>
+          </div>
 
+          <div data-ai-guide="font-size-section" className="scroll-mt-24">
           <SectionCard title="Font Size">
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
               {fontSizeOptions.map((option) => (
@@ -349,11 +375,13 @@ export function SettingsPage({ mode = 'preferences' }: { mode?: 'preferences' | 
               ))}
             </div>
           </SectionCard>
+          </div>
         </>
       ) : null}
 
       {activeTab === 'display' ? (
         <>
+          <div data-ai-guide="display-section" className="scroll-mt-24">
           <SectionCard title="Page Zoom">
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-4">
@@ -421,7 +449,9 @@ export function SettingsPage({ mode = 'preferences' }: { mode?: 'preferences' | 
               </p>
             </div>
           </SectionCard>
+          </div>
 
+          <div data-ai-guide="density-section" className="scroll-mt-24">
           <SectionCard title="Spacing Density">
             <div className="grid gap-3 sm:grid-cols-3">
               {densityOptions.map((option) => (
@@ -435,7 +465,9 @@ export function SettingsPage({ mode = 'preferences' }: { mode?: 'preferences' | 
               ))}
             </div>
           </SectionCard>
+          </div>
 
+          <div data-ai-guide="sidebar-collapse-section" className="scroll-mt-24">
           <SectionCard title="Navigation">
             <ToggleRow
               label="Start with the sidebar collapsed"
@@ -445,10 +477,12 @@ export function SettingsPage({ mode = 'preferences' }: { mode?: 'preferences' | 
               onChange={(value) => setPreference('sidebarCollapsed', value)}
             />
           </SectionCard>
+          </div>
         </>
       ) : null}
 
       {activeTab === 'accessibility' ? (
+        <div data-ai-guide="accessibility-section" className="scroll-mt-24">
         <SectionCard title="Accessibility">
           <div className="space-y-3">
             <ToggleRow
@@ -467,6 +501,7 @@ export function SettingsPage({ mode = 'preferences' }: { mode?: 'preferences' | 
             />
           </div>
         </SectionCard>
+        </div>
       ) : null}
 
       {activeTab === 'backup' ? <BackupSettingsSection /> : null}

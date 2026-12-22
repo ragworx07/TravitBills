@@ -70,6 +70,7 @@ export function GeneralSettingsPage() {
         </Link>
       </div>
 
+      <div data-ai-guide="general-settings-section" className="scroll-mt-24">
       <SectionCard title="Invoice Numbering & Tax Defaults">
         {isLoading ? (
           <p className="py-8 text-sm text-muted">Loading configuration...</p>
@@ -208,6 +209,7 @@ export function GeneralSettingsPage() {
           </div>
         )}
       </SectionCard>
+      </div>
     </div>
   );
 }

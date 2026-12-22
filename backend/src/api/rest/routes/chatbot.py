@@ -28,6 +28,10 @@ async def ask_chatbot(
         answer = f"{answer}\n\nOpen AI Search to see the full {response.type}."
     return ChatbotQueryResponse(
         answer=answer,
+        title=response.title,
+        type=response.type,
         options=response.clarification.options if response.clarification else [],
+        actions=response.actions,
+        guide=response.guide,
+        response=response,
     )
-

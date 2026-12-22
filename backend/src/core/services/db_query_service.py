@@ -9,6 +9,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from src.api.rest.dependencies import user_has_permission
+from src.core.services.app_knowledge import resolve_knowledge_entry
 from src.data.models.postgres.bill import Bill
 from src.data.models.postgres.client import Client
 from src.data.models.postgres.material_master import MaterialMaster
@@ -16,7 +17,7 @@ from src.data.models.postgres.office_expense import OfficeExpense
 from src.data.models.postgres.purchase_bill import PurchaseBill
 from src.data.models.postgres.user import User
 from src.data.models.postgres.vendor_master import VendorMaster
-from src.schemas.chat import AIChatAction, AIChatResponse, ChatIntentExtraction
+from src.schemas.chat import AIChatAction, AIChatGuide, AIChatGuideStep, AIChatResponse, ChatIntentExtraction
 
 
 def _to_float(value: Any) -> float:
@@ -407,28 +408,33 @@ class DBQueryService:
         )
 
     def navigation_guidance(self, extraction: ChatIntentExtraction, user: User) -> AIChatResponse:
-        target = (extraction.target_action or "billing").lower()
-        routes = {
-            "billing": ("General Billing", "/billing", "Create GST & non-GST invoices, add customers/products inline, apply discounts, and print."),
-            "all_bills": ("All Bills", "/billing/all-bills", "Search, filter, sort, record payments, cancel, or print any sales invoice."),
-            "inventory": ("Inventory Dashboard", "/inventory", "View active products, stock valuation, low-stock alerts, and recent stock movements."),
-            "products": ("Product Details", "/inventory/products", "Manage products, SKUs, HSN codes, GST rates, purchase/selling prices, and reorder levels."),
-            "suppliers": ("Supplier Details", "/inventory/suppliers", "Manage suppliers, GSTINs, payment terms, and supplier payable balances."),
-            "purchase_bills": ("Purchase Bills", "/inventory/purchase-bills", "Record supplier purchase invoices and automatically update product stock."),
-            "stock": ("Stock Management", "/inventory/stock", "Post stock adjustments and audit complete product-wise stock movement history."),
-            "finance": ("Finance Dashboard", "/finance", "Review live sales, purchases, receivables, expenses, and record operating expenses."),
-            "profit_loss": ("Profit & Loss", "/finance/profit-loss", "Analyze period-wise revenue, COGS, gross profit, operating expenses, and net profit."),
-            "gst": ("GST Filing Details", "/finance/gst", "Inspect CGST, SGST, IGST, taxable turnover, ITC, and download GST registers."),
-            "analytics": ("Financial Analytics", "/finance/analytics", "Explore sales, purchase, product, customer, and collection charts."),
-            "reports": ("Unified Reports", "/finance/reports", "Export sales, purchase, stock, customer, supplier, expense, and GST reports."),
-            "settings": ("Settings & Organization", "/settings/general", "Configure billing rules, preferences, updates, backups, users, roles, and audit logs."),
-        }
-        title, url, desc = routes.get(target, routes["billing"])
+        entry = resolve_knowledge_entry(extraction.target_action) or resolve_knowledge_entry("billing")
+        assert entry is not None
+        step_lines = [f"{i + 1}. {step.title}: {step.detail}" for i, step in enumerate(entry.steps)]
+        text = f"Path: {entry.menu_path}\n\n{entry.summary}"
+        if step_lines:
+            text += "\n\n" + "\n".join(step_lines)
+        guide = AIChatGuide(
+            target_key=entry.key,
+            label=entry.label,
+            url=entry.url,
+            menu_path=entry.menu_path,
+            highlight_selector=entry.highlight_selector,
+            auto_navigate=True,
+            steps=[AIChatGuideStep(title=s.title, detail=s.detail) for s in entry.steps],
+        )
         return AIChatResponse(
             type="text",
-            title=title,
-            text=desc,
-            actions=[AIChatAction(label=f"Open {title}", url=url)],
+            title=entry.label,
+            text=text,
+            actions=[
+                AIChatAction(
+                    label=f"Open {entry.label}",
+                    url=entry.url,
+                    description=entry.menu_path,
+                )
+            ],
+            guide=guide,
             intent="navigation_guidance",
         )
 

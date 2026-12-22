@@ -35,6 +35,9 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
+import { AIGuideSpotlight } from '../components/ai/AIGuideSpotlight';
+import { FloatingAIChatbot } from '../components/ai/FloatingAIChatbot';
+import { AIGuideProvider } from '../contexts/AIGuideContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useRoleNavigation, type NavItem } from '../hooks/useRoleNavigation';
 import { api } from '../services/api';
@@ -440,6 +443,7 @@ export function AppLayout() {
   }
 
   return (
+    <AIGuideProvider>
     <div className="flex h-full min-h-0 w-full flex-col bg-[#F3F6FB] text-[#0F172A] lg:flex-row">
       {/* Desktop Fixed Sidebar (256px exact reference width) */}
       <aside className="hidden lg:block fixed inset-y-0 left-0 z-30 w-[256px] border-r border-[#1E3250] shadow-[2px_0_12px_rgba(15,23,42,0.08)]">
@@ -470,7 +474,7 @@ export function AppLayout() {
               <Menu className="h-5 w-5" />
             </button>
 
-            <form onSubmit={handleSearchSubmit} className="relative min-w-0 w-full max-w-[440px]">
+            <form onSubmit={handleSearchSubmit} data-ai-guide="global-search" className="relative min-w-0 w-full max-w-[440px]">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
               <input
                 ref={searchInputRef}
@@ -667,6 +671,9 @@ export function AppLayout() {
           </div>
         </main>
       </div>
+      <FloatingAIChatbot />
+      <AIGuideSpotlight />
     </div>
+    </AIGuideProvider>
   );
 }

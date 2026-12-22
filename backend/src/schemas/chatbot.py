@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field
 
-from src.schemas.chat import AIChatClarification, ChatMessage
+from src.schemas.chat import AIChatAction, AIChatGuide, AIChatResponse, ChatMessage, AIChatClarification
 
 
 class ChatbotQueryRequest(BaseModel):
@@ -11,4 +11,9 @@ class ChatbotQueryRequest(BaseModel):
 
 class ChatbotQueryResponse(BaseModel):
     answer: str
+    title: str | None = None
+    type: str = "text"
     options: list[str] = Field(default_factory=list)
+    actions: list[AIChatAction] = Field(default_factory=list)
+    guide: AIChatGuide | None = None
+    response: AIChatResponse | None = None

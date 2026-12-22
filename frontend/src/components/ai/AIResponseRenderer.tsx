@@ -1,8 +1,9 @@
 import { lazy, Suspense, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowUpRight, Code2, ExternalLink, HelpCircle, Table2 } from 'lucide-react';
+import { ArrowUpRight, Code2, Compass, ExternalLink, HelpCircle, Navigation, Table2 } from 'lucide-react';
 
-import type { AIChatAction, AIChatClarification, AIChatResponse } from '../../types/api';
+import { useAIGuide } from '../../contexts/AIGuideContext';
+import type { AIChatAction, AIChatClarification, AIChatGuide, AIChatResponse } from '../../types/api';
 import { isSafeHttpUrl, isSafeInternalPath } from '../../utils/sanitize';
 
 const LazyChartRenderer = lazy(() => import('./AIChartRenderer'));
@@ -234,6 +235,7 @@ export function AIResponseRenderer({
   response: AIChatResponse;
   onQuickReply?: (answer: string) => void;
 }) {
+  const { openGuide } = useAIGuide();
   const displayText = response.text || response.summary;
 
   return (
@@ -259,6 +261,29 @@ export function AIResponseRenderer({
       {response.type === 'summary' || response.type === 'text' ? (
         <div className="rounded-3xl bg-slate-50/80 p-5 text-base sm:text-lg font-medium leading-relaxed text-slate-800 whitespace-pre-line">
           {displayText || 'No additional text was returned.'}
+        </div>
+      ) : null}
+
+      {response.guide ? (
+        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-indigo-700">
+              <Compass className="h-3.5 w-3.5" />
+              Interactive Guide
+            </p>
+            <p className="mt-0.5 text-sm font-bold text-slate-900">{response.guide.label}</p>
+            {response.guide.menu_path ? (
+              <p className="text-xs font-medium text-slate-600">{response.guide.menu_path}</p>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            onClick={() => openGuide(response.guide as AIChatGuide, { navigate: true })}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-sm transition hover:bg-indigo-700 active:scale-95"
+          >
+            <Navigation className="h-3.5 w-3.5" />
+            Open & Highlight
+          </button>
         </div>
       ) : null}
 
