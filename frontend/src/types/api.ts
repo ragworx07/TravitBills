@@ -797,6 +797,21 @@ export interface AIChatAction {
   description?: string | null;
 }
 
+export interface AIChatGuideStep {
+  title: string;
+  detail: string;
+}
+
+export interface AIChatGuide {
+  target_key: string;
+  label: string;
+  url: string;
+  menu_path?: string | null;
+  highlight_selector?: string | null;
+  auto_navigate?: boolean;
+  steps?: AIChatGuideStep[];
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'system';
   content: string;
@@ -824,6 +839,7 @@ export interface AIChatResponse {
   intent?: string | null;
   filters?: Record<string, unknown>;
   actions?: AIChatAction[] | null;
+  guide?: AIChatGuide | null;
   sample_prompts?: string[] | null;
   clarification?: AIChatClarification | null;
   sql?: string | null;

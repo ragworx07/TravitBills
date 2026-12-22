@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from src.api.rest.dependencies import get_role_permissions_map, user_has_permission
 from src.core.permissions import is_admin_role
 from src.core.services.ai_service import AIService
+from src.core.services.app_knowledge import match_knowledge_by_question, resolve_knowledge_entry
 from src.core.services.db_query_service import DBQueryService
 from src.core.services.sql_guard import (
     MAX_ROWS,
@@ -115,7 +116,7 @@ class ChatQueryService:
         if plan.action == "clarify":
             return self._clarification_response(plan)
 
-        return self._guidance_response(plan, current_user)
+        return self._guidance_response(plan, question, current_user)
 
     async def _resolve_sql(
         self,
@@ -267,18 +268,36 @@ class ChatQueryService:
             sql=executed_sql,
         )
 
-    def _guidance_response(self, plan: SQLPlan, current_user: User) -> AIChatResponse:
+    def _guidance_response(self, plan: SQLPlan, question: str, current_user: User) -> AIChatResponse:
+        entry = resolve_knowledge_entry(plan.nav_target)
+        if entry is None:
+            matched_key = match_knowledge_by_question(question)
+            entry = resolve_knowledge_entry(matched_key)
+
+        if entry is None:
+            return AIChatResponse(
+                type="text",
+                title=plan.title or "Business ERP Assistant",
+                text=plan.answer or "Ask me about any feature, setting, or live business report.",
+                intent="general_inquiry",
+            )
+
         extraction = ChatIntentExtraction(
             intent="navigation_guidance",
-            target_action=plan.nav_target or "billing",
+            target_action=entry.key,
             output_type="text",
         )
         guidance = self.db_query_service.navigation_guidance(extraction, current_user)
+        guide = guidance.guide
+        if guide is not None:
+            guide = guide.model_copy(update={"auto_navigate": bool(plan.auto_navigate)})
         return AIChatResponse(
             type="text",
             title=plan.title or guidance.title,
+            summary=plan.summary,
             text=plan.answer or guidance.text,
             actions=guidance.actions,
+            guide=guide,
             intent="navigation_guidance",
         )
 

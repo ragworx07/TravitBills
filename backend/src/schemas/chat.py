@@ -37,6 +37,21 @@ class AIChatAction(BaseModel):
     description: str | None = None
 
 
+class AIChatGuideStep(BaseModel):
+    title: str
+    detail: str
+
+
+class AIChatGuide(BaseModel):
+    target_key: str
+    label: str
+    url: str
+    menu_path: str | None = None
+    highlight_selector: str | None = None
+    auto_navigate: bool = True
+    steps: list[AIChatGuideStep] = Field(default_factory=list)
+
+
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant", "system"]
     content: str
@@ -71,6 +86,7 @@ class SQLPlan(BaseModel):
     clarification: AIChatClarification | None = None
     answer: str | None = None
     nav_target: str | None = None
+    auto_navigate: bool = True
     title: str | None = None
     summary: str | None = None
     output: Literal["table", "chart", "card"] = "table"
@@ -136,6 +152,17 @@ class ChatIntentExtraction(BaseModel):
     output_type: ChatResponseType = "text"
     limit: int = Field(default=50, ge=1, le=200)
 
+    @field_validator("limit", mode="before")
+    @classmethod
+    def normalize_limit(cls, value: Any) -> int:
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError):
+            return 50
+        if parsed < 1:
+            return 50
+        return min(parsed, 200)
+
     @field_validator(
         "customer_name",
         "product_name",
@@ -191,6 +218,7 @@ class AIChatResponse(BaseModel):
     intent: ChatIntent | None = None
     filters: dict[str, Any] = Field(default_factory=dict)
     actions: list[AIChatAction] = Field(default_factory=list)
+    guide: AIChatGuide | None = None
     sample_prompts: list[str] | None = None
     clarification: AIChatClarification | None = None
     sql: str | None = None

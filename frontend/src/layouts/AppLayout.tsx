@@ -33,6 +33,9 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
+import { AIGuideSpotlight } from '../components/ai/AIGuideSpotlight';
+import { FloatingAIChatbot } from '../components/ai/FloatingAIChatbot';
+import { AIGuideProvider } from '../contexts/AIGuideContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useRoleNavigation, type NavItem } from '../hooks/useRoleNavigation';
 import { api } from '../services/api';
@@ -274,6 +277,7 @@ export function AppLayout() {
   );
 
   return (
+    <AIGuideProvider>
     <div className="flex h-full min-h-0 w-full flex-col bg-[#F1F4F8] text-[#0F172A]">
       {/* ---------- Top bar ---------- */}
       <header className="z-30 flex h-14 shrink-0 items-center gap-3 bg-[#16213A] px-3 text-white sm:px-4">
@@ -304,7 +308,7 @@ export function AppLayout() {
           </span>
         </NavLink>
 
-        <form onSubmit={handleSearchSubmit} className="relative hidden min-w-0 max-w-[480px] flex-1 md:block">
+        <form onSubmit={handleSearchSubmit} data-ai-guide="global-search" className="relative hidden min-w-0 max-w-[480px] flex-1 md:block">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/50" />
           <input
             ref={searchInputRef}
@@ -481,7 +485,6 @@ export function AppLayout() {
           </div>
         </main>
       </div>
-
       {/* ---------- Status bar ---------- */}
       <footer className="hidden h-8 shrink-0 items-center gap-4 bg-[#16213A] px-4 text-[11px] text-white/75 lg:flex">
         {onBillingScreen && (
@@ -503,7 +506,10 @@ export function AppLayout() {
           </span>
         </div>
       </footer>
+      <FloatingAIChatbot />
+      <AIGuideSpotlight />
     </div>
+    </AIGuideProvider>
   );
 }
 

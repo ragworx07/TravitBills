@@ -104,15 +104,15 @@ def check_storage_buckets() -> CheckResult:
 
 def check_ai_sql_guard() -> CheckResult:
     """The AI assistant executes model-written SQL, so the guard must hold on every boot."""
-    accepted = "SELECT project_name FROM projects ORDER BY project_name LIMIT 5"
+    accepted = "SELECT bill_number, total_amount FROM bills ORDER BY bill_date DESC LIMIT 5"
     rejected = [
-        "DROP TABLE projects",
-        "SELECT * FROM projects; DELETE FROM projects",
-        "UPDATE projects SET project_name = 'x'",
+        "DROP TABLE bills",
+        "SELECT * FROM bills; DELETE FROM bills",
+        "UPDATE bills SET total_amount = 0",
         "SELECT * FROM public.projects",
         "SELECT pg_sleep(10)",
         "SELECT password_hash FROM users",
-        "WITH material_logs AS (SELECT 1) SELECT * FROM material_logs",
+        "WITH material_master AS (SELECT 1) SELECT * FROM material_master",
     ]
     try:
         validate_select(accepted)
