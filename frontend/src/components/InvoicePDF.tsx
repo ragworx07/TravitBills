@@ -4,10 +4,12 @@ import { DOCUMENT_FONT, documentFontCss, loadDocumentFonts } from '../brand/docu
 import { SNB_NAME, snbLogoRatio, snbLogoUri } from '../brand/SnbLogo';
 import { INVOICE_COPIES, type InvoiceCopy } from '../hooks/useInvoiceCopies';
 import type { Bill, BillItem, OrganizationSettings } from '../types/api';
+import { bankAccounts } from '../utils/bankAccounts';
 import { printHtmlDocument } from '../utils/fileActions';
 import { findGstState } from '../utils/gstStates';
 import { amountToIndianRupeesWords } from '../utils/numberToWords';
 import { escapeHtml, isSafeRasterImageUri } from '../utils/sanitize';
+import { termLines } from '../utils/termLines';
 import { TICK } from './ChallanDocument';
 
 export interface InvoicePDFProps {
@@ -19,6 +21,28 @@ export interface InvoicePDFProps {
 
 /* A4 at 96 dpi is 794px wide; 8mm margins leave ~734px of content. */
 const PAGE_WIDTH_PX = 734;
+/* 297mm less the same margins, a little under so rounding never starts a second sheet. */
+const PAGE_HEIGHT_PX = 1056;
+/** An invoice up to this much too tall is shrunk onto one sheet instead of spilling a few lines onto a second. */
+const MAX_SHRINK = 1.15;
+
+/** The invoice's copies, each at the print page width and shrunk if it is slightly too tall. */
+function fittedCopiesHtml(element: HTMLElement): string {
+  const host = document.createElement('div');
+  host.style.cssText = `position:fixed;left:-10000px;top:0;width:${PAGE_WIDTH_PX}px;background:#fff;`;
+  const clone = element.cloneNode(true) as HTMLElement;
+  host.appendChild(clone);
+  document.body.appendChild(host);
+  try {
+    for (const copy of clone.querySelectorAll<HTMLElement>('[data-invoice-copy]')) {
+      const ratio = copy.offsetHeight / PAGE_HEIGHT_PX;
+      if (ratio > 1 && ratio <= MAX_SHRINK) copy.style.setProperty('zoom', (1 / ratio).toFixed(4));
+    }
+    return clone.outerHTML;
+  } finally {
+    host.remove();
+  }
+}
 
 /**
  * Renders the invoice element to a canvas for the PDF.
@@ -71,7 +95,7 @@ export async function downloadInvoicePdf(element: HTMLElement, filename: string)
     const imgHeight = (canvas.height * maxWidth) / canvas.width;
     if (index > 0) pdf.addPage();
 
-    if (imgHeight <= maxHeight * 1.08) {
+    if (imgHeight <= maxHeight * MAX_SHRINK) {
       // One page: shrink slightly if needed so it never spills onto a second sheet.
       const h = Math.min(imgHeight, maxHeight);
       const w = (canvas.width * h) / canvas.height;
@@ -108,7 +132,7 @@ export function printInvoiceElement(element: HTMLElement, title: string) {
     @page { size: A4; margin: 8mm; }
   </style>
 </head>
-<body>${element.outerHTML}</body>
+<body>${fittedCopiesHtml(element)}</body>
 </html>`;
   return printHtmlDocument(html);
 }
@@ -126,7 +150,7 @@ const HEAVY = '2px solid #111111';
 const LOGO_WIDTH_PX = 170;
 const NUM: CSSProperties = { fontVariantNumeric: 'tabular-nums', textAlign: 'right', whiteSpace: 'nowrap' };
 /** Item rows are padded with blank lines up to this count so short invoices keep their shape. */
-const MIN_ITEM_ROWS = 6;
+const MIN_ITEM_ROWS = 5;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -232,6 +256,24 @@ function Pair({ k, v }: { k: string; v?: ReactNode }) {
 }
 
 const sectionTitle: CSSProperties = { fontWeight: 700, fontSize: '9.5px', letterSpacing: '0.03em', textTransform: 'uppercase' };
+const footerHead: CSSProperties = { ...sectionTitle, background: SHADE, borderBottom: FRAME, padding: '3px 9px' };
+
+/** Label and value columns that line up. Rows without a value are left out. */
+function DetailRows({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <>
+      {rows.map(
+        ([label, value]) =>
+          value && (
+            <div key={label} style={{ display: 'flex', lineHeight: 1.45 }}>
+              <span style={{ width: '54px', flexShrink: 0, color: MUTED }}>{label}</span>
+              <span style={{ flex: '1 1 0', minWidth: 0, overflowWrap: 'anywhere' }}>{value}</span>
+            </div>
+          ),
+      )}
+    </>
+  );
+}
 
 function QrSlot({ src, caption, size, alt }: { src: string; caption?: string; size: number; alt: string }) {
   return (
@@ -423,8 +465,11 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
       : '';
   const upiQr = useQrCode(upiText, 'M');
 
-  const terms = (bill.terms_and_conditions || org?.default_terms || '').trim();
-  const hasBank = Boolean(org?.bank_name || org?.bank_account_no || org?.bank_ifsc || org?.upi_id);
+  const ownTerms = termLines(bill.terms_and_conditions);
+  const terms = ownTerms.length ? ownTerms : termLines(org?.default_terms);
+  if (!terms.length) terms.push(`${org?.city ? `Subject to ${org.city} jurisdiction. ` : ''}E. & O.E.`);
+  const accounts = bankAccounts(org);
+  const hasBank = accounts.length > 0 || Boolean(org?.upi_id);
 
   /* ---------- Cell styles ---------- */
   const th: CSSProperties = {
@@ -782,7 +827,7 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
         <div style={{ ...sectionTitle, flexShrink: 0 }}>Amount in Words</div>
         <div style={{ flex: '1 1 0', fontSize: '11px', fontWeight: 500 }}>Indian Rupees {amountToIndianRupeesWords(total)}</div>
         {isGst && taxTotal > 0 && (
-          <div style={{ width: '42%', fontSize: '8.5px', color: MUTED, lineHeight: 1.35 }}>
+          <div style={{ width: '34%', fontSize: '8.5px', color: MUTED, lineHeight: 1.35 }}>
             Tax amount: Rupees {amountToIndianRupeesWords(taxTotal)}
           </div>
         )}
@@ -791,62 +836,73 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
       {/* ---------- Bank | UPI | Terms | Signatory ---------- */}
       <div style={{ display: 'flex', marginTop: '8px', border: FRAME, borderTop: HEAVY, fontSize: '9.5px' }}>
         {hasBank && (
-          <div style={{ display: 'flex', gap: '8px', padding: '6px 9px', borderRight: FRAME, width: '41%', flexShrink: 0 }}>
-            <div style={{ flex: '1 1 0', minWidth: 0, lineHeight: 1.45 }}>
-              <div style={{ ...sectionTitle, marginBottom: '2px' }}>Bank Details</div>
-              <div>
-                <b>Account Name</b> {orgUpper}
+          <div style={{ borderRight: FRAME, width: '39%', flexShrink: 0 }}>
+            <div style={footerHead}>Bank Details</div>
+            <div style={{ display: 'flex', gap: '8px', padding: '5px 9px' }}>
+              <div style={{ flex: '1 1 0', minWidth: 0 }}>
+                <DetailRows rows={[['A/c Name', <b>{orgUpper}</b>]]} />
+                {accounts.map((account, i) => (
+                  <div key={i} style={{ borderTop: HAIR, marginTop: '3px', paddingTop: '3px' }}>
+                    <DetailRows
+                      rows={[
+                        ['Bank', [account.name, account.branch].filter(Boolean).join(', ')],
+                        [
+                          'A/c No.',
+                          (account.accountNo || account.type) && (
+                            <>
+                              <b>{account.accountNo}</b>
+                              {account.type && ` (${account.type})`}
+                            </>
+                          ),
+                        ],
+                        ['IFSC', account.ifsc],
+                      ]}
+                    />
+                  </div>
+                ))}
+                {org?.upi_id && (
+                  <div style={{ borderTop: HAIR, marginTop: '3px', paddingTop: '3px' }}>
+                    <DetailRows rows={[['UPI', org.upi_id]]} />
+                  </div>
+                )}
               </div>
-              {(org?.bank_name || org?.bank_branch) && (
-                <div>
-                  <b>Bank</b> {[org?.bank_name, org?.bank_branch].filter(Boolean).join(', ')}
-                </div>
-              )}
-              {org?.bank_account_no && (
-                <div>
-                  <b>A/c No.</b> {org.bank_account_no}
-                </div>
-              )}
-              {(org?.bank_ifsc || org?.bank_account_type) && (
-                <div>
-                  <Pair k="IFSC" v={org?.bank_ifsc} />
-                  <Pair k="Type" v={org?.bank_account_type} />
-                </div>
-              )}
-              {org?.upi_id && (
-                <div>
-                  <b>UPI</b> {org.upi_id}
-                </div>
-              )}
+              {upiText && <QrSlot src={upiQr} size={70} alt="UPI payment QR code" caption="Scan to pay" />}
             </div>
-            {upiText && <QrSlot src={upiQr} size={70} alt="UPI payment QR code" caption="Scan to pay" />}
           </div>
         )}
-        <div style={{ flex: '1 1 0', padding: '6px 9px', borderRight: FRAME, minWidth: 0 }}>
-          <div style={{ ...sectionTitle, marginBottom: '2px' }}>Terms &amp; Conditions</div>
-          <div style={{ fontSize: '8.5px', whiteSpace: 'pre-line', lineHeight: 1.45 }}>
-            {terms || `${org?.city ? `Subject to ${org.city} jurisdiction. ` : ''}E. & O.E.`}
+        <div style={{ flex: '1 1 0', borderRight: FRAME, minWidth: 0 }}>
+          <div style={footerHead}>Terms &amp; Conditions</div>
+          <div style={{ padding: '5px 9px', fontSize: '8.5px', lineHeight: 1.4 }}>
+            {terms.map((term, i) => (
+              <div key={i} style={{ display: 'flex', gap: '5px', marginTop: i ? '2px' : 0 }}>
+                {terms.length > 1 && <span style={{ width: '12px', flexShrink: 0, ...NUM }}>{i + 1}.</span>}
+                <span style={{ flex: '1 1 0', minWidth: 0 }}>{term}</span>
+              </div>
+            ))}
           </div>
         </div>
-        <div
-          style={{
-            width: '30%',
-            flexShrink: 0,
-            padding: '6px 9px',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'flex-end',
-            justifyContent: 'space-between',
-            minHeight: '92px',
-            textAlign: 'right',
-          }}
-        >
-          <div style={{ fontWeight: 700, fontSize: '10px' }}>For {orgUpper}</div>
-          {isSafeRasterImageUri(signature) ? (
-            <img src={signature} alt="Authorised Signatory" style={{ maxHeight: '38px', maxWidth: '100%', objectFit: 'contain' }} />
-          ) : null}
-          <div>
-            <div style={{ fontWeight: 700 }}>Authorised Signatory</div>
+        <div style={{ width: '25%', flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
+          <div style={{ ...footerHead, textTransform: 'none', letterSpacing: 0, textAlign: 'center' }}>For {orgUpper}</div>
+          <div
+            style={{
+              flex: '1 1 auto',
+              minHeight: '72px',
+              padding: '5px 9px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              textAlign: 'center',
+            }}
+          >
+            {isSafeRasterImageUri(signature) ? (
+              <img
+                src={signature}
+                alt="Authorised Signatory"
+                style={{ maxHeight: '38px', maxWidth: '100%', objectFit: 'contain', marginBottom: '4px' }}
+              />
+            ) : null}
+            <div style={{ width: '100%', borderTop: HAIR, paddingTop: '3px', fontWeight: 700 }}>Authorised Signatory</div>
             {(org?.signatory_name || org?.signatory_designation) && (
               <div style={{ fontSize: '8.5px', color: MUTED }}>
                 {[org?.signatory_name, org?.signatory_designation].filter(Boolean).join(' · ')}

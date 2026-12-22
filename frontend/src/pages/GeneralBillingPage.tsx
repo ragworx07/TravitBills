@@ -30,6 +30,7 @@ import { useInvoiceCopies } from '../hooks/useInvoiceCopies';
 import { api } from '../services/api';
 import type { Bill, BillDocType, BillInput, Challan, Customer, Product, Quotation, SupplyType } from '../types/api';
 import { hasPermission } from '../utils/access';
+import { bankAccounts } from '../utils/bankAccounts';
 import { editBillPath, editBlockedReason } from '../utils/bills';
 import { canMakeChallan, challanFromBillPath, customerStreet } from '../utils/challans';
 import { getApiErrorMessage } from '../utils/errors';
@@ -2234,12 +2235,12 @@ export function GeneralBillingPage({
                   </div>
                 </Field>
               </div>
-              {organization?.bank_name && (
-                <p className="text-[11px] text-[#64748B]">
-                  Bank on invoice: {organization.bank_name}
-                  {organization.bank_account_no ? ` · A/c ending ${organization.bank_account_no.slice(-4)}` : ''}
+              {bankAccounts(organization).map((account, i) => (
+                <p key={i} className="text-[11px] text-[#64748B]">
+                  Bank on invoice: {account.name || 'Account'}
+                  {account.accountNo ? ` · A/c ending ${account.accountNo.slice(-4)}` : ''}
                 </p>
-              )}
+              ))}
               </>
             )}
 

@@ -796,6 +796,11 @@ export interface OrganizationSettings {
   bank_account_no?: string | null;
   bank_ifsc?: string | null;
   bank_branch?: string | null;
+  bank2_name?: string | null;
+  bank2_account_no?: string | null;
+  bank2_ifsc?: string | null;
+  bank2_branch?: string | null;
+  bank2_account_type?: string | null;
   upi_id?: string | null;
   default_terms: string;
   signature_image?: string | null;
