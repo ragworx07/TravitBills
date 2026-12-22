@@ -16,7 +16,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
-import { InvoiceCopyPicker, NoCopyChosen } from '../components/InvoiceCopyPicker';
+import { InvoiceCopyPicker, InvoiceFormatPicker, NoCopyChosen } from '../components/InvoiceCopyPicker';
 import { downloadInvoicePdf, InvoicePDF, printInvoiceElement } from '../components/InvoicePDF';
 import { PaymentsToReverse } from '../components/PaymentsToReverse';
 import { SectionCard } from '../components/SectionCard';
@@ -24,6 +24,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { useInvoiceCopies } from '../hooks/useInvoiceCopies';
+import { useInvoiceFormat } from '../hooks/useInvoiceFormat';
 import { api } from '../services/api';
 import type { Bill } from '../types/api';
 import { hasPermission } from '../utils/access';
@@ -59,6 +60,7 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
   const pageSize = 20;
 
   const copies = useInvoiceCopies();
+  const format = useInvoiceFormat();
   const [selectedBill, setSelectedBill] = useState<Bill | null>(null);
   const [paymentModalBill, setPaymentModalBill] = useState<Bill | null>(null);
   const [payAmount, setPayAmount] = useState('');
@@ -550,7 +552,7 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
       {/* Invoice Details & Print Modal */}
       {selectedBill && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
-          <div className="w-full max-w-4xl rounded-2xl border border-line bg-white shadow-2xl max-h-[92vh] flex flex-col">
+          <div className="w-full max-w-5xl rounded-2xl border border-line bg-white shadow-2xl max-h-[92vh] flex flex-col">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
               <div>
                 <h3 className="text-lg font-bold text-graphite">Invoice {selectedBill.bill_number}</h3>
@@ -562,6 +564,7 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
                 {canPrint && (
                   <>
                     <InvoiceCopyPicker />
+                    <InvoiceFormatPicker />
                     <button
                       type="button"
                       disabled={!copies.length}
@@ -609,7 +612,7 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
             </div>
             <div className="overflow-y-auto p-5 bg-slate-50">
               {copies.length ? (
-                <InvoicePDF ref={printRef} bill={selectedBill} organization={organization} copies={copies} />
+                <InvoicePDF ref={printRef} bill={selectedBill} organization={organization} copies={copies} format={format} />
               ) : (
                 <NoCopyChosen />
               )}
