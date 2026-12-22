@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Bot,
   Compass,
+  FileText,
   Maximize2,
   Navigation,
   RefreshCw,
@@ -13,23 +14,12 @@ import {
   X,
 } from 'lucide-react';
 
+import { useAIChatSession } from '../../contexts/AIChatSessionContext';
 import { useAIGuide } from '../../contexts/AIGuideContext';
 import { useAuth } from '../../contexts/AuthContext';
-import { api } from '../../services/api';
-import type { AIChatGuide, AIChatResponse, ChatMessage as ApiChatMessage } from '../../types/api';
+import type { AIChatGuide } from '../../types/api';
 import { hasPermission } from '../../utils/access';
 import { isSafeInternalPath } from '../../utils/sanitize';
-
-type WidgetMessage = {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  response?: AIChatResponse;
-  autoNavStatus?: 'opened' | 'denied' | null;
-};
-
-const STORAGE_KEY = 'billing_erp_ai_chatbot_history';
-const AUTO_NAV_STORAGE_KEY = 'billing_erp_ai_auto_navigate';
 
 const STARTER_PROMPTS = [
   'Where is the colour theme change option?',
@@ -37,28 +27,6 @@ const STARTER_PROMPTS = [
   'Show total sales this month',
   'Which products are low on stock?',
 ];
-
-function createId() {
-  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
-function loadMessages(): WidgetMessage[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as WidgetMessage[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function loadAutoNav(): boolean {
-  try {
-    const raw = localStorage.getItem(AUTO_NAV_STORAGE_KEY);
-    return raw === null ? true : raw === 'true';
-  } catch {
-    return true;
-  }
-}
 
 function formatCell(value: unknown): string {
   if (typeof value === 'number') {
@@ -143,14 +111,21 @@ function MiniGuideCard({
 export function FloatingAIChatbot() {
   const { user } = useAuth();
   const { openGuide } = useAIGuide();
+  const {
+    messages,
+    isLoading,
+    autoNav,
+    setAutoNav,
+    canSummarize,
+    sendQuestion: sendSessionQuestion,
+    summarizeSession,
+    clearSession,
+  } = useAIChatSession();
   const navigate = useNavigate();
   const dialogTitleId = useId();
 
   const [isOpen, setIsOpen] = useState(false);
   const [question, setQuestion] = useState('');
-  const [messages, setMessages] = useState<WidgetMessage[]>(() => loadMessages());
-  const [isLoading, setIsLoading] = useState(false);
-  const [autoNav, setAutoNav] = useState<boolean>(() => loadAutoNav());
   const inputRef = useRef<HTMLInputElement | null>(null);
   const launcherRef = useRef<HTMLButtonElement | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
@@ -158,21 +133,9 @@ export function FloatingAIChatbot() {
   const canUseAI = hasPermission(user?.role, 'ai_query_use');
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-20)));
-    } catch {
-      // Ignore storage quota issues.
-    }
+    if (!isOpen) return;
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isOpen]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(AUTO_NAV_STORAGE_KEY, String(autoNav));
-    } catch {
-      // Ignore storage issues.
-    }
-  }, [autoNav]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -205,55 +168,14 @@ export function FloatingAIChatbot() {
     if (!finalQuestion || isLoading) return;
 
     setQuestion('');
-    setIsLoading(true);
-    setMessages((prev) => [...prev, { id: createId(), role: 'user', content: finalQuestion }]);
-
-    try {
-      const apiHistory: ApiChatMessage[] = messages.slice(-6).map((m) => ({
-        role: m.role,
-        content: m.content,
-      }));
-      const last = messages[messages.length - 1];
-      const pendingClarification =
-        last?.role === 'assistant' ? last.response?.clarification ?? null : null;
-
-      const response = await api.askAI(finalQuestion, apiHistory, pendingClarification);
-      let autoNavStatus: 'opened' | 'denied' | null = null;
-
-      if (response.guide && autoNav && response.guide.auto_navigate !== false) {
-        const result = openGuide(response.guide, { navigate: true });
-        if (result.denied) {
-          autoNavStatus = 'denied';
-        } else if (result.navigated) {
-          autoNavStatus = 'opened';
-          if (window.innerWidth < 768) {
-            setIsOpen(false);
-          }
+    await sendSessionQuestion(finalQuestion, {
+      allowAutoNav: autoNav,
+      onAutoNavOpened: () => {
+        if (window.innerWidth < 768) {
+          setIsOpen(false);
         }
-      }
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: createId(),
-          role: 'assistant',
-          content: response.text || response.summary || response.title,
-          response,
-          autoNavStatus,
-        },
-      ]);
-    } catch {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: createId(),
-          role: 'assistant',
-          content: 'I could not reach the AI assistant right now. Please try again in a moment.',
-        },
-      ]);
-    } finally {
-      setIsLoading(false);
-    }
+      },
+    });
   }
 
   function handleSubmit(e: FormEvent) {
@@ -269,21 +191,21 @@ export function FloatingAIChatbot() {
           role="dialog"
           aria-modal="false"
           aria-labelledby={dialogTitleId}
-          className="ai-chatbot-panel fixed bottom-[76px] right-5 z-50 flex h-[540px] max-h-[calc(100dvh-7.5rem)] w-[370px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[#CBD5E1]/80 bg-white shadow-[0_20px_60px_rgba(15,23,42,0.28)] lg:bottom-[100px]"
+          className="ai-chatbot-panel fixed bottom-[76px] right-5 z-50 flex h-[540px] max-h-[calc(100dvh-7.5rem)] w-[378px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[#132B56]/25 bg-white shadow-[0_24px_64px_rgba(6,17,36,0.34)] lg:bottom-[100px]"
         >
           {/* Header */}
-          <div className="flex shrink-0 items-center justify-between gap-2 bg-gradient-to-r from-[#0F2147] to-[#1D4ED8] px-4 py-3 text-white">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/15 backdrop-blur-xs">
-                <Bot className="h-4.5 w-4.5 text-white" />
-                <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#0F2147] bg-[#22C55E]" />
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-gradient-to-r from-[#061124] via-[#0C1E3F] to-[#132B56] px-4 py-3 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-white/15 to-white/5 ring-1 ring-white/20 shadow-inner">
+                <Bot className="h-[18px] w-[18px] text-white" />
+                <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#0A1A36] bg-[#22C55E]" />
               </span>
               <div className="min-w-0">
-                <h2 id={dialogTitleId} className="truncate text-[13.5px] font-bold leading-tight">
+                <h2 id={dialogTitleId} className="truncate text-[14px] font-bold leading-tight tracking-[-0.01em] text-white">
                   AI Query Assistant
                 </h2>
-                <p className="truncate text-[10.5px] text-white/75">
-                  System guide & live data copilot
+                <p className="truncate text-[10.5px] font-medium text-blue-100/75">
+                  System guide &amp; live data copilot
                 </p>
               </div>
             </div>
@@ -295,21 +217,22 @@ export function FloatingAIChatbot() {
                   setIsOpen(false);
                   navigate('/ai-search');
                 }}
-                title="Open full AI Query page"
+                title="Open full AI Query page (keeps this chat)"
                 aria-label="Open full AI Query page"
-                className="rounded-lg p-1.5 text-white/80 transition hover:bg-white/15 hover:text-white"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-blue-100/80 transition hover:bg-white/15 hover:text-white active:scale-95"
               >
                 <Maximize2 className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
-                onClick={() => setMessages([])}
+                onClick={clearSession}
                 title="Clear conversation"
                 aria-label="Clear conversation"
-                className="rounded-lg p-1.5 text-white/80 transition hover:bg-white/15 hover:text-white"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-blue-100/80 transition hover:bg-white/15 hover:text-white active:scale-95"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
+              <span className="mx-0.5 h-4 w-px bg-white/15" aria-hidden="true" />
               <button
                 type="button"
                 onClick={() => {
@@ -318,35 +241,48 @@ export function FloatingAIChatbot() {
                 }}
                 title="Close AI Assistant"
                 aria-label="Close AI Assistant"
-                className="rounded-lg p-1.5 text-white/80 transition hover:bg-white/15 hover:text-white"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-blue-100/80 transition hover:bg-white/15 hover:text-white active:scale-95"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
           </div>
 
-          {/* Auto-navigate control bar */}
-          <div className="flex shrink-0 items-center justify-between border-b border-line bg-[#F8FAFC] px-3.5 py-1.5 text-[11px]">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-slate">
-              <Sparkles className="h-3 w-3 text-[#0F2147]" />
-              Auto-open & highlight pages
+          {/* Auto-navigate & Summarize control bar */}
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-[#F1F5F9]/80 px-3.5 py-1.5 text-[11px]">
+            <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-slate">
+              <Sparkles className="h-3 w-3 shrink-0 text-[#0C1E3F]" />
+              <span className="truncate">Auto-open &amp; highlight</span>
             </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={autoNav}
-              onClick={() => setAutoNav((v) => !v)}
-              className={`relative inline-flex h-4.5 w-8 items-center rounded-full transition ${
-                autoNav ? 'bg-[#0F2147]' : 'bg-slate-300'
-              }`}
-              style={{ height: '18px', width: '32px' }}
-            >
-              <span
-                className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition ${
-                  autoNav ? 'translate-x-[15px]' : 'translate-x-[2px]'
+            <div className="flex shrink-0 items-center gap-2">
+              {canSummarize ? (
+                <button
+                  type="button"
+                  onClick={() => void summarizeSession()}
+                  title="Summarize this entire chat session"
+                  className="inline-flex items-center gap-1 rounded-md border border-[#132B56]/20 bg-white px-2 py-0.5 text-[10.5px] font-bold text-[#0C1E3F] shadow-sm transition hover:border-[#132B56]/40 hover:bg-[#EFF6FF]"
+                >
+                  <FileText className="h-2.5 w-2.5" />
+                  Summarize
+                </button>
+              ) : null}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoNav}
+                onClick={() => setAutoNav((v) => !v)}
+                className={`relative inline-flex items-center rounded-full transition ${
+                  autoNav ? 'bg-[#0C1E3F]' : 'bg-slate-300'
                 }`}
-              />
-            </button>
+                style={{ height: '18px', width: '32px' }}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition ${
+                    autoNav ? 'translate-x-[15px]' : 'translate-x-[2px]'
+                  }`}
+                />
+              </button>
+            </div>
           </div>
 
           {/* Messages */}
@@ -384,7 +320,7 @@ export function FloatingAIChatbot() {
                   className={msg.role === 'user' ? 'flex justify-end' : 'flex justify-start'}
                 >
                   {msg.role === 'user' ? (
-                    <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[#0F2147] px-3.5 py-2 text-[12.5px] font-medium text-white shadow-xs">
+                    <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-gradient-to-br from-[#0F244A] to-[#08152C] px-3.5 py-2 text-[12.5px] font-medium text-white shadow-xs">
                       {msg.content}
                     </div>
                   ) : (
@@ -531,7 +467,7 @@ export function FloatingAIChatbot() {
                 type="submit"
                 disabled={isLoading || !question.trim()}
                 aria-label="Send message"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0F2147] text-white shadow-sm transition hover:bg-[#1B3263] active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#132B56] to-[#061124] text-white shadow-sm transition hover:from-[#1B3A70] hover:to-[#0C1E3F] active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Send className="h-4 w-4" />
               </button>
@@ -548,7 +484,7 @@ export function FloatingAIChatbot() {
         aria-expanded={isOpen}
         aria-label={isOpen ? 'Close AI Query Assistant' : 'Open AI Query Assistant'}
         title="AI Query Assistant"
-        className="ai-chatbot-launcher fixed bottom-5 right-5 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-[#1B3263] to-[#0F2147] text-white shadow-[0_8px_24px_rgba(21,94,239,0.5)] ring-2 ring-white/80 transition duration-200 hover:scale-105 hover:shadow-[0_10px_30px_rgba(21,94,239,0.65)] active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0F2147] lg:bottom-11"
+        className="ai-chatbot-launcher fixed bottom-5 right-5 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-[#132B56] to-[#061124] text-white shadow-[0_8px_24px_rgba(6,17,36,0.45)] ring-2 ring-white/80 transition duration-200 hover:scale-105 hover:shadow-[0_10px_30px_rgba(12,30,63,0.6)] active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0C1E3F] lg:bottom-11"
       >
         {isOpen ? (
           <X className="h-5 w-5" />

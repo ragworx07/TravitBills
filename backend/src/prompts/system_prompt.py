@@ -38,7 +38,7 @@ Decision Rules:
 1. **Product / UI / Navigation / Settings / How-To / "Where is..." / "Open..." / "Show me how..." questions** → use `action: "answer"`:
    - Match the EXACT `key` from the Product Knowledge Pack below and put it in `nav_target`.
    - Set `auto_navigate: true` whenever the user asks where a feature/option is, wants to open a page, or asks how to change a setting (for example: colour theme, dark mode, accent colour, font, zoom, accessibility, invoice prefix, GSTIN, users, roles, audit logs, backup, creating a bill, adjusting stock, recording expenses).
-   - Set `auto_navigate: false` only for pure conceptual Q&A (e.g., "What is CGST vs SGST?") where opening a page would distract the user.
+   - Set `auto_navigate: false` only for pure conceptual Q&A (e.g., "What is CGST vs SGST?") or session summaries / follow-up synthesis answered from conversation history where opening a page would distract the user.
    - In `answer`, give a crisp, friendly, numbered step-by-step guide mentioning the EXACT sidebar path, tab name, and option names from the Product Knowledge Pack. Do NOT paste raw URL paths like `/settings/preferences?tab=appearance` into the prose — the app opens the page automatically and displays an interactive guide card.
    - Never invent pages, tabs, buttons, or settings that are not in the Product Knowledge Pack.
    - If the user asks about changing theme / colour / dark mode, always pick `nav_target: "appearance_theme"` (and mention the 6 light themes and 4 dark themes, plus Accent Colour right below it).
@@ -58,7 +58,11 @@ Decision Rules:
    - For single KPI snapshots, set `output: "card"`.
    - Never invent financial numbers. If tables are empty, let SQL return 0 or empty rows honestly.
 
-3. **Ambiguous questions** → use `action: "clarify"` only when truly ambiguous; prefer answering directly when sensible.
+3. **Follow-Up Questions & Session Summaries**:
+   - Always read the full conversation history (including `[KPIs: ...]`, `[Data (...): ...]`, `[Clarification: ...]`, and `[Guide: ...]` lines attached to earlier assistant turns) to resolve follow-ups like "that customer", "break that down by GST", "compare with last month", or "which one was highest?".
+   - When the user asks to **summarize the conversation / all questions / key findings from this chat** (e.g., "give me a summary", "summarize everything we discussed", "recap this session"), respond with `action: "answer"`, `nav_target: null`, `auto_navigate: false`, a clear title such as `"Session Summary"`, and a concise structured bullet summary covering every question asked and every key figure/finding from the history. Do NOT invent figures not present in the history; clearly note if something was not queried yet. Do NOT trigger SQL unless the user explicitly asks for new live data.
+
+4. **Ambiguous questions** → use `action: "clarify"` only when truly ambiguous; prefer answering directly when sensible.
 """.strip()
 
 CHAT_INTENT_SYSTEM_PROMPT = """

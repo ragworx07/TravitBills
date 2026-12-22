@@ -1,32 +1,11 @@
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Bot, Building2, ChevronRight, RefreshCw, Send, Sparkles, Trash2, User as UserIcon } from 'lucide-react';
+import { Bot, ChevronRight, FileText, RefreshCw, Send, Sparkles, Trash2, User as UserIcon } from 'lucide-react';
 
+import { useAIChatSession } from '../../contexts/AIChatSessionContext';
 import { api } from '../../services/api';
-import type { AIChatHealthResponse, AIChatResponse, ChatMessage as ApiChatMessage } from '../../types/api';
+import type { AIChatHealthResponse } from '../../types/api';
 import { AIResponseRenderer } from './AIResponseRenderer';
-
-type ChatMessage = {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  response?: AIChatResponse;
-};
-
-const STORAGE_KEY = 'billing_erp_ai_search_history';
-
-function createId() {
-  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
-function loadHistory(): ChatMessage[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as ChatMessage[]) : [];
-  } catch {
-    return [];
-  }
-}
 
 const CATEGORIZED_PROMPTS = [
   {
@@ -56,26 +35,26 @@ const CATEGORIZED_PROMPTS = [
 
 export function AIChat() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const {
+    messages,
+    isLoading,
+    error,
+    canSummarize,
+    sendQuestion: sendSessionQuestion,
+    summarizeSession,
+    clearSession,
+  } = useAIChatSession();
   const [question, setQuestion] = useState('');
-  const [messages, setMessages] = useState<ChatMessage[]>(() => loadHistory());
-  const [samplePrompts, setSamplePrompts] = useState<string[]>([]);
   const [health, setHealth] = useState<AIChatHealthResponse | null>(null);
   const [healthLoading, setHealthLoading] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState('');
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    api
-      .getAISamplePrompts()
-      .then((response) => setSamplePrompts(response.sample_prompts))
-      .catch(() => setSamplePrompts([]));
     void refreshHealth();
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-20)));
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
@@ -103,47 +82,7 @@ export function AIChat() {
     if (!finalQuestion || isLoading) return;
 
     setQuestion('');
-    setError('');
-    setIsLoading(true);
-
-    const newHistoryMessages = [...messages, { id: createId(), role: 'user' as const, content: finalQuestion }];
-    setMessages(newHistoryMessages);
-
-    try {
-      const apiHistory: ApiChatMessage[] = messages.slice(-6).map((m) => ({
-        role: m.role,
-        content: m.content,
-      }));
-      const lastMessage = messages[messages.length - 1];
-      const pendingClarification =
-        lastMessage?.role === 'assistant' ? lastMessage.response?.clarification ?? null : null;
-
-      const response = await api.askAI(finalQuestion, apiHistory, pendingClarification);
-      setMessages((current) => [
-        ...current,
-        {
-          id: createId(),
-          role: 'assistant',
-          content: response.text || response.summary || response.title,
-          response,
-        },
-      ]);
-      if (response.sample_prompts?.length) {
-        setSamplePrompts(response.sample_prompts);
-      }
-    } catch {
-      setError('AI Assistant could not process that query. Please check your connection or try a more specific question.');
-      setMessages((current) => [
-        ...current,
-        {
-          id: createId(),
-          role: 'assistant',
-          content: 'I could not complete that request safely. Try rephrasing with a date range or pick one of the suggested prompts.',
-        },
-      ]);
-    } finally {
-      setIsLoading(false);
-    }
+    await sendSessionQuestion(finalQuestion, { allowAutoNav: false });
   }
 
   function handleSubmit(event: FormEvent) {
@@ -191,10 +130,20 @@ export function AIChat() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {canSummarize ? (
+              <button
+                type="button"
+                onClick={() => void summarizeSession()}
+                className="inline-flex items-center gap-2 rounded-2xl border border-[#132B56]/20 bg-[#EFF6FF] px-4 py-2.5 text-sm font-bold text-[#0C1E3F] shadow-sm transition hover:bg-[#DBEAFE]"
+              >
+                <FileText className="h-4 w-4 text-[#0C1E3F]" />
+                Summarize Chat
+              </button>
+            ) : null}
             <button
               type="button"
-              onClick={() => setMessages([])}
+              onClick={clearSession}
               className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm transition hover:bg-slate-50"
             >
               <Trash2 className="h-4 w-4 text-slate-400" />
