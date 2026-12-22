@@ -75,7 +75,7 @@ TABLE_NOTES: dict[str, str] = {
     "purchase_bills": "Supplier purchase bills. supplier_invoice_no is the supplier's bill reference. status is 'unpaid', 'partial', 'paid', or 'cancelled'. Exclude status='cancelled' when summing active purchases.",
     "purchase_bill_items": "Line items of a purchase bill (linked to purchase_bills.id and material_master.id via product_id).",
     "purchase_bill_payments": "Payments made to suppliers against purchase bills.",
-    "stock_movements": "Immutable inventory audit trail. movement_type: opening, purchase, sale, adjustment_in, adjustment_out, purchase_reversal, sale_reversal.",
+    "stock_movements": "Immutable inventory audit trail. movement_type: opening, purchase, sale, sale_edit, adjustment_in, adjustment_out, purchase_reversal, sale_reversal.",
     "office_expenses": "General business operating expenses (rent, utilities, salaries, transport, etc.). gst_amount and is_gst_eligible track input GST when applicable.",
     "users": "Application users. role drives permissions.",
     "audit_logs": "Audit history of creates, updates, cancellations, and administrative actions.",
