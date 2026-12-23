@@ -12,6 +12,18 @@ from src.data.models.postgres.material_master import MaterialMaster
 from src.schemas.delivery_challan import ChallanDraftResponse, ChallanInput, ChallanItemInput
 
 
+TRANSPORT_MODES = {"road", "rail", "air", "ship", "courier", "hand delivery"}
+
+
+def split_transport(value: str | None) -> tuple[str, str]:
+    """An invoice keeps mode and transporter in one field, "Road · Transporter". See transport.ts in the app."""
+    text = (value or "").strip()
+    mode, separator, transporter = text.partition(" ·")
+    if separator:
+        return mode.strip(), transporter.strip()
+    return (text, "") if text.lower() in TRANSPORT_MODES else ("", text)
+
+
 def mark_challan_invoiced(db: Session, challan_id: int, bill: Bill) -> None:
     challan = db.query(DeliveryChallan).filter(DeliveryChallan.id == challan_id).with_for_update().first()
     if not challan or challan.deleted_at is not None:
@@ -78,8 +90,7 @@ def challan_draft_from_bill(db: Session, bill_id: int) -> ChallanDraftResponse:
         name = bill.company_name or bill.client_name
         address, city, pincode = bill.billing_address, bill.billing_city, bill.billing_pincode
         state, gstin = bill.billing_state or bill.place_of_supply, bill.party_gstin
-    # An invoice made from a challan stores "Road · Transporter" in one field.
-    mode, separator, transporter = (bill.transport_name or "").partition(" · ")
+    mode, transporter = split_transport(bill.transport_name)
 
     draft = ChallanInput(
         challan_date=bill.bill_date,
@@ -93,8 +104,8 @@ def challan_draft_from_bill(db: Session, bill_id: int) -> ChallanDraftResponse:
         consignee_state=state,
         consignee_gstin=gstin,
         reason="sale",
-        transport_mode=mode[:40] if separator else None,
-        transporter_name=transporter if separator else mode,
+        transport_mode=mode[:40] or None,
+        transporter_name=transporter or None,
         vehicle_number=bill.vehicle_number,
         eway_bill_no=bill.eway_bill_no,
         charge_gst=bill.is_gst,

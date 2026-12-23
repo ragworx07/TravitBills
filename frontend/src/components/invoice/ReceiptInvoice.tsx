@@ -1,11 +1,11 @@
 import type { CSSProperties, ReactNode } from 'react';
 
-import { DOCUMENT_FONT } from '../../brand/documentFonts';
+import { TEXT_FONT } from '../../brand/invoiceFonts';
 import { INVOICE_COPIES, type InvoiceCopy } from '../../hooks/useInvoiceCopies';
 import { amountToIndianRupeesWords } from '../../utils/numberToWords';
 import { isSafeRasterImageUri } from '../../utils/sanitize';
 import { money, pct, quantity, signedMoney, type InvoiceModel, type Party } from './model';
-import { bankRows, declaration, DetailRows, InvoiceLogo, QrSlot, WRAP } from './parts';
+import { bankRows, declaration, DetailRows, InvoiceLogo, NUM, QrSlot, Strong, WRAP } from './parts';
 
 const BLACK = '#000000';
 const LINE = `1px dashed ${BLACK}`;
@@ -13,9 +13,9 @@ const LINE = `1px dashed ${BLACK}`;
 /** A label and a figure. The figure drops to its own line, still on the right, when both do not fit. */
 function Line({ label, value, bold, size }: { label: ReactNode; value: ReactNode; bold?: boolean; size?: string }) {
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', columnGap: '8px', fontWeight: bold ? 700 : undefined, fontSize: size }}>
+    <div style={{ display: 'flex', flexWrap: 'wrap', columnGap: '8px', fontWeight: bold ? 600 : undefined, fontSize: size }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{label}</span>
-      <span style={{ marginLeft: 'auto', textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{value}</span>
+      <span style={{ marginLeft: 'auto', ...NUM }}>{value}</span>
     </div>
   );
 }
@@ -23,7 +23,7 @@ function Line({ label, value, bold, size }: { label: ReactNode; value: ReactNode
 function Section({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <div style={{ borderTop: LINE, marginTop: '6px', paddingTop: '6px' }}>
-      {title && <div style={{ fontWeight: 700 }}>{title}</div>}
+      {title && <div style={{ fontWeight: 600 }}>{title}</div>}
       {children}
     </div>
   );
@@ -70,9 +70,9 @@ export function ReceiptInvoice({
     padding: `${edge}px ${side}px`,
     background: '#ffffff',
     color: BLACK,
-    fontFamily: DOCUMENT_FONT,
+    fontFamily: TEXT_FONT,
     fontSize: `${fontSize}px`,
-    fontWeight: 500,
+    fontWeight: 400,
     lineHeight: 1.4,
     letterSpacing: 'normal',
     textAlign: 'left',
@@ -84,8 +84,8 @@ export function ReceiptInvoice({
   return (
     <div style={root}>
       <div style={{ ...middle, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-        <InvoiceLogo model={m} width={narrow ? 113 : 140} />
-        <div style={{ fontWeight: 700, fontSize: '1.2em', marginTop: '5px', lineHeight: 1.25 }}>{m.orgUpper}</div>
+        <InvoiceLogo model={m} width={narrow ? 113 : 140} height={64} tone="black" />
+        <div style={{ fontWeight: 600, fontSize: '1.2em', marginTop: '5px', lineHeight: 1.25 }}>{m.orgUpper}</div>
         {m.orgAddress && <div>{m.orgAddress}</div>}
         {m.isGst && <div>GSTIN: {m.org?.gstin || 'Not configured'}</div>}
         {m.org?.pan && <div>PAN: {m.org.pan}</div>}
@@ -96,24 +96,25 @@ export function ReceiptInvoice({
       </div>
 
       <Section>
-        <div style={{ ...middle, fontWeight: 700, fontSize: '1.2em' }}>{m.docHeading.toUpperCase()}</div>
-        {m.cancelled && <div style={{ ...middle, fontWeight: 700 }}>CANCELLED</div>}
+        <div style={{ ...middle, fontWeight: 600, fontSize: '1.2em' }}>{m.docHeading.toUpperCase()}</div>
+        {m.cancelled && <div style={{ ...middle, fontWeight: 600 }}>CANCELLED</div>}
         {(copyLabel || m.isQuote) && <div style={middle}>{m.isQuote ? 'Not a tax invoice' : copyLabel}</div>}
       </Section>
 
       <Section>
-        {m.cells.map((cell) =>
-          cell.full ? (
-            <div key={cell.label}>
-              {cell.label}: {cell.value}
-            </div>
-          ) : (
-            <div key={cell.label} style={{ display: 'flex', gap: '8px' }}>
-              <span style={{ flexShrink: 0, maxWidth: '50%' }}>{cell.label}</span>
-              <span style={{ flex: '1 1 0', minWidth: 0, textAlign: 'right', fontWeight: 600 }}>{cell.value}</span>
-            </div>
-          ),
-        )}
+        {m.cellRows
+          .flat()
+          .filter((cell) => cell.value)
+          .map((cell) =>
+            cell.label === 'IRN' ? (
+              <div key={cell.label}>IRN: {cell.value}</div>
+            ) : (
+              <div key={cell.label} style={{ display: 'flex', gap: '8px' }}>
+                <span style={{ flexShrink: 0, maxWidth: '50%' }}>{cell.label}</span>
+                <span style={{ flex: '1 1 0', minWidth: 0, textAlign: 'right', fontWeight: 600 }}>{cell.value}</span>
+              </div>
+            ),
+          )}
         {m.einvoiceText && (
           <div style={{ marginTop: '6px' }}>
             <QrSlot text={m.einvoiceText} level="L" size={narrow ? 170 : 190} alt="e-Invoice QR code" />
@@ -189,7 +190,7 @@ export function ReceiptInvoice({
 
       {m.hasBank && (
         <Section title="Bank Details">
-          <DetailRows labelColor={BLACK} labelWidth={labelWidth} rows={[['A/c Name', <b>{m.orgUpper}</b>]]} />
+          <DetailRows labelColor={BLACK} labelWidth={labelWidth} rows={[['A/c Name', <Strong>{m.orgUpper}</Strong>]]} />
           {m.accounts.map((account, i) => (
             <div key={i} style={{ marginTop: '4px' }}>
               <DetailRows labelColor={BLACK} labelWidth={labelWidth} rows={bankRows(account)} />
@@ -216,7 +217,7 @@ export function ReceiptInvoice({
 
       <Section>
         <div style={middle}>
-          <div style={{ fontWeight: 700 }}>For {m.orgUpper}</div>
+          <div style={{ fontWeight: 600 }}>For {m.orgUpper}</div>
           {isSafeRasterImageUri(m.signature) ? (
             <img
               src={m.signature}

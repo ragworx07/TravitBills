@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from src.api.rest.dependencies import (
@@ -50,6 +50,8 @@ from src.utils.crud import get_or_404
 
 router = APIRouter()
 
+# Any fixed number, as long as nothing else in the app locks on the same one.
+BILL_NUMBER_LOCK = 82_026_001
 VALID_DOC_TYPES = {"gst_tax_invoice", "non_gst_bill", "credit_note"}
 
 
@@ -95,11 +97,19 @@ def _generate_bill_number(db: Session, doc_type: str = "gst_tax_invoice") -> str
 
 
 def _resolve_bill_number(db: Session, requested: str | None, doc_type: str, exclude_id: int | None = None) -> str:
+    # One at a time until this save is finished, so two people saving together cannot get the same number.
+    db.execute(select(func.pg_advisory_xact_lock(BILL_NUMBER_LOCK)))
     custom = (requested or "").strip()
     if not custom:
         return _generate_bill_number(db, doc_type)
     if _bill_number_exists(db, custom, exclude_id=exclude_id):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This invoice number is already in use")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Invoice number {custom} is already in use. If you just pressed Save, look for it under All Bills "
+                "before saving again. Otherwise choose another number."
+            ),
+        )
     return custom
 
 
@@ -123,7 +133,7 @@ def _hydrate_customer_details(db: Session, payload: BillCreate | BillUpdate) -> 
         if not place_of_supply:
             place_of_supply = client.state
         if not billing_address:
-            billing_address = client.address_line1
+            billing_address = ", ".join(p for p in (client.address_line1, client.address_line2) if p)[:255]
         if not billing_city:
             billing_city = client.city
         if not billing_pincode:
@@ -632,7 +642,7 @@ def get_bill(
     _: User = Depends(require_any_permission("tab_all_bills", "tab_billing", "tab_finance", "bill_create", "bill_print")),
 ):
     bill = db.query(Bill).options(selectinload(Bill.items)).filter(Bill.id == bill_id).first()
-    if not bill:
+    if not bill or bill.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Invoice not found")
     res = _build_bill_response(bill)
     res.revision = bill_revision(bill)

@@ -3,6 +3,7 @@ import { SNB_NAME } from '../../brand/SnbLogo';
 import { bankAccounts } from '../../utils/bankAccounts';
 import { findGstState } from '../../utils/gstStates';
 import { termLines } from '../../utils/termLines';
+import { splitTransport } from '../../utils/transport';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -12,12 +13,14 @@ export function money(val: number | undefined | null) {
 
 /** Accounting style: negative values in brackets, e.g. (125.00). */
 export function signedMoney(val: number) {
-  const v = Math.round(val * 100) / 100;
+  const v = r2(val);
   return v < 0 ? `(${money(-v)})` : money(v);
 }
 
+/** Rounds halves away from zero as the server does: 1.005 is 1.01, though the computer holds it as 1.00499… */
 export function r2(v: number) {
-  return Math.round(v * 100) / 100;
+  const cents = Math.abs(v) * 100;
+  return (Math.sign(v) * Math.round(Number(cents.toPrecision(15)))) / 100;
 }
 
 /** 22-Dec-2026 */
@@ -103,7 +106,6 @@ function hsnSummary(items: BillItem[]): HsnRow[] {
 export interface DetailCell {
   label: string;
   value: string;
-  full?: boolean;
 }
 
 /** Everything the invoice layouts print, worked out once from the bill. Amounts come from the bill as saved. */
@@ -139,7 +141,7 @@ export function buildInvoiceModel(bill: Bill, organization?: OrganizationSetting
     stateCode: stateCode(buyerState, bill.party_gstin),
     contact: [bill.company_name && bill.company_name !== bill.client_name ? bill.client_name : '', bill.billing_phone]
       .filter(Boolean)
-      .join(' · '),
+      .join(', '),
   };
   const hasShipTo = Boolean(bill.shipping_name || bill.shipping_address || bill.shipping_city);
   const shipTo: Party = hasShipTo
@@ -160,37 +162,57 @@ export function buildInvoiceModel(bill: Bill, organization?: OrganizationSetting
   const posCode = stateCode(pos);
   const termDays = daysBetween(bill.bill_date, bill.due_date);
   const paymentTerms = termDays === null ? '' : termDays <= 0 ? 'Due on receipt' : `Net ${termDays} days`;
-  const transport = [bill.transport_name, bill.vehicle_number].filter(Boolean).join(' · ');
+  const transport = splitTransport(bill.transport_name);
 
   const placeCell: DetailCell = { label: 'Place of Supply', value: pos ? `${pos}${posCode ? ` (${posCode})` : ''}` : '—' };
-  const allCells: DetailCell[] = isQuote
+  /** Details that take no space when they were not filled in. */
+  const filled = (cells: DetailCell[]) => cells.filter((cell) => cell.value);
+  const cellGroups: DetailCell[][] = isQuote
     ? [
-        { label: 'Quotation No.', value: bill.bill_number },
-        { label: 'Quotation Date', value: invoiceDate(bill.bill_date) },
-        { label: 'Valid Until', value: invoiceDate(bill.due_date) || '' },
-        placeCell,
-        { label: 'Your Enquiry / Ref. No.', value: bill.reference_no || '' },
-        { label: 'Validity', value: termDays === null ? '' : termDays <= 0 ? 'Same day' : `${termDays} days` },
+        [
+          { label: 'Quotation No.', value: bill.bill_number },
+          { label: 'Quotation Date', value: invoiceDate(bill.bill_date) },
+          { label: 'Valid Until', value: invoiceDate(bill.due_date) },
+        ],
+        [
+          placeCell,
+          { label: 'Your Enquiry / Ref. No.', value: bill.reference_no || '' },
+          { label: 'Validity', value: termDays === null ? '' : termDays <= 0 ? 'Same day' : `${termDays} days` },
+        ],
       ]
     : [
-        { label: isCredit ? 'Note No.' : 'Invoice No.', value: bill.bill_number },
-        { label: isCredit ? 'Note Date' : 'Invoice Date', value: invoiceDate(bill.bill_date) },
-        { label: 'Due Date', value: invoiceDate(bill.due_date) || '' },
-        placeCell,
-        { label: "Buyer's PO No.", value: bill.reference_no || '' },
-        { label: 'PO Date', value: invoiceDate(bill.po_date) || '' },
-        { label: 'e-Way Bill No.', value: bill.eway_bill_no || '' },
-        { label: 'Reverse Charge', value: bill.reverse_charge ? 'Yes' : 'No' },
-        { label: 'Payment Terms', value: paymentTerms },
+        [
+          { label: isCredit ? 'Note No.' : 'Invoice No.', value: bill.bill_number },
+          { label: isCredit ? 'Note Date' : 'Invoice Date', value: invoiceDate(bill.bill_date) },
+          { label: 'Due Date', value: invoiceDate(bill.due_date) },
+        ],
+        [
+          placeCell,
+          { label: 'Reverse Charge', value: bill.reverse_charge ? 'Yes' : 'No' },
+          { label: 'Payment Terms', value: paymentTerms },
+        ],
+        filled([
+          { label: "Buyer's PO No.", value: bill.reference_no || '' },
+          { label: 'PO Date', value: invoiceDate(bill.po_date) },
+          { label: 'e-Way Bill No.', value: bill.eway_bill_no || '' },
+        ]),
+        ...(bill.irn
+          ? [
+              [{ label: 'IRN', value: bill.irn }],
+              filled([
+                { label: 'Ack No.', value: bill.ack_no || '' },
+                { label: 'Ack Date', value: invoiceDate(bill.ack_date) },
+              ]),
+            ]
+          : []),
+        // Printed even when blank, so the transport can be written in by hand at dispatch.
+        [
+          { label: 'Transporter Name', value: transport.name },
+          { label: 'Mode of Transport', value: transport.mode },
+          { label: 'Vehicle No.', value: bill.vehicle_number || '' },
+        ],
       ];
-  if (bill.irn && !isQuote) {
-    allCells.push({ label: 'IRN', value: bill.irn, full: true });
-    allCells.push({ label: 'Ack No.', value: bill.ack_no || '' });
-    allCells.push({ label: 'Ack Date', value: invoiceDate(bill.ack_date) || '' });
-  }
-  if (!isQuote) allCells.push({ label: 'Transport / Vehicle', value: transport });
-  // Optional details that were not filled in take no space. The place of supply always prints.
-  const cells = allCells.filter((cell) => cell.value);
+  const cellRows = cellGroups.filter((row) => row.length > 0);
 
   /* ---------- Items & totals ---------- */
   const items = bill.items || [];
@@ -240,6 +262,7 @@ export function buildInvoiceModel(bill: Bill, organization?: OrganizationSetting
     signature,
     isGst,
     isQuote,
+    headerImage: org?.header_image,
     docHeading,
     docWord,
     number: bill.bill_number,
@@ -251,7 +274,7 @@ export function buildInvoiceModel(bill: Bill, organization?: OrganizationSetting
     billTo,
     shipTo,
     hasShipTo,
-    cells,
+    cellRows,
     items,
     lineTax,
     discPct,

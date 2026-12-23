@@ -805,6 +805,8 @@ export interface OrganizationSettings {
   default_terms: string;
   signature_image?: string | null;
   logo_image?: string | null;
+  /** Picture printed at the right of the invoice header. */
+  header_image?: string | null;
   tagline?: string | null;
   /** CIN or Udyam registration number printed in the invoice header. */
   registration_no?: string | null;

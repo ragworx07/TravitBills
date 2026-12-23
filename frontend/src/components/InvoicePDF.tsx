@@ -1,11 +1,11 @@
 import { forwardRef, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { documentFontCss, loadDocumentFonts } from '../brand/documentFonts';
+import { invoiceFontCss, loadInvoiceFonts } from '../brand/invoiceFonts';
 import type { InvoiceCopy } from '../hooks/useInvoiceCopies';
 import type { Bill, OrganizationSettings } from '../types/api';
 import { printHtmlDocument } from '../utils/fileActions';
 import { escapeHtml } from '../utils/sanitize';
-import { PAPERS, type InvoiceFormat } from './invoice/formats';
+import { PAPERS, type InvoiceFormat, type PaperSpec } from './invoice/formats';
 import { buildInvoiceModel } from './invoice/model';
 import { ReceiptInvoice } from './invoice/ReceiptInvoice';
 import { SheetInvoice } from './invoice/SheetInvoice';
@@ -123,7 +123,7 @@ function invoicePages(element: HTMLElement) {
 
 /** Waits for the fonts, the page layout and any QR code, so none of them is missing on paper. */
 async function readyPages(element: HTMLElement) {
-  await loadDocumentFonts();
+  await loadInvoiceFonts();
   const giveUp = Date.now() + READY_TIMEOUT_MS;
   do {
     // One short pause even when all looks ready, for the layout that follows the fonts.
@@ -142,55 +142,11 @@ function offscreen(pages: HTMLElement[], width: number) {
   return { host, clones };
 }
 
-/**
- * html2canvas ignores equal-width digits and draws whole figures too narrow, short of the right
- * edge. Any letter spacing, even one too small to see, makes it place each digit where the page has
- * it. The digit 1 is much narrower than its place, so it is moved to the middle, as in print.
- */
-function placeDigits(page: HTMLElement) {
-  const context = document.createElement('canvas').getContext('2d');
-  const shifts = new Map<string, number>();
-  const shiftFor = (style: CSSStyleDeclaration) => {
-    const key = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    let shift = shifts.get(key);
-    if (shift === undefined) {
-      const sample = document.createElement('span');
-      sample.style.cssText = `position:absolute;font:${key};font-variant-numeric:tabular-nums;letter-spacing:normal;`;
-      sample.textContent = '1111111111';
-      page.parentElement?.appendChild(sample);
-      if (context) context.font = key;
-      shift = context ? (sample.getBoundingClientRect().width / 10 - context.measureText('1').width) / 2 : 0;
-      sample.remove();
-      shifts.set(key, shift);
-    }
-    return shift;
-  };
-  for (const node of page.querySelectorAll<HTMLElement>('[style*="tabular-nums"]')) {
-    node.style.letterSpacing = '0.001px';
-    const text = node.textContent ?? '';
-    if (node.children.length || !text.includes('1')) continue;
-    const shift = shiftFor(getComputedStyle(node));
-    node.replaceChildren(
-      ...text.split(/(1)/).map((part) => {
-        if (part !== '1') return part;
-        const digit = document.createElement('span');
-        digit.style.cssText = `position:relative;left:${shift.toFixed(3)}px;`;
-        digit.textContent = part;
-        return digit;
-      }),
-    );
-  }
-}
+const POINTS_PER_MM = 72 / 25.4;
 
-/** Saves the invoice as a PDF with one image per page, exactly as previewed. */
-export async function downloadInvoicePdf(element: HTMLElement, filename: string) {
-  const [{ jsPDF }, { default: html2canvas }, { pages, paper }] = await Promise.all([
-    import('jspdf'),
-    import('html2canvas'),
-    readyPages(element),
-  ]);
-  if (!pages.length) return;
-  const { host, clones } = offscreen(pages, paper.width);
+/** Draws one page as a picture, for the few pages whose text the PDF fonts cannot write. */
+async function pictureOfPage(page: HTMLElement, paper: PaperSpec) {
+  const { default: html2canvas } = await import('html2canvas');
   // html2canvas measures font baselines with a hidden <img> it adds to the live document.
   // Tailwind's `img { display:block }` breaks that measurement and every line of text is
   // drawn several pixels low, so restore inline images for that probe while rendering.
@@ -198,27 +154,74 @@ export async function downloadInvoicePdf(element: HTMLElement, filename: string)
   probeFix.textContent =
     'body > div[style*="visibility: hidden"] img { display: inline !important; vertical-align: baseline !important; }';
   document.head.appendChild(probeFix);
-  clones.forEach(placeDigits);
-
+  // It also stretches pictures that should keep their shape, so those get their exact size here.
+  for (const image of page.querySelectorAll<HTMLImageElement>('img[style*="object-fit"]')) {
+    const [width, height] = [image.offsetWidth, image.offsetHeight];
+    const fit = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+    if (!Number.isFinite(fit)) continue;
+    const [w, h] = [image.naturalWidth * fit, image.naturalHeight * fit];
+    image.style.width = `${w}px`;
+    image.style.height = `${h}px`;
+    image.style.margin = `${(height - h) / 2}px ${(width - w) / 2}px`;
+  }
   try {
-    let pdf: InstanceType<typeof jsPDF> | undefined;
-    for (const clone of clones) {
-      const heightMm = paper.heightMm ?? Math.ceil(clone.offsetHeight / PX_PER_MM);
-      const size: [number, number] = [paper.widthMm, heightMm];
-      const orientation = paper.widthMm > heightMm ? 'l' : 'p';
-      if (pdf) pdf.addPage(size, orientation);
-      else pdf = new jsPDF({ orientation, unit: 'mm', format: size, compress: true });
-      // Browsers refuse canvases much taller than this, which only a very long receipt could reach.
-      const detail = Math.min(paper.kind === 'receipt' ? 3 : 2, 16000 / clone.offsetHeight);
-      const canvas = await html2canvas(clone, { scale: detail, useCORS: true, backgroundColor: '#ffffff', windowWidth: paper.width });
-      const imageHeight = paper.heightMm ?? (canvas.height / canvas.width) * paper.widthMm;
-      pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, paper.widthMm, imageHeight, undefined, 'FAST');
-    }
-    pdf?.save(filename.endsWith('.pdf') ? filename : `${filename}.pdf`);
+    // Browsers refuse canvases much taller than this, which only a very long receipt could reach.
+    const scale = Math.min(3, 16000 / page.offsetHeight);
+    return await html2canvas(page, { scale, useCORS: true, backgroundColor: '#ffffff', windowWidth: paper.width, logging: false });
   } finally {
-    host.remove();
     probeFix.remove();
   }
+}
+
+/** The invoice as a PDF: the previewed pages, written as real text and lines. */
+export async function invoicePdf(element: HTMLElement, title: string) {
+  const [{ jsPDF }, { addInvoiceFonts, canWriteAsText, writePage }, { pages, paper }] = await Promise.all([
+    import('jspdf'),
+    import('./invoice/pdfWriter'),
+    readyPages(element),
+  ]);
+  if (!pages.length) return null;
+  const { host, clones } = offscreen(pages, paper.width);
+  try {
+    const sizes = clones.map((clone): [number, number] => [
+      paper.widthMm * POINTS_PER_MM,
+      (paper.heightMm ?? Math.ceil(clone.offsetHeight / PX_PER_MM)) * POINTS_PER_MM,
+    ]);
+    const direction = ([width, height]: [number, number]) => (width > height ? 'l' : 'p');
+    const pdf = new jsPDF({ orientation: direction(sizes[0]), unit: 'pt', format: sizes[0], compress: true });
+    pdf.setProperties({ title });
+    const fonts = await addInvoiceFonts(pdf).then(
+      () => true,
+      () => false,
+    );
+    for (const [i, clone] of clones.entries()) {
+      if (i) pdf.addPage(sizes[i], direction(sizes[i]));
+      if (fonts && canWriteAsText(pdf, clone)) {
+        try {
+          await writePage(pdf, clone);
+          continue;
+        } catch (error) {
+          // A picture that cannot be copied, for example. Start the page again below.
+          console.warn('Invoice page saved as a picture instead of text', error);
+          pdf.deletePage(i + 1);
+          pdf.addPage(sizes[i], direction(sizes[i]));
+        }
+      }
+      const canvas = await pictureOfPage(clone, paper);
+      const [width, height] = sizes[i];
+      pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, width, paper.heightMm ? height : (canvas.height / canvas.width) * width, undefined, 'FAST');
+    }
+    return pdf;
+  } finally {
+    host.remove();
+  }
+}
+
+/** Saves the invoice as a PDF file. */
+export async function downloadInvoicePdf(element: HTMLElement, filename: string) {
+  const title = filename.replace(/\.pdf$/i, '');
+  const pdf = await invoicePdf(element, title);
+  pdf?.save(`${title}.pdf`);
 }
 
 /** Prints the invoice pages as text, on the paper size chosen for the preview. */
@@ -238,7 +241,7 @@ export async function printInvoiceElement(element: HTMLElement, title: string) {
   <meta charset="utf-8" />
   <title>${escapeHtml(title)}</title>
   <style>
-    ${documentFontCss()}
+    ${invoiceFontCss()}
     * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     html, body { margin: 0; padding: 0; background: #fff; }
     [data-invoice-page] + [data-invoice-page] { break-before: page; }
