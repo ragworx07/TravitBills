@@ -34,6 +34,7 @@ import type { Bill, BillDocType, BillInput, Challan, Customer, Product, Quotatio
 import { hasPermission } from '../utils/access';
 import { bankAccounts } from '../utils/bankAccounts';
 import { editBillPath, editBlockedReason } from '../utils/bills';
+import { joinTransport, splitTransport } from '../utils/transport';
 import { canMakeChallan, challanFromBillPath, customerStreet } from '../utils/challans';
 import { getApiErrorMessage } from '../utils/errors';
 import { addDaysToDateKey, formatDate, localDateKey } from '../utils/format';
@@ -243,6 +244,7 @@ function computeInvoice(
 /** Rebuilds the fold-out dispatch fields from a saved entry. */
 function dispatchFromPayload(p: BillInput): DispatchForm {
   const s = (v?: string | null) => v || '';
+  const transport = splitTransport(p.transport_name);
   return {
     ...EMPTY_DISPATCH,
     shipToDifferent: Boolean(p.shipping_name || p.shipping_address || p.shipping_city || p.shipping_state || p.shipping_gstin),
@@ -254,7 +256,8 @@ function dispatchFromPayload(p: BillInput): DispatchForm {
     shipping_gstin: s(p.shipping_gstin),
     shipping_phone: s(p.shipping_phone),
     reverse_charge: Boolean(p.reverse_charge),
-    transport_name: s(p.transport_name),
+    transport_mode: transport.mode,
+    transporter: transport.name,
     vehicle_number: s(p.vehicle_number),
     eway_bill_no: s(p.eway_bill_no),
     po_date: s(p.po_date),
@@ -296,7 +299,7 @@ function billInputFromChallan(c: Challan, customer?: Customer): BillInput {
       shipping_state: d.consignee_state,
       shipping_gstin: d.consignee_gstin,
     }),
-    transport_name: [d.transport_mode, d.transporter_name].filter(Boolean).join(' · ') || null,
+    transport_name: joinTransport(d.transport_mode || '', d.transporter_name || '').slice(0, 120) || null,
     vehicle_number: d.vehicle_number,
     eway_bill_no: d.eway_bill_no,
     reference_no: d.order_ref_no,
@@ -1039,7 +1042,9 @@ export function GeneralBillingPage({
     setAmountReceived(s.amountReceived);
     setReferenceNo(s.referenceNo);
     setNotes(s.notes);
-    const restoredDispatch = { ...EMPTY_DISPATCH, ...s.dispatch };
+    // Drafts kept before the two transport boxes existed hold both in one.
+    const oldTransport = splitTransport((s.dispatch as { transport_name?: string } | undefined)?.transport_name);
+    const restoredDispatch = { ...EMPTY_DISPATCH, transport_mode: oldTransport.mode, transporter: oldTransport.name, ...s.dispatch };
     setDispatch(restoredDispatch);
     setShowDispatch(hasDispatchDetails(restoredDispatch));
   }
@@ -1165,7 +1170,7 @@ export function GeneralBillingPage({
       party_gstin: c?.gst_number,
       place_of_supply: placeOfSupply,
       supply_type: supplyType,
-      billing_address: c?.address_line1,
+      billing_address: c ? customerStreet(c) : undefined,
       billing_city: c?.city,
       billing_pincode: c?.pincode,
       billing_state: c?.state,
@@ -1227,7 +1232,7 @@ export function GeneralBillingPage({
         party_gstin: selectedCustomer?.gst_number || undefined,
         place_of_supply: placeOfSupply || selectedCustomer?.state || orgState || undefined,
         supply_type: supplyType,
-        billing_address: selectedCustomer?.address_line1 || undefined,
+        billing_address: (selectedCustomer && customerStreet(selectedCustomer)) || undefined,
         billing_city: selectedCustomer?.city || undefined,
         billing_pincode: selectedCustomer?.pincode || undefined,
         billing_state: selectedCustomer?.state || undefined,
@@ -2387,7 +2392,7 @@ export function GeneralBillingPage({
                       type="button"
                       className={btnOutline}
                       disabled={viewer.bill.doc_type !== 'quotation' && !copies.length}
-                      onClick={() => printRef.current && void downloadInvoicePdf(printRef.current, `${viewer.bill.bill_number}.pdf`)}
+                      onClick={() => printRef.current && downloadInvoicePdf(printRef.current, `${viewer.bill.bill_number}.pdf`).catch(() => notify.error('The PDF could not be made. Try again, or use Print and choose Save as PDF.'))}
                     >
                       <Download className="h-4 w-4" /> PDF
                     </button>

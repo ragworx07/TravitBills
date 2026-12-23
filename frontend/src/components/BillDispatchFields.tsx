@@ -1,4 +1,5 @@
 import type { BillDispatchDetails } from '../types/api';
+import { joinTransport, MODE_LENGTH, TRANSPORT_MODES, TRANSPORTER_LENGTH } from '../utils/transport';
 import { inputCls, labelCls } from './billing/ui';
 
 /** Form state for the invoice's Ship To, transport, PO date and e-invoice details. */
@@ -12,7 +13,8 @@ export interface DispatchForm {
   shipping_gstin: string;
   shipping_phone: string;
   reverse_charge: boolean;
-  transport_name: string;
+  transport_mode: string;
+  transporter: string;
   vehicle_number: string;
   eway_bill_no: string;
   po_date: string;
@@ -32,7 +34,8 @@ export const EMPTY_DISPATCH: DispatchForm = {
   shipping_gstin: '',
   shipping_phone: '',
   reverse_charge: false,
-  transport_name: '',
+  transport_mode: '',
+  transporter: '',
   vehicle_number: '',
   eway_bill_no: '',
   po_date: '',
@@ -48,7 +51,8 @@ const blankToUndefined = (value: string) => value.trim() || undefined;
 export function hasDispatchDetails(form: DispatchForm) {
   return Boolean(
     form.shipToDifferent ||
-      form.transport_name ||
+      form.transport_mode ||
+      form.transporter ||
       form.vehicle_number ||
       form.eway_bill_no ||
       form.po_date ||
@@ -71,7 +75,7 @@ export function dispatchPayload(form: DispatchForm): BillDispatchDetails {
     shipping_gstin: shipText(form.shipping_gstin.toUpperCase()),
     shipping_phone: shipText(form.shipping_phone),
     reverse_charge: form.reverse_charge,
-    transport_name: blankToUndefined(form.transport_name),
+    transport_name: blankToUndefined(joinTransport(form.transport_mode, form.transporter)),
     vehicle_number: blankToUndefined(form.vehicle_number.toUpperCase()),
     eway_bill_no: blankToUndefined(form.eway_bill_no),
     po_date: form.po_date || undefined,
@@ -90,10 +94,12 @@ interface TextFieldProps {
   placeholder?: string;
   maxLength?: number;
   className?: string;
+  /** Id of a datalist with suggestions. */
+  list?: string;
   onChange: (value: string) => void;
 }
 
-function TextField({ id, label, value, type = 'text', placeholder, maxLength, className, onChange }: TextFieldProps) {
+function TextField({ id, label, value, type = 'text', placeholder, maxLength, className, list, onChange }: TextFieldProps) {
   return (
     <div className={className}>
       <label htmlFor={id} className={labelCls}>
@@ -105,6 +111,7 @@ function TextField({ id, label, value, type = 'text', placeholder, maxLength, cl
         value={value}
         maxLength={maxLength}
         placeholder={placeholder}
+        list={list}
         onChange={(e) => onChange(e.target.value)}
         className={inputCls}
       />
@@ -134,12 +141,25 @@ export function BillDispatchFields({
       <SubHeading>Transport &amp; order</SubHeading>
       <TextField
         id={`billing-transport${idSuffix}`}
-        label="Transport / mode"
-        value={value.transport_name}
-        maxLength={120}
-        placeholder="e.g. Road, transporter name"
-        onChange={(v) => onChange({ transport_name: v })}
+        label="Transporter name"
+        value={value.transporter}
+        maxLength={TRANSPORTER_LENGTH}
+        onChange={(v) => onChange({ transporter: v })}
       />
+      <TextField
+        id={`billing-transport-mode${idSuffix}`}
+        label="Mode of transport"
+        value={value.transport_mode}
+        maxLength={MODE_LENGTH}
+        placeholder="e.g. Road"
+        list={`billing-transport-modes${idSuffix}`}
+        onChange={(v) => onChange({ transport_mode: v })}
+      />
+      <datalist id={`billing-transport-modes${idSuffix}`}>
+        {TRANSPORT_MODES.map((mode) => (
+          <option key={mode} value={mode} />
+        ))}
+      </datalist>
       <TextField
         id={`billing-vehicle${idSuffix}`}
         label="Vehicle number"

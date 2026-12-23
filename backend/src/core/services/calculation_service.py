@@ -9,6 +9,8 @@ THREE_DP = Decimal("0.001")
 HUNDRED = Decimal("100")
 # Rounding to the nearest rupee never needs more than this; anything larger is a hidden discount.
 MAX_ROUND_OFF = Decimal("1")
+# The largest amount the database columns hold.
+MAX_TOTAL = Decimal("9999999999.99")
 
 
 def to_decimal(value: float | int | Decimal | str | None, default: str = "0") -> Decimal:
@@ -234,6 +236,8 @@ def calculate_document_totals(
             )
 
     final_total = q2(raw_total + final_round_off)
+    if final_total > MAX_TOTAL or any(line.quantity * line.unit_price > MAX_TOTAL for line in computed_lines):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The amounts are too large. Check the quantities and rates")
     if final_total < Decimal("0"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Final total cannot be negative")
 

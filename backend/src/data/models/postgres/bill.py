@@ -77,7 +77,8 @@ class Bill(TimestampMixin, Base):
     project = relationship("Project")
     shareholder = relationship("ProjectShareholder")
     client = relationship("Client")
-    items = relationship("BillItem", back_populates="bill", cascade="all, delete-orphan")
+    # In the order they were entered; without this the database may return them in any order.
+    items = relationship("BillItem", back_populates="bill", cascade="all, delete-orphan", order_by="BillItem.id")
 
 
 class BillItem(Base):

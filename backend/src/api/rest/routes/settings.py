@@ -45,6 +45,7 @@ DEFAULT_ORGANIZATION_DETAILS = {
     "default_terms": "1. Goods once sold will not be taken back unless defective.\n2. Subject to local jurisdiction.",
     "signature_image": None,
     "logo_image": None,
+    "header_image": None,
     "tagline": "",
     "registration_no": "",
     "bank_account_type": "",
@@ -100,6 +101,8 @@ class OrganizationDetailsPayload(BaseModel):
     default_terms: str | None = ""
     signature_image: str | None = None
     logo_image: str | None = None
+    # Picture at the right of the invoice header.
+    header_image: str | None = None
     tagline: str | None = Field(default="", max_length=150)
     registration_no: str | None = Field(default="", max_length=60)
     bank_account_type: str | None = Field(default="", max_length=30)
@@ -159,10 +162,16 @@ def update_organization_details(
     setting = db.query(SystemSetting).filter(SystemSetting.key == ORG_DETAILS_KEY).first()
     stored = setting.value if setting and isinstance(setting.value, dict) else {}
     # Only new images are checked, so one saved earlier never blocks other edits.
-    for field, label in (("logo_image", "logo"), ("signature_image", "signature image")):
+    for field, label in (
+        ("logo_image", "logo"),
+        ("header_image", "header picture"),
+        ("signature_image", "signature image"),
+    ):
         if data[field] != stored.get(field):
             check_document_image(data[field], label)
-    # An app version that does not know the second account must not erase it.
+    # An app version that does not know these must not erase them.
+    if "header_image" not in payload.model_fields_set:
+        data["header_image"] = stored.get("header_image")
     for field in BANK_ACCOUNTS["Second bank account"]:
         if field not in payload.model_fields_set:
             data[field] = stored.get(field) or ""

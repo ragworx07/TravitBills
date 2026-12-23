@@ -576,7 +576,7 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
                     <button
                       type="button"
                       disabled={!copies.length}
-                      onClick={() => printRef.current && void downloadInvoicePdf(printRef.current, `${selectedBill.bill_number}.pdf`)}
+                      onClick={() => printRef.current && downloadInvoicePdf(printRef.current, `${selectedBill.bill_number}.pdf`).catch(() => notify.error('The PDF could not be made. Try again, or use Print and choose Save as PDF.'))}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-bold text-graphite hover:bg-sand/40 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Download className="h-3.5 w-3.5" /> Download PDF

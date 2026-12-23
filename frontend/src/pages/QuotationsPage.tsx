@@ -254,7 +254,7 @@ export function QuotationsPage() {
                     <button
                       type="button"
                       className={btnOutline}
-                      onClick={() => printRef.current && void downloadInvoicePdf(printRef.current, `${viewing.quotation_number}.pdf`)}
+                      onClick={() => printRef.current && downloadInvoicePdf(printRef.current, `${viewing.quotation_number}.pdf`).catch(() => notify.error('The PDF could not be made. Try again, or use Print and choose Save as PDF.'))}
                     >
                       <Download className="h-4 w-4" /> PDF
                     </button>
