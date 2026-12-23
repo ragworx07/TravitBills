@@ -102,9 +102,9 @@ export const themeOptions: Array<{
   {
     value: 'azure',
     label: 'SNB Navy & Gold',
-    description: 'The SNB Enterprises brand colours. App default.',
+    description: 'The SNB Enterprises brand colours with midnight navy sidebar. App default.',
     mode: 'light',
-    swatch: { bg: '#f3f6fb', panel: '#ffffff', accent: '#0f2147', ink: '#0f172a' },
+    swatch: { bg: '#f1f4f8', panel: '#ffffff', accent: '#0a1933', ink: '#0f2147' },
   },
   {
     value: 'midnight',

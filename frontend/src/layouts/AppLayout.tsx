@@ -257,7 +257,7 @@ export function AppLayout() {
   };
 
   const sidebar = (
-    <nav className="flex h-full min-h-0 flex-col bg-[#0A1933]">
+    <nav className="app-sidebar flex h-full min-h-0 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto py-3">
         {NAV_SECTIONS.map(({ title, key }) => {
           const sectionItems = items.filter((i) => i.group === key);
@@ -269,7 +269,7 @@ export function AppLayout() {
                 type="button"
                 aria-expanded={isOpen}
                 onClick={() => toggleSection(key)}
-                className="flex w-full items-center justify-between px-5 pb-1.5 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#8BA3C7] transition-colors hover:text-white"
+                className="app-sidebar-group flex w-full items-center justify-between px-5 pb-1.5 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] transition-colors"
               >
                 <span>{title}</span>
                 {isOpen ? (
@@ -287,13 +287,11 @@ export function AppLayout() {
                     to={item.path}
                     end={item.path === '/billing' || item.path === '/inventory' || item.path === '/finance'}
                     className={clsx(
-                      'relative flex items-center gap-3 px-5 py-[9px] text-[13px] transition-colors',
-                      active
-                        ? 'bg-white/10 font-semibold text-white before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-[#60A5FA]'
-                        : 'text-[#CBD7E8] hover:bg-white/[0.06] hover:text-white',
+                      'app-sidebar-item relative flex items-center gap-3 px-5 py-[9px] text-[13px] transition-colors',
+                      active && 'is-active font-semibold',
                     )}
                   >
-                    <Icon className={clsx('h-4 w-4 shrink-0', active ? 'text-white' : 'text-[#8BA3C7]')} />
+                    <Icon className="app-sidebar-icon h-4 w-4 shrink-0" />
                     <span className="truncate">{item.label === 'General Billing' ? 'Sales Invoice' : item.label}</span>
                   </NavLink>
                 );
@@ -302,8 +300,8 @@ export function AppLayout() {
           );
         })}
       </div>
-      <div className="border-t border-white/10 px-5 py-3 text-[11px] text-[#8BA3C7]">
-        <p className="truncate font-semibold text-white">{user?.name || 'User'}</p>
+      <div className="app-sidebar-footer border-t px-5 py-3 text-[11px]">
+        <p className="app-sidebar-user truncate font-semibold">{user?.name || 'User'}</p>
         <p className="truncate">{roleDisplayName(user?.role)}</p>
       </div>
     </nav>
@@ -312,9 +310,9 @@ export function AppLayout() {
   return (
     <AIGuideProvider>
     <AIChatSessionProvider>
-    <div className="flex h-full min-h-0 w-full flex-col bg-[#F1F4F8] text-[#0F172A]">
+    <div className="app-shell flex h-full min-h-0 w-full flex-col text-[#0F172A]">
       {/* ---------- Top bar ---------- */}
-      <header className="z-30 flex h-[68px] shrink-0 items-center gap-3 bg-[#0F2147] px-3 text-white sm:px-4">
+      <header className="app-chrome z-30 flex h-[68px] shrink-0 items-center gap-3 px-3 text-white sm:px-4">
         <button
           type="button"
           onClick={() => setMobileMenuOpen(true)}
@@ -487,13 +485,13 @@ export function AppLayout() {
 
       <div className="flex min-h-0 flex-1">
         {/* ---------- Sidebar ---------- */}
-        <aside className="hidden w-[232px] shrink-0 border-r border-[#162D54] lg:block">{sidebar}</aside>
+        <aside className="app-sidebar-aside hidden w-[232px] shrink-0 border-r lg:block">{sidebar}</aside>
 
         {mobileMenuOpen && (
           <div className="fixed inset-0 z-50 flex lg:hidden">
             <div className="fixed inset-0 bg-slate-900/50" onClick={() => setMobileMenuOpen(false)} />
             <div className="relative z-10 flex h-full w-[260px] max-w-[82vw] flex-col shadow-2xl">
-              <div className="flex h-[68px] shrink-0 items-center justify-between bg-[#0F2147] px-4 text-white">
+              <div className="app-chrome flex h-[68px] shrink-0 items-center justify-between px-4 text-white">
                 <SnbLogo tone="onNavy" className="h-auto w-[140px]" />
                 <button
                   type="button"
@@ -518,7 +516,7 @@ export function AppLayout() {
         </main>
       </div>
       {/* ---------- Status bar ---------- */}
-      <footer className="hidden h-8 shrink-0 items-center gap-4 bg-[#0F2147] px-4 text-[11px] text-white/75 lg:flex">
+      <footer className="app-chrome hidden h-8 shrink-0 items-center gap-4 px-4 text-[11px] text-white/75 lg:flex">
         {onBillingScreen && (
           <div className="flex min-w-0 items-center gap-3.5 overflow-hidden">
             {BILLING_SHORTCUTS.map(([key, label]) => (

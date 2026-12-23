@@ -46,45 +46,47 @@
   --panel-radius: 14px;
   --input-radius: 10px;
 
-  /* Palette - KKR Cobalt Enterprise (Authoritative Reference) */
+  /* Palette - SNB Navy & Gold (Default Theme) */
   --pal-graphite: 15 23 42;
   --pal-slate: 71 85 105;
   --pal-steel: 203 213 225;
-  --pal-clay: 21 94 239;
+  --pal-clay: 15 33 71;
   --pal-mist: 244 247 251;
-  --pal-sand: 239 246 255;
+  --pal-sand: 238 240 245;
   --pal-body: 51 65 85;
   --pal-muted: 100 116 139;
   --pal-line: 226 232 240;
   --pal-surface: 255 255 255;
-  --pal-brand: 29 78 216;
-  --pal-navy: 19 35 58;
-  --pal-navy-deep: 14 27 46;
+  --pal-brand: 15 33 71;
+  --pal-navy: 15 33 71;
+  --pal-navy-deep: 10 25 51;
   --pal-danger: 239 68 68;
   --surface-rgb: 255 255 255;
   --text-main-rgb: 15 23 42;
   --hairline-rgb: 226 232 240;
 
   /* Chrome */
-  --page-bg: #f3f6fb;
-  --shell-bg: #f3f6fb;
+  --page-bg: #f1f4f8;
+  --shell-bg: #f1f4f8;
   --panel-bg: #ffffff;
-  --nav-bg: linear-gradient(180deg, #13233a 0%, #0d1a2d 100%);
-  --nav-border: #1e3250;
-  --nav-border-soft: rgba(255, 255, 255, 0.09);
-  --nav-group-label: #94a3b8;
-  --nav-text: #cbd5e1;
+  --chrome-bg: #0f2147;
+  --nav-bg: #0a1933;
+  --nav-border: #162d54;
+  --nav-border-soft: rgba(255, 255, 255, 0.1);
+  --nav-group-label: #8ba3c7;
+  --nav-text: #cbd7e8;
   --nav-text-strong: #ffffff;
-  --nav-hover-bg: rgba(255, 255, 255, 0.08);
-  --nav-active-bg: linear-gradient(90deg, #1b63f6 0%, #1453d6 100%);
+  --nav-hover-bg: rgba(255, 255, 255, 0.06);
+  --nav-active-bg: rgba(255, 255, 255, 0.1);
   --nav-active-text: #ffffff;
-  --nav-icon: #94a3b8;
-  --nav-muted: #94a3b8;
+  --nav-active-bar: #60a5fa;
+  --nav-icon: #8ba3c7;
+  --nav-muted: #8ba3c7;
   --nav-danger: #f87171;
-  --nav-toggle-idle: #94a3b8;
+  --nav-toggle-idle: #8ba3c7;
   --nav-toggle-track: rgba(255, 255, 255, 0.08);
   --nav-user-bg: rgba(255, 255, 255, 0.06);
-  --nav-tooltip-bg: #0f172a;
+  --nav-tooltip-bg: #0a1933;
   --on-accent: #ffffff;
   --panel-shadow: rgba(15, 23, 42, 0.05);
 
@@ -285,28 +287,30 @@ html[data-theme='azure'] {
   --pal-surface: 255 255 255;
   --pal-brand: 15 33 71;
   --pal-navy: 15 33 71;
-  --pal-navy-deep: 11 25 54;
+  --pal-navy-deep: 10 25 51;
   --pal-danger: 239 68 68;
   --text-main-rgb: 15 23 42;
-  --page-bg: #f3f6fb;
-  --shell-bg: #f3f6fb;
+  --page-bg: #f1f4f8;
+  --shell-bg: #f1f4f8;
   --panel-bg: #ffffff;
-  --nav-bg: #0f2147;
-  --nav-border: #1b3263;
-  --nav-border-soft: rgba(255, 255, 255, 0.09);
-  --nav-group-label: #94a3b8;
-  --nav-text: #cbd5e1;
+  --chrome-bg: #0f2147;
+  --nav-bg: #0a1933;
+  --nav-border: #162d54;
+  --nav-border-soft: rgba(255, 255, 255, 0.1);
+  --nav-group-label: #8ba3c7;
+  --nav-text: #cbd7e8;
   --nav-text-strong: #ffffff;
-  --nav-hover-bg: rgba(255, 255, 255, 0.08);
-  --nav-active-bg: #1b3263;
+  --nav-hover-bg: rgba(255, 255, 255, 0.06);
+  --nav-active-bg: rgba(255, 255, 255, 0.1);
   --nav-active-text: #ffffff;
-  --nav-icon: #94a3b8;
-  --nav-muted: #94a3b8;
+  --nav-active-bar: #60a5fa;
+  --nav-icon: #8ba3c7;
+  --nav-muted: #8ba3c7;
   --nav-danger: #f87171;
-  --nav-toggle-idle: #94a3b8;
+  --nav-toggle-idle: #8ba3c7;
   --nav-toggle-track: rgba(255, 255, 255, 0.08);
   --nav-user-bg: rgba(255, 255, 255, 0.06);
-  --nav-tooltip-bg: #0b1936;
+  --nav-tooltip-bg: #0a1933;
 }
 
 /* --- Dark themes ---------------------------------------------------------
@@ -496,6 +500,76 @@ html[data-theme='plum'] {
   --dk-t2: 213 200 224;
   --dk-t3: 174 158 190;
   --dk-t4: 141 126 158;
+}
+
+/* Other themes derive header/footer & active sidebar bar from their own palette. */
+html[data-theme]:not([data-theme='azure']) {
+  --chrome-bg: rgb(var(--pal-navy));
+  --nav-active-bar: rgb(var(--pal-clay));
+}
+
+.app-chrome {
+  background: var(--chrome-bg, #0f2147);
+}
+
+.app-shell {
+  background: var(--shell-bg, #f1f4f8);
+}
+
+.app-sidebar {
+  background: var(--nav-bg, #0a1933);
+}
+
+.app-sidebar-aside {
+  border-color: var(--nav-border, #162d54);
+}
+
+.app-sidebar-group {
+  color: var(--nav-group-label, #8ba3c7);
+}
+
+.app-sidebar-group:hover {
+  color: var(--nav-text-strong, #ffffff);
+}
+
+.app-sidebar-item {
+  color: var(--nav-text, #cbd7e8);
+}
+
+.app-sidebar-item:hover {
+  background: var(--nav-hover-bg, rgba(255, 255, 255, 0.06));
+  color: var(--nav-text-strong, #ffffff);
+}
+
+.app-sidebar-item .app-sidebar-icon {
+  color: var(--nav-icon, #8ba3c7);
+}
+
+.app-sidebar-item.is-active {
+  background: var(--nav-active-bg, rgba(255, 255, 255, 0.1));
+  color: var(--nav-active-text, #ffffff);
+}
+
+.app-sidebar-item.is-active::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 3px;
+  background: var(--nav-active-bar, #60a5fa);
+}
+
+.app-sidebar-item.is-active .app-sidebar-icon {
+  color: var(--nav-active-text, #ffffff);
+}
+
+.app-sidebar-footer {
+  border-color: var(--nav-border-soft, rgba(255, 255, 255, 0.1));
+  color: var(--nav-muted, #8ba3c7);
+}
+
+.app-sidebar-user {
+  color: var(--nav-text-strong, #ffffff);
 }
 
 /* --- Accent override (replaces the theme's accent hue) -------------------- */
