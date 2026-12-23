@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Edit2, Plus, Power, Search, X } from 'lucide-react';
+import { Edit2, Plus, Power, Printer, Search, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import { SectionCard } from '../components/SectionCard';
@@ -9,6 +9,7 @@ import { api } from '../services/api';
 import type { Supplier } from '../types/api';
 import { hasPermission } from '../utils/access';
 import { getApiErrorMessage } from '../utils/errors';
+import { printReportDocument } from '../utils/printTable';
 
 function money(val: number | undefined | null) {
   return `₹${Number(val || 0).toLocaleString('en-IN', {
@@ -166,15 +167,47 @@ export function SuppliersPage() {
       <SectionCard
         title={`Suppliers (${filtered.length})`}
         action={
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-muted" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search supplier, phone, GSTIN..."
-              className="rounded-xl border border-line bg-white py-1.5 pl-8 pr-3 text-xs"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-muted" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search supplier, phone, GSTIN..."
+                className="rounded-xl border border-line bg-white py-1.5 pl-8 pr-3 text-xs"
+              />
+            </div>
+            <button
+              type="button"
+              disabled={filtered.length === 0}
+              onClick={() =>
+                void printReportDocument({
+                  title: 'Supplier Directory',
+                  subtitle: `${filtered.length} supplier(s)`,
+                  sections: [
+                    {
+                      headers: ['Supplier', 'Contact', 'GSTIN', 'State', 'Terms', 'Purchased', 'Paid', 'Payable', 'Status'],
+                      alignRightCols: [5, 6, 7],
+                      rows: filtered.map((s) => [
+                        s.name,
+                        s.phone || s.email || '-',
+                        s.gst_number || '-',
+                        s.state || '-',
+                        s.payment_terms || `${s.credit_days} days`,
+                        money(s.total_purchased),
+                        money(s.total_paid),
+                        money(s.outstanding_payable),
+                        s.active ? 'ACTIVE' : 'INACTIVE',
+                      ]),
+                    },
+                  ],
+                })
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-bold text-graphite hover:bg-sand/40 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Printer className="h-3.5 w-3.5" /> Print
+            </button>
           </div>
         }
       >

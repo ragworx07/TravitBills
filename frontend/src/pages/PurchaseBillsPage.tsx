@@ -13,6 +13,7 @@ import { hasPermission } from '../utils/access';
 import { getApiErrorMessage } from '../utils/errors';
 import { printHtmlDocument } from '../utils/fileActions';
 import { formatDate, localDateKey } from '../utils/format';
+import { printReportDocument } from '../utils/printTable';
 import { escapeHtml } from '../utils/sanitize';
 import { DOCUMENT_FONT, documentFontCss } from '../brand/documentFonts';
 import { documentLogoUri } from '../brand/SnbLogo';
@@ -232,6 +233,31 @@ export function PurchaseBillsPage() {
     </body></html>`);
   }
 
+  function handlePrintPurchaseRegister() {
+    if (purchaseBills.length === 0) return;
+    void printReportDocument({
+      title: 'Purchase Bills Register',
+      subtitle: `${purchaseBills.length} bill(s)`,
+      sections: [
+        {
+          headers: ['Ref #', 'Supplier Inv #', 'Date', 'Supplier', 'Subtotal', 'GST ITC', 'Total', 'Balance', 'Status'],
+          alignRightCols: [4, 5, 6, 7],
+          rows: purchaseBills.map((pb) => [
+            pb.bill_number,
+            pb.supplier_invoice_no || '-',
+            formatDate(pb.purchase_date),
+            pb.supplier_name,
+            money(pb.subtotal),
+            money(pb.tax_amount),
+            money(pb.total_amount),
+            pb.status === 'cancelled' ? money(0) : money(pb.balance_amount),
+            pb.status.toUpperCase(),
+          ]),
+        },
+      ],
+    });
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -280,6 +306,14 @@ export function PurchaseBillsPage() {
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              onClick={handlePrintPurchaseRegister}
+              disabled={purchaseBills.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-bold text-graphite hover:bg-sand/40 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Printer className="h-3.5 w-3.5" /> Print
+            </button>
           </div>
         }
       >

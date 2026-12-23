@@ -1,9 +1,10 @@
 import { lazy, Suspense, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowUpRight, Code2, Compass, ExternalLink, HelpCircle, Navigation, Table2 } from 'lucide-react';
+import { ArrowUpRight, Code2, Compass, ExternalLink, HelpCircle, Navigation, Printer, Table2 } from 'lucide-react';
 
 import { useAIGuide } from '../../contexts/AIGuideContext';
 import type { AIChatAction, AIChatClarification, AIChatGuide, AIChatResponse } from '../../types/api';
+import { printReportDocument } from '../../utils/printTable';
 import { isSafeHttpUrl, isSafeInternalPath } from '../../utils/sanitize';
 
 const LazyChartRenderer = lazy(() => import('./AIChartRenderer'));
@@ -288,6 +289,29 @@ export function AIResponseRenderer({
       ) : null}
 
       {response.actions?.length ? <ActionButtonsRenderer actions={response.actions} /> : null}
+      {response.type !== 'clarification' ? (
+        <div className="flex flex-wrap items-center gap-4 border-t border-slate-100 pt-3">
+          <button
+            type="button"
+            onClick={() =>
+              void printReportDocument({
+                title: response.title,
+                subtitle: response.summary || undefined,
+                kpis: response.cards?.map((c) => ({ label: c.label, value: formatValue(c.value) })),
+                text: response.type === 'text' || response.type === 'summary' ? displayText || undefined : undefined,
+                sections:
+                  response.columns?.length && response.rows?.length
+                    ? [{ headers: response.columns, rows: response.rows.map((row) => row.map(formatValue)) }]
+                    : [],
+              })
+            }
+            className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-400 transition hover:text-indigo-600"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            Print
+          </button>
+        </div>
+      ) : null}
       {response.sql ? <GeneratedSQL sql={response.sql} /> : null}
     </section>
   );

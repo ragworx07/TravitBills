@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, History, SlidersHorizontal } from 'lucide-react';
+import { ArrowDown, ArrowUp, History, Printer, SlidersHorizontal } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import { SectionCard } from '../components/SectionCard';
@@ -9,6 +9,7 @@ import { api } from '../services/api';
 import { hasPermission } from '../utils/access';
 import { getApiErrorMessage } from '../utils/errors';
 import { formatDate, localDateKey } from '../utils/format';
+import { printReportDocument } from '../utils/printTable';
 
 export function StockManagementPage() {
   const { user } = useAuth();
@@ -185,7 +186,37 @@ export function StockManagementPage() {
 
         {/* Low Stock Watch */}
         <div className="lg:col-span-7">
-          <SectionCard title={`Low & Out-of-Stock Watch (${lowStockList.length})`}>
+          <SectionCard
+            title={`Low & Out-of-Stock Watch (${lowStockList.length})`}
+            action={
+              <button
+                type="button"
+                disabled={lowStockList.length === 0}
+                onClick={() =>
+                  void printReportDocument({
+                    title: 'Low & Out-of-Stock Watch',
+                    subtitle: `${lowStockList.length} item(s)`,
+                    orientation: 'portrait',
+                    sections: [
+                      {
+                        headers: ['Product', 'Available', 'Reorder At', 'Status'],
+                        alignRightCols: [1, 2],
+                        rows: lowStockList.map((p) => [
+                          p.name,
+                          `${p.current_stock} ${p.unit}`,
+                          `${p.reorder_level} ${p.unit}`,
+                          p.current_stock <= 0 ? 'OUT OF STOCK' : 'LOW STOCK',
+                        ]),
+                      },
+                    ],
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-bold text-graphite hover:bg-sand/40 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Printer className="h-3.5 w-3.5" /> Print
+              </button>
+            }
+          >
             {lowStockList.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted">All active stocked items are above their reorder threshold.</p>
             ) : (
@@ -256,6 +287,35 @@ export function StockManagementPage() {
               <option value="sale_reversal">Sale Cancel Reversal (+)</option>
               <option value="purchase_reversal">Purchase Cancel Reversal (-)</option>
             </select>
+            <button
+              type="button"
+              disabled={movements.length === 0}
+              onClick={() =>
+                void printReportDocument({
+                  title: 'Stock Movement History',
+                  subtitle: `${movements.length} movement(s)`,
+                  sections: [
+                    {
+                      headers: ['Date', 'Product', 'Type', 'Ref #', 'Before', 'Change', 'After', 'Notes'],
+                      alignRightCols: [4, 5, 6],
+                      rows: movements.map((m) => [
+                        formatDate(m.movement_date),
+                        m.product_name || `#${m.product_id}`,
+                        m.movement_type.replace('_', ' ').toUpperCase(),
+                        m.reference_no || m.reference_type || '-',
+                        m.quantity_before,
+                        `${m.quantity_change >= 0 ? '+' : ''}${m.quantity_change} ${m.unit || ''}`.trim(),
+                        m.quantity_after,
+                        m.notes || '-',
+                      ]),
+                    },
+                  ],
+                })
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-bold text-graphite hover:bg-sand/40 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Printer className="h-3.5 w-3.5" /> Print
+            </button>
           </div>
         }
       >

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, Download, Pencil, Plus, Search, Trash2, Wallet, X } from 'lucide-react';
+import { Copy, Download, Pencil, Plus, Printer, Search, Trash2, Wallet, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
@@ -13,6 +13,7 @@ import { hasPermission } from '../utils/access';
 import { getApiErrorMessage } from '../utils/errors';
 import { downloadBlob } from '../utils/fileActions';
 import { formatDate, localDateKey } from '../utils/format';
+import { printReportDocument } from '../utils/printTable';
 
 const PAYMENT_MODES = ['Cash', 'UPI', 'Bank Transfer', 'Card', 'Cheque', 'Credit'];
 const GST_RATES = [5, 12, 18, 28];
@@ -267,6 +268,33 @@ export function ExpensesPage() {
     void downloadBlob(new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' }), name);
   }
 
+  function handlePrintExpenses() {
+    if (!expenses.length) return;
+    void printReportDocument({
+      title: 'Expenses Register',
+      subtitle: `Period: ${range.from || 'All'} to ${range.to || localDateKey()} · ${expenses.length} entry(ies)`,
+      sections: [
+        {
+          headers: ['Date', 'Expense', 'Category', 'Vendor', 'Mode', 'Amount', 'GST', 'Net Expense'],
+          alignRightCols: [5, 6, 7],
+          rows: expenses.map((e) => {
+            const credit = e.is_gst_eligible ? Number(e.gst_amount || 0) : 0;
+            return [
+              formatDate(e.date),
+              e.item_name,
+              e.category,
+              e.vendor_name || '-',
+              e.payment_mode || '-',
+              money(e.amount),
+              money(e.gst_amount),
+              money(e.amount - credit),
+            ];
+          }),
+        },
+      ],
+    });
+  }
+
   const total = summary?.total;
   const topCategories = (summary?.by_category ?? []).slice(0, 8);
   const maxCat = Math.max(1, ...topCategories.map((c) => c.amount));
@@ -287,6 +315,9 @@ export function ExpensesPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button type="button" className={btnOutline} onClick={handlePrintExpenses} disabled={!expenses.length}>
+            <Printer className="h-4 w-4" /> Print
+          </button>
           <button type="button" className={btnOutline} onClick={exportCsv} disabled={!expenses.length}>
             <Download className="h-4 w-4" /> Export CSV
           </button>

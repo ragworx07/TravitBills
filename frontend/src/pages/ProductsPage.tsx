@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Edit2, Plus, Power, Search, X } from 'lucide-react';
+import { Edit2, Plus, Power, Printer, Search, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import { SectionCard } from '../components/SectionCard';
@@ -9,6 +9,7 @@ import { api } from '../services/api';
 import type { Product } from '../types/api';
 import { hasPermission } from '../utils/access';
 import { getApiErrorMessage } from '../utils/errors';
+import { printReportDocument } from '../utils/printTable';
 
 function money(val: number | undefined | null) {
   return `₹${Number(val || 0).toLocaleString('en-IN', {
@@ -208,6 +209,37 @@ export function ProductsPage() {
               <option value="active">Active</option>
               <option value="inactive">Inactive</option>
             </select>
+            <button
+              type="button"
+              disabled={filtered.length === 0}
+              onClick={() =>
+                void printReportDocument({
+                  title: 'Products Catalog',
+                  subtitle: `${filtered.length} product(s)`,
+                  sections: [
+                    {
+                      headers: ['Product', 'SKU', 'Category', 'HSN', 'Purchase ₹', 'Selling ₹', 'GST %', 'Stock', 'Reorder', 'Status'],
+                      alignRightCols: [4, 5, 6, 7, 8],
+                      rows: filtered.map((p) => [
+                        p.name,
+                        p.sku || '-',
+                        p.category || '-',
+                        p.hsn_code || '-',
+                        money(p.purchase_price),
+                        money(p.selling_price),
+                        `${Number(p.tax_rate || 0)}%`,
+                        p.item_type === 'service' ? 'N/A' : `${p.current_stock} ${p.unit}`,
+                        p.item_type === 'service' ? '-' : `${p.reorder_level} ${p.unit}`,
+                        p.active ? 'ACTIVE' : 'INACTIVE',
+                      ]),
+                    },
+                  ],
+                })
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-bold text-graphite hover:bg-sand/40 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Printer className="h-3.5 w-3.5" /> Print
+            </button>
           </div>
         }
       >

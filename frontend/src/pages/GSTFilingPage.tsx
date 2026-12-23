@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Download, Info } from 'lucide-react';
+import { Download, Info, Printer } from 'lucide-react';
 import { useState } from 'react';
 
 import { SectionCard } from '../components/SectionCard';
@@ -8,6 +8,7 @@ import { api } from '../services/api';
 import { hasPermission } from '../utils/access';
 import { downloadBlob } from '../utils/fileActions';
 import { formatDate, localDateKey } from '../utils/format';
+import { printReportDocument } from '../utils/printTable';
 
 function money(val: number | undefined | null) {
   return `₹${Number(val || 0).toLocaleString('en-IN', {
@@ -57,6 +58,54 @@ export function GSTFilingPage() {
     void downloadBlob(blob, `gst-register-${dateFrom}-to-${dateTo}.csv`);
   }
 
+  function handlePrintGst() {
+    if (!gst) return;
+    void printReportDocument({
+      title: 'GST Filing Summary',
+      subtitle: `Period: ${dateFrom || 'Start'} to ${dateTo || 'Today'}`,
+      kpis: [
+        { label: 'GST Taxable Turnover', value: money(gst.gst_sales_taxable) },
+        { label: 'Outward GST Collected', value: money(gst.outward_total_tax) },
+        { label: 'Inward ITC (Pur + Exp)', value: money(gst.inward_total_itc) },
+        { label: 'Est. Net GST Payable', value: money(gst.net_gst_payable) },
+      ],
+      sections: [
+        {
+          heading: `HSN / SAC Summary (${gst.hsn_summary.length})`,
+          headers: ['HSN/SAC', 'Description', 'Qty', 'Taxable Value', 'CGST', 'SGST', 'IGST', 'Total Tax'],
+          alignRightCols: [2, 3, 4, 5, 6, 7],
+          rows: gst.hsn_summary.map((r) => [
+            r.hsn_code,
+            r.description,
+            r.quantity,
+            money(r.taxable_value),
+            money(r.cgst_amount),
+            money(r.sgst_amount),
+            money(r.igst_amount),
+            money(r.total_tax),
+          ]),
+        },
+        {
+          heading: `Sales Invoice Register (${gst.invoices.length})`,
+          headers: ['Invoice #', 'Date', 'Customer', 'GSTIN', 'Type', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total'],
+          alignRightCols: [5, 6, 7, 8, 9],
+          rows: gst.invoices.map((inv) => [
+            inv.bill_number,
+            formatDate(inv.bill_date),
+            inv.customer_name,
+            inv.party_gstin || '-',
+            inv.is_gst ? 'GST' : 'Non-GST',
+            money(inv.taxable_value),
+            money(inv.cgst_amount),
+            money(inv.sgst_amount),
+            money(inv.igst_amount),
+            money(inv.total_amount),
+          ]),
+        },
+      ],
+    });
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -81,6 +130,15 @@ export function GSTFilingPage() {
             onChange={(e) => setDateTo(e.target.value)}
             className="rounded-xl border border-line bg-white px-3 py-2 text-xs font-semibold"
           />
+          {gst && (
+            <button
+              type="button"
+              onClick={handlePrintGst}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-2 text-xs font-bold text-graphite hover:bg-sand/40"
+            >
+              <Printer className="h-3.5 w-3.5" /> Print
+            </button>
+          )}
           {canExport && gst && (
             <button
               type="button"

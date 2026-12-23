@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Printer } from 'lucide-react';
 import { useState } from 'react';
 
 import { SectionCard } from '../components/SectionCard';
 import { api } from '../services/api';
 import { localDateKey } from '../utils/format';
+import { printReportDocument } from '../utils/printTable';
 
 function money(val: number | undefined | null) {
   return `₹${Number(val || 0).toLocaleString('en-IN', {
@@ -25,6 +26,47 @@ export function ProfitLossPage() {
     queryKey: ['profit-loss', dateFrom, dateTo],
     queryFn: () => api.getProfitLoss({ date_from: dateFrom || undefined, date_to: dateTo || undefined }),
   });
+
+  function handlePrintPl() {
+    if (!pl) return;
+    void printReportDocument({
+      title: 'Profit & Loss Statement',
+      subtitle: `Period: ${dateFrom || 'Start'} to ${dateTo || 'Today'}`,
+      orientation: 'portrait',
+      kpis: [
+        { label: 'Net Revenue', value: money(pl.net_revenue) },
+        { label: 'COGS', value: money(pl.cogs) },
+        { label: 'Gross Profit', value: `${money(pl.gross_profit)} (${pl.gross_margin_pct}%)` },
+        { label: 'Net Profit', value: `${money(pl.net_profit)} (${pl.net_margin_pct}%)` },
+      ],
+      sections: [
+        {
+          heading: 'Income Statement Breakdown',
+          headers: ['Line Item', 'Amount'],
+          alignRightCols: [1],
+          rows: [
+            ['Gross Sales Revenue (Excl. GST)', money(pl.gross_sales_revenue)],
+            ['Less: Sales Returns / Credit Notes', `-${money(pl.sales_returns)}`],
+            ['Net Sales Revenue', money(pl.net_revenue)],
+            ['Less: Cost of Goods Sold (COGS)', `-${money(pl.cogs)}`],
+            ['Gross Profit', money(pl.gross_profit)],
+            ['Less: Operating Expenses', `-${money(pl.operating_expenses)}`],
+            ['Net Profit / (Loss)', money(pl.net_profit)],
+          ],
+        },
+        ...(pl.expense_breakdown?.length
+          ? [
+              {
+                heading: 'Operating Expense Categories',
+                headers: ['Category', 'Entries', 'GST ITC', 'Total Expense'],
+                alignRightCols: [1, 2, 3],
+                rows: pl.expense_breakdown.map((row) => [row.category, row.count, money(row.gst_itc), money(row.amount)]),
+              },
+            ]
+          : []),
+      ],
+    });
+  }
 
   return (
     <div className="space-y-6">
@@ -51,6 +93,15 @@ export function ProfitLossPage() {
             onChange={(e) => setDateTo(e.target.value)}
             className="rounded-xl border border-line bg-white px-3 py-2 text-xs font-semibold"
           />
+          {pl && (
+            <button
+              type="button"
+              onClick={handlePrintPl}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-2 text-xs font-bold text-graphite hover:bg-sand/40"
+            >
+              <Printer className="h-3.5 w-3.5" /> Print
+            </button>
+          )}
         </div>
       </div>
 

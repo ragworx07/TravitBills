@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Download } from 'lucide-react';
+import { Download, Printer } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import { SectionCard } from '../components/SectionCard';
@@ -8,6 +8,7 @@ import { api } from '../services/api';
 import { hasPermission } from '../utils/access';
 import { downloadBlob } from '../utils/fileActions';
 import { formatDate, localDateKey } from '../utils/format';
+import { printReportDocument } from '../utils/printTable';
 
 type ReportTab =
   | 'sales'
@@ -292,6 +293,15 @@ export function ReportsPage() {
     void downloadBlob(blob, `${activeTab}-report-${dateFrom}-to-${dateTo}.csv`);
   }
 
+  function handlePrintReport() {
+    const tabLabel = tabs.find((t) => t.key === activeTab)?.label ?? 'Report';
+    void printReportDocument({
+      title: `${tabLabel} Report`,
+      subtitle: `Period: ${dateFrom || 'Start'} to ${dateTo || 'Today'} · ${tableSpec.rows.length} row(s)`,
+      sections: [{ headers: tableSpec.headers, rows: tableSpec.rows }],
+    });
+  }
+
   const tabs: Array<{ key: ReportTab; label: string }> = [
     { key: 'sales', label: 'Sales' },
     { key: 'purchases', label: 'Purchases' },
@@ -330,6 +340,14 @@ export function ReportsPage() {
             onChange={(e) => setDateTo(e.target.value)}
             className="rounded-xl border border-line bg-white px-3 py-2 text-xs font-semibold"
           />
+          <button
+            type="button"
+            onClick={handlePrintReport}
+            disabled={tableSpec.rows.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-2 text-xs font-bold text-graphite hover:bg-sand/40 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Printer className="h-3.5 w-3.5" /> Print
+          </button>
           {canExport && (
             <button
               type="button"
