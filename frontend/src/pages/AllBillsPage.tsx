@@ -31,7 +31,9 @@ import { hasPermission } from '../utils/access';
 import { editBillPath, editBlockedReason } from '../utils/bills';
 import { canMakeChallan, challanFromBillPath } from '../utils/challans';
 import { getApiErrorMessage } from '../utils/errors';
+import { printHtmlDocument } from '../utils/fileActions';
 import { formatDate, localDateKey } from '../utils/format';
+import { escapeHtml } from '../utils/sanitize';
 
 function money(val: number | undefined | null) {
   return `₹${Number(val || 0).toLocaleString('en-IN', {
@@ -208,6 +210,80 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
     setPage(1);
   }
 
+  function handlePrintRegister() {
+    if (bills.length === 0) return;
+    const rowsHtml = bills
+      .map((bill) => {
+        const typeLabel = bill.doc_type === 'credit_note' ? 'Credit Note' : bill.is_gst ? 'GST' : 'Non-GST';
+        const balance = bill.status === 'cancelled' ? 0 : bill.balance_amount;
+        return `<tr>
+          <td><strong>${escapeHtml(bill.bill_number)}</strong></td>
+          <td>${escapeHtml(formatDate(bill.bill_date))}</td>
+          <td>${escapeHtml(bill.client_name)}${bill.party_gstin ? `<div class="sub">GSTIN: ${escapeHtml(bill.party_gstin)}</div>` : ''}</td>
+          <td>${escapeHtml(typeLabel)}</td>
+          <td class="num">${escapeHtml(money(bill.subtotal))}</td>
+          <td class="num">${escapeHtml(money(bill.tax_amount))}</td>
+          <td class="num"><strong>${escapeHtml(money(bill.total_amount))}</strong></td>
+          <td class="num">${escapeHtml(money(bill.paid_amount))}</td>
+          <td class="num">${escapeHtml(money(balance))}</td>
+          <td class="status">${escapeHtml(bill.status.toUpperCase())}</td>
+        </tr>`;
+      })
+      .join('');
+
+    const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>All Bills Register</title>
+  <style>
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { font-family: Inter, system-ui, -apple-system, sans-serif; color: #0f172a; margin: 18px; }
+    h1 { font-size: 18px; margin: 0 0 4px; color: #0f2147; }
+    .meta { font-size: 11px; color: #64748b; margin-bottom: 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .totals { font-size: 11px; font-weight: 700; display: flex; gap: 14px; }
+    table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+    th { background: #f1f5f9; color: #334155; text-align: left; padding: 6px 8px; border-bottom: 1.5px solid #cbd5e1; text-transform: uppercase; font-size: 9.5px; letter-spacing: 0.04em; }
+    td { padding: 6px 8px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+    .num { text-align: right; white-space: nowrap; }
+    .sub { font-size: 9px; color: #64748b; }
+    .status { font-weight: 700; font-size: 9.5px; }
+    @page { size: A4 landscape; margin: 10mm; }
+  </style>
+</head>
+<body>
+  <h1>All Bills Register</h1>
+  <div class="meta">
+    <span>Showing ${bills.length} of ${totalCount} invoice(s) (Page ${page} of ${totalPages})${dateFrom || dateTo ? ` &middot; Date: ${escapeHtml(dateFrom || 'Start')} to ${escapeHtml(dateTo || 'End')}` : ''}</span>
+    <span class="totals">
+      <span>Active Total: ${escapeHtml(money(pageTotals.billed))}</span>
+      <span>Paid: ${escapeHtml(money(pageTotals.paid))}</span>
+      <span>Balance: ${escapeHtml(money(pageTotals.balance))}</span>
+    </span>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Invoice #</th>
+        <th>Date</th>
+        <th>Customer</th>
+        <th>Type</th>
+        <th class="num">Taxable / Sub</th>
+        <th class="num">GST</th>
+        <th class="num">Total</th>
+        <th class="num">Paid</th>
+        <th class="num">Balance</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+</body>
+</html>`;
+
+    void printHtmlDocument(html);
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -235,13 +311,24 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
       <SectionCard
         title="Search & Filters"
         action={
-          <button
-            type="button"
-            onClick={clearFilters}
-            className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-bold text-graphite hover:bg-sand/40"
-          >
-            Reset Filters
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePrintRegister}
+              disabled={bills.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-bold text-graphite hover:bg-sand/40 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              Print
+            </button>
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-bold text-graphite hover:bg-sand/40"
+            >
+              Reset Filters
+            </button>
+          </div>
         }
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
