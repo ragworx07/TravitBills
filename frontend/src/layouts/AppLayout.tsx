@@ -6,6 +6,7 @@ import {
   Bell,
   Bot,
   ChevronDown,
+  ChevronUp,
   ClipboardList,
   DatabaseBackup,
   FilePlus2,
@@ -237,18 +238,47 @@ export function AppLayout() {
     setSearchFocused(false);
   }
 
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const activeItem = items.find((item) => {
+      if (item.path === '/billing' || item.path === '/inventory' || item.path === '/finance') {
+        return location.pathname === item.path;
+      }
+      return location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
+    });
+    if (activeItem) {
+      setOpenSections((prev) => (prev[activeItem.group] ? prev : { ...prev, [activeItem.group]: true }));
+    }
+  }, [items, location.pathname]);
+
+  const toggleSection = (key: string) => {
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
   const sidebar = (
-    <nav className="flex h-full min-h-0 flex-col bg-white">
+    <nav className="flex h-full min-h-0 flex-col bg-[#0A1933]">
       <div className="min-h-0 flex-1 overflow-y-auto py-3">
         {NAV_SECTIONS.map(({ title, key }) => {
           const sectionItems = items.filter((i) => i.group === key);
           if (sectionItems.length === 0) return null;
+          const isOpen = Boolean(openSections[key]);
           return (
             <div key={key} className="mb-3">
-              <p className="px-5 pb-1.5 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#7A8699]">
-                {title}
-              </p>
-              {sectionItems.map((item) => {
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() => toggleSection(key)}
+                className="flex w-full items-center justify-between px-5 pb-1.5 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#8BA3C7] transition-colors hover:text-white"
+              >
+                <span>{title}</span>
+                {isOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                )}
+              </button>
+              {isOpen && sectionItems.map((item) => {
                 const Icon = ITEM_ICONS[item.path] || Settings;
                 const active = isNavItemActive(item.path);
                 return (
@@ -259,11 +289,11 @@ export function AppLayout() {
                     className={clsx(
                       'relative flex items-center gap-3 px-5 py-[9px] text-[13px] transition-colors',
                       active
-                        ? 'bg-[#EEF0F5] font-semibold text-[#0F2147] before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-[#0F2147]'
-                        : 'text-[#334155] hover:bg-[#F5F7FA] hover:text-[#0F172A]',
+                        ? 'bg-white/10 font-semibold text-white before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-[#60A5FA]'
+                        : 'text-[#CBD7E8] hover:bg-white/[0.06] hover:text-white',
                     )}
                   >
-                    <Icon className={clsx('h-4 w-4 shrink-0', active ? 'text-[#0F2147]' : 'text-[#64748B]')} />
+                    <Icon className={clsx('h-4 w-4 shrink-0', active ? 'text-white' : 'text-[#8BA3C7]')} />
                     <span className="truncate">{item.label === 'General Billing' ? 'Sales Invoice' : item.label}</span>
                   </NavLink>
                 );
@@ -272,8 +302,8 @@ export function AppLayout() {
           );
         })}
       </div>
-      <div className="border-t border-[#E3E8EF] px-5 py-3 text-[11px] text-[#7A8699]">
-        <p className="truncate font-semibold text-[#334155]">{user?.name || 'User'}</p>
+      <div className="border-t border-white/10 px-5 py-3 text-[11px] text-[#8BA3C7]">
+        <p className="truncate font-semibold text-white">{user?.name || 'User'}</p>
         <p className="truncate">{roleDisplayName(user?.role)}</p>
       </div>
     </nav>
@@ -457,7 +487,7 @@ export function AppLayout() {
 
       <div className="flex min-h-0 flex-1">
         {/* ---------- Sidebar ---------- */}
-        <aside className="hidden w-[232px] shrink-0 border-r border-[#E3E8EF] lg:block">{sidebar}</aside>
+        <aside className="hidden w-[232px] shrink-0 border-r border-[#162D54] lg:block">{sidebar}</aside>
 
         {mobileMenuOpen && (
           <div className="fixed inset-0 z-50 flex lg:hidden">
