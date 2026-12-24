@@ -45,6 +45,8 @@ const MIN_DENSITY_LONG = 0.92;
 const MIN_DENSITY_SMALL_PAPER = 0.86;
 
 interface Fit {
+  /** The layout width these were measured for. */
+  width: number;
   items: Columns;
   tax: Columns | null;
   /** The tax table fits beside the totals box. */
@@ -107,12 +109,15 @@ export const SheetInvoice = memo(function SheetInvoice({ model, paper, copies }:
   const zoom = paper.zoom ?? 1;
 
   // Below 1 the page is laid out wider and drawn smaller, to save a nearly empty last sheet.
-  const [density, setDensity] = useState(1);
+  // Boxes may rearrange at a smaller size, so a size that only might save the sheet is tried, and
+  // given up when the invoice still takes `trialOf` pages.
+  const [size, setSize] = useState<{ density: number; trialOf?: number; failed?: boolean }>({ density: 1 });
+  const { density } = size;
   const [laidOut, setLaidOut] = useState(m);
   if (laidOut !== m) {
     // Another bill, or a change to this one: start again at full size.
     setLaidOut(m);
-    setDensity(1);
+    setSize({ density: 1 });
   }
   const fullWidth = (paper.width - paper.side * 2) / zoom;
   const width = fullWidth / density;
@@ -345,6 +350,7 @@ export const SheetInvoice = memo(function SheetInvoice({ model, paper, copies }:
     const besideRoom = width - TOTALS_GAP - totals;
     const beside = !taxProbe || (taxProbe.getBoundingClientRect().width * MIN_TAX_SCALE <= besideRoom && m.hsnRows.length <= MAX_TAX_ROWS_BESIDE);
     const next: Fit = {
+      width,
       // Two pixels less, for the table's own frame.
       items: fitColumns(itemsProbe, width - 2, ITEM_FONT, 1),
       tax: taxProbe && fitColumns(taxProbe, (beside ? besideRoom : width) - 2, TAX_FONT, null),
@@ -356,7 +362,7 @@ export const SheetInvoice = memo(function SheetInvoice({ model, paper, copies }:
 
   useLayoutEffect(() => {
     const root = measureRef.current;
-    if (!root || !root.offsetWidth || !fit) return;
+    if (!root || !root.offsetWidth || fit?.width !== width) return;
     const height = (selector: string) => root.querySelector(selector)?.getBoundingClientRect().height ?? 0;
     const heights = new Map<string | undefined, number>();
     for (const element of root.querySelectorAll<HTMLElement>('[data-unit]')) heights.set(element.dataset.unit, element.getBoundingClientRect().height);
@@ -377,13 +383,23 @@ export const SheetInvoice = memo(function SheetInvoice({ model, paper, copies }:
       });
 
     const next = attempt(density);
-    if (density === 1 && next.length > 1) {
+    if (size.trialOf && next.length >= size.trialOf) {
+      setSize({ density: 1, failed: true });
+      return;
+    }
+    if (density === 1 && !size.failed && next.length > 1) {
       const smallest = next.length > 2 ? MIN_DENSITY_LONG : zoom < 1 ? MIN_DENSITY_SMALL_PAPER : MIN_DENSITY;
-      for (let scale = 0.98; scale >= smallest; scale -= 0.02) {
-        if (attempt(scale).length < next.length) {
-          setDensity(Number(scale.toFixed(2)));
+      // The fewest sheets possible, at the largest size that gives them.
+      const fewest = attempt(smallest).length;
+      for (let scale = 0.98; fewest < next.length && scale > smallest - 0.01; scale -= 0.02) {
+        if (attempt(scale).length === fewest) {
+          setSize({ density: Number(scale.toFixed(2)) });
           return;
         }
+      }
+      if (next.length === 2) {
+        setSize({ density: smallest, trialOf: next.length });
+        return;
       }
     }
     if (JSON.stringify(next) !== JSON.stringify(pages)) setPages(next);
@@ -394,7 +410,7 @@ export const SheetInvoice = memo(function SheetInvoice({ model, paper, copies }:
     let live = true;
     void loadInvoiceFonts().then(() => {
       if (!live) return;
-      setDensity(1);
+      setSize({ density: 1 });
       remeasure();
     });
     const root = measureRef.current;

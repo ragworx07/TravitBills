@@ -865,6 +865,8 @@ export function GeneralBillingPage({
     }
     resetEntry();
     itemInputRef.current?.focus();
+    // Ready for the next item, without the list covering the line just added.
+    setEntryOpen(false);
   }
 
   function onItemKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -2007,6 +2009,7 @@ export function GeneralBillingPage({
                 maxLength={MAX_DESCRIPTION}
                 value={entryQuery}
                 onFocus={() => setEntryOpen(true)}
+                onClick={() => setEntryOpen(true)}
                 onBlur={() => window.setTimeout(() => setEntryOpen(false), 160)}
                 onChange={(e) => {
                   setEntryQuery(e.target.value);
