@@ -30,7 +30,7 @@ import {
 
 /** Space left and right inside the boxes of a grid, in pixels. */
 const CELL_SIDE = 12;
-/** Layout widths in pixels: below the first empty boxes are left out, above the second the details fit on one line. */
+/** Layout widths in pixels: below the first the boxes are tighter and empty ones left out, above the second the details fit on one line. */
 const NARROW_SHEET = 700;
 const WIDE_SHEET = 900;
 
@@ -88,15 +88,15 @@ function AddressLines({ text }: { text: string }) {
 }
 
 /** One box of a details grid: a small label over its value. The last box of a short line fills it. */
-function GridCell({ label, perRow, first, last, size = 13.9, children }: { label: string; perRow: number; first: boolean; last: boolean; size?: number; children: ReactNode }) {
+function GridCell({ label, perRow, first, last, narrow, size = 13.9, children }: { label: string; perRow: number; first: boolean; last: boolean; narrow: boolean; size?: number; children: ReactNode }) {
   return (
     <div
       style={{
         ...(last ? { flex: '1 1 0' } : { width: `${100 / perRow}%`, flexShrink: 0 }),
         boxSizing: 'border-box',
         minWidth: 0,
-        minHeight: '40px',
-        padding: `4px ${CELL_SIDE}px 3px`,
+        minHeight: narrow ? 0 : '40px',
+        padding: narrow ? `2px ${CELL_SIDE}px` : `4px ${CELL_SIDE}px 3px`,
         borderLeft: first ? 0 : HAIR,
       }}
     >
@@ -112,6 +112,7 @@ function GridCell({ label, perRow, first, last, size = 13.9, children }: { label
  */
 function Letterhead({ m, wide }: { m: InvoiceModel; wide: number }) {
   const { org } = m;
+  const narrow = wide < NARROW_SHEET;
   const nameSize = m.orgUpper.length <= 16 ? 31 : m.orgUpper.length <= 26 ? 23 : 18;
   const tagline = org?.tagline || (org?.trade_name !== m.orgName && org?.trade_name);
   const facts = (
@@ -130,15 +131,15 @@ function Letterhead({ m, wide }: { m: InvoiceModel; wide: number }) {
   const factSize = Math.max(10.5, Math.min(13.9, (wide / perRow - CELL_SIDE * 2) / (longest * 0.59)));
   return (
     <div style={{ border: FRAME, borderTop: `2px solid ${NAVY}` }}>
-      <div style={{ display: 'flex', minHeight: '104px' }}>
+      <div style={{ display: 'flex', minHeight: narrow ? '84px' : '104px' }}>
         <div style={{ width: `${100 / 3}%`, boxSizing: 'border-box', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <InvoiceLogo model={m} width={170} height={92} tone="colour" />
+          <InvoiceLogo model={m} width={narrow ? 140 : 170} height={narrow ? 76 : 92} tone="colour" />
         </div>
         <div
           style={{
             flex: '1 1 0',
             minWidth: 0,
-            padding: `8px ${CELL_SIDE}px`,
+            padding: `${narrow ? 5 : 8}px ${CELL_SIDE}px`,
             borderLeft: HAIR,
             display: 'flex',
             flexDirection: 'column',
@@ -162,7 +163,7 @@ function Letterhead({ m, wide }: { m: InvoiceModel; wide: number }) {
         return (
           <div key={r} style={{ display: 'flex', borderTop: HAIR }}>
             {row.map(([label, value], c) => (
-              <GridCell key={label} label={label} perRow={perRow} first={c === 0} last={c === row.length - 1} size={factSize}>
+              <GridCell key={label} label={label} perRow={perRow} narrow={narrow} first={c === 0} last={c === row.length - 1} size={factSize}>
                 {value}
               </GridCell>
             ))}
@@ -190,7 +191,7 @@ function Details({ m, perRow, narrow }: { m: InvoiceModel; perRow: number; narro
         {rows.map((row, r) => (
           <div key={r} style={{ display: 'flex', borderTop: r ? HAIR : 0 }}>
             {row.map((cell, c) => (
-              <GridCell key={cell.label} label={cell.label} perRow={perRow} first={c === 0} last={c === row.length - 1} size={cell.label === 'IRN' ? 11 : undefined}>
+              <GridCell key={cell.label} label={cell.label} perRow={perRow} narrow={narrow} first={c === 0} last={c === row.length - 1} size={cell.label === 'IRN' ? 11 : undefined}>
                 {cell.value}
               </GridCell>
             ))}
