@@ -309,23 +309,41 @@ export function WordsBox({ m }: { m: InvoiceModel }) {
 
 /** Bank accounts and UPI, terms, and the place to sign. Long terms are printed elsewhere. */
 export function PaymentBox({ m, terms }: { m: InvoiceModel; terms: ReactNode }) {
-  const extra: CSSProperties = { borderTop: HAIR, marginTop: '4px', paddingTop: '4px' };
+  const holder: [string, ReactNode] = ['A/c Name', <Strong>{m.orgUpper}</Strong>];
+  // Two accounts share the height of the box equally, with their rows spread over it up to a limit.
+  // One account alone keeps its rows together at the top, like the terms beside it.
+  const bankRowsBox: CSSProperties = {
+    flex: '1 1 auto',
+    maxHeight: '88px',
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: m.accounts.length > 1 ? 'space-between' : 'flex-start',
+  };
   return (
     <div style={{ display: 'flex', border: FRAME, fontSize: '12.3px', lineHeight: '16.5px' }}>
       {m.hasBank && (
-        <div style={{ borderRight: FRAME, ...(terms ? { width: '45.5%', flexShrink: 0 } : { flex: '1 1 0', minWidth: 0 }) }}>
+        <div style={{ borderRight: FRAME, display: 'flex', flexDirection: 'column', ...(terms ? { width: '45.5%', flexShrink: 0 } : { flex: '1 1 0', minWidth: 0 }) }}>
           <div style={barTitle}>BANK DETAILS</div>
-          <div style={{ display: 'flex', gap: '8px', padding: '6px 12px' }}>
-            <div style={{ flex: '1 1 0', minWidth: 0 }}>
-              <DetailRows rows={[['A/c Name', <Strong>{m.orgUpper}</Strong>]]} />
+          <div style={{ flex: '1 1 auto', display: 'flex', alignItems: 'stretch' }}>
+            <div style={{ flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column' }}>
               {m.accounts.map((account, i) => (
-                <div key={i} style={i ? extra : undefined}>
-                  <DetailRows rows={bankRows(account)} />
+                <div key={i} style={{ flex: '1 1 0', padding: '6px 12px', display: 'flex', flexDirection: 'column', ...(i ? { borderTop: HAIR } : null) }}>
+                  <div style={bankRowsBox}>
+                    <DetailRows rows={[holder, ...bankRows(account)]} />
+                  </div>
                 </div>
               ))}
-              {m.org?.upi_id && <DetailRows rows={[['UPI', m.org.upi_id]]} />}
+              {m.org?.upi_id && (
+                <div style={{ padding: '6px 12px', ...(m.accounts.length ? { borderTop: HAIR } : null) }}>
+                  <DetailRows rows={[...(m.accounts.length ? [] : [holder]), ['UPI', m.org.upi_id]]} />
+                </div>
+              )}
             </div>
-            {m.upiText && <QrSlot text={m.upiText} level="M" size={70} alt="UPI payment QR code" caption="Scan to pay" />}
+            {m.upiText && (
+              <div style={{ display: 'flex', alignItems: 'center', padding: '6px 12px 6px 0' }}>
+                <QrSlot text={m.upiText} level="M" size={70} alt="UPI payment QR code" caption="Scan to pay" />
+              </div>
+            )}
           </div>
         </div>
       )}
