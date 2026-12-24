@@ -30,7 +30,7 @@ import {
 
 /** Width of the logo box in the letterhead. */
 const LETTERHEAD_SIDE = 195;
-const LETTERHEAD_HEIGHT = 139;
+const LETTERHEAD_HEIGHT = 128;
 
 const pieces = (parts: (string | null | undefined | false)[]) => parts.filter(Boolean) as string[];
 
@@ -68,67 +68,70 @@ function TitleRow({ m, copy }: { m: InvoiceModel; copy: InvoiceCopy | null }) {
   );
 }
 
-/** One line of the letterhead: bold names, each followed by its value. Blank ones are left out. */
-function FactLine({ facts }: { facts: [string, string | null | undefined | false][] }) {
-  const shown = facts.filter(([, value]) => value);
-  if (!shown.length) return null;
+/** An address that only breaks after a comma, so "Naduvaneri (PO)" stays on one line. */
+function AddressLines({ text }: { text: string }) {
+  const parts = text.split(', ');
   return (
-    <div>
-      {shown.map(([name, value], i) => (
-        <span key={name}>
-          {i > 0 && ' · '}
-          <Strong>{name}</Strong> {value}
+    <div style={{ textWrap: 'balance', lineHeight: 1.35 }}>
+      {parts.map((part, i) => (
+        <span key={i}>
+          <span style={part.length <= 32 ? { whiteSpace: 'nowrap' } : undefined}>
+            {part}
+            {i < parts.length - 1 && ','}
+          </span>{' '}
         </span>
       ))}
     </div>
   );
 }
 
-/** Logo and company. */
+/** Logo, then the company: its name across the top, the address and the registration and contact details below. */
 function Letterhead({ m }: { m: InvoiceModel }) {
   const { org } = m;
-  const side: CSSProperties = { width: `${LETTERHEAD_SIDE}px`, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' };
-  const nameSize = m.orgUpper.length <= 16 ? 28.7 : m.orgUpper.length <= 26 ? 22 : 18;
+  const nameSize = m.orgUpper.length <= 16 ? 30 : m.orgUpper.length <= 26 ? 23 : 18;
   const tagline = org?.tagline || (org?.trade_name !== m.orgName && org?.trade_name);
+  const facts = (
+    [
+      ['GSTIN', m.isGst && <Strong>{org?.gstin || 'Not configured'}</Strong>],
+      ['PAN', org?.pan],
+      ['CIN/Udyam', org?.registration_no],
+      ['Phone', org?.phone],
+      ['Email', org?.email],
+      ['Website', org?.website],
+    ] as [string, ReactNode][]
+  ).filter(([, value]) => value);
   return (
-    <div style={{ display: 'flex', minHeight: `${LETTERHEAD_HEIGHT + 3}px`, border: FRAME, borderTop: `2px solid ${NAVY}` }}>
-      <div style={{ ...side, borderRight: FRAME }}>
-        <InvoiceLogo model={m} width={152} height={118} tone="colour" />
+    <div style={{ display: 'flex', minHeight: `${LETTERHEAD_HEIGHT}px`, border: FRAME, borderTop: `2px solid ${NAVY}` }}>
+      <div style={{ width: `${LETTERHEAD_SIDE}px`, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRight: FRAME }}>
+        <InvoiceLogo model={m} width={164} height={108} tone="colour" />
       </div>
       <div
         style={{
           flex: '1 1 0',
           minWidth: 0,
-          padding: '9px 8px',
+          padding: '10px 14px 11px 16px',
           display: 'flex',
           flexDirection: 'column',
-          alignItems: 'center',
           justifyContent: 'center',
-          textAlign: 'center',
-          fontSize: '12.8px',
-          lineHeight: '18px',
+          fontSize: '12px',
+          lineHeight: '17px',
           overflowWrap: 'anywhere',
         }}
       >
-        <div style={{ fontFamily: NAME_FONT, fontWeight: 700, fontSize: `${nameSize}px`, letterSpacing: '0.5px', lineHeight: 1.2, color: NAVY, marginBottom: '4px' }}>
-          {m.orgUpper}
+        <div style={{ fontFamily: NAME_FONT, fontWeight: 700, fontSize: `${nameSize}px`, letterSpacing: '0.8px', lineHeight: 1.15, color: NAVY }}>{m.orgUpper}</div>
+        {tagline && <div style={{ color: MUTED, fontSize: '11.5px', lineHeight: '15px', marginTop: '2px' }}>{tagline}</div>}
+        <div style={{ borderTop: HAIR, marginTop: '7px', paddingTop: '8px', display: 'flex', gap: '14px', alignItems: 'flex-start' }}>
+          {m.orgAddress && (
+            <div style={{ flex: '1 1 0', minWidth: 0 }}>
+              <AddressLines text={m.orgAddress} />
+            </div>
+          )}
+          {facts.length > 0 && (
+            <div style={{ flex: '0 1 auto', maxWidth: m.orgAddress ? '56%' : undefined, minWidth: 0 }}>
+              <DetailRows rows={facts} labelWidth={org?.registration_no ? 70 : 44} />
+            </div>
+          )}
         </div>
-        {tagline && <div style={{ color: MUTED, fontSize: '11.5px', lineHeight: '15px' }}>{tagline}</div>}
-        {m.orgAddress && <div style={{ textWrap: 'balance' }}>{m.orgAddress}</div>}
-        <FactLine
-          facts={[
-            ['GSTIN', m.isGst && (org?.gstin || 'Not configured')],
-            ['PAN', org?.pan],
-            ['CIN/Udyam', org?.registration_no],
-          ]}
-        />
-        <FactLine facts={[['Tel', org?.phone]]} />
-        <FactLine
-          facts={[
-            ['Email', org?.email],
-            ['Web', org?.website],
-          ]}
-        />
       </div>
     </div>
   );
