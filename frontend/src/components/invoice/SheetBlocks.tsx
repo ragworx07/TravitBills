@@ -289,9 +289,23 @@ export function TotalsBox({ m }: { m: InvoiceModel }) {
       {m.isGst && row('SGST / UTGST', money(m.sgst))}
       {m.isGst && row('IGST', money(m.igst))}
       {row('Round Off', signedMoney(m.roundOff))}
-      <div style={{ background: SHADE_STRONG, borderTop: `1px solid ${NAVY}`, marginTop: '-1px', padding: '7px 12px 6px', color: NAVY }}>
-        <div style={{ ...sectionTitle, whiteSpace: 'nowrap' }}>{`${m.docWord === 'Credit Note' ? 'NOTE' : m.docWord.toUpperCase()} TOTAL (₹)`}</div>
-        <div style={{ ...NUM, fontWeight: 700, fontSize: '21.3px', lineHeight: '26px' }}>{money(m.total)}</div>
+      {/* One line, on the same left and right edges as the rows above. The box widens for a very large total. */}
+      <div
+        style={{
+          background: SHADE_STRONG,
+          borderTop: `1px solid ${NAVY}`,
+          marginTop: '-1px',
+          padding: '9px 12px',
+          color: NAVY,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '14px',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        <span style={{ ...sectionTitle, fontSize: '12px', lineHeight: '24px' }}>{`${m.docWord === 'Credit Note' ? 'NOTE' : m.docWord.toUpperCase()} TOTAL`}</span>
+        <span style={{ ...NUM, fontWeight: 700, fontSize: '19px', lineHeight: '24px' }}>₹ {money(m.total)}</span>
       </div>
       {m.paid > 0 && <div style={{ borderTop: HAIR_LIGHT }}>{row('Amount Received', money(m.paid))}</div>}
       {m.paid > 0 && <div style={{ marginBottom: '-1px' }}>{row('Balance Due', money(m.balance), true)}</div>}
