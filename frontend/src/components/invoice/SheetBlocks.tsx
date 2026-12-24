@@ -26,11 +26,14 @@ import {
   WRITE_LINE,
 } from './parts';
 
-/* The boxes of the A4 invoice, in the order they are printed. Sizes follow the invoice template. */
+/* The boxes of the A4 and A5 invoice, in the order they are printed. Sizes follow the invoice template. */
 
 /** Width of the logo box in the letterhead. */
 const LETTERHEAD_SIDE = 195;
 const LETTERHEAD_HEIGHT = 128;
+/** Layout widths in pixels: below the first the logo box is narrower, above the second the details fit on one line. */
+const NARROW_SHEET = 700;
+const WIDE_SHEET = 900;
 
 const pieces = (parts: (string | null | undefined | false)[]) => parts.filter(Boolean) as string[];
 
@@ -86,7 +89,7 @@ function AddressLines({ text }: { text: string }) {
 }
 
 /** Logo, then the company: its name across the top, the address and the registration and contact details below. */
-function Letterhead({ m }: { m: InvoiceModel }) {
+function Letterhead({ m, narrow }: { m: InvoiceModel; narrow: boolean }) {
   const { org } = m;
   const nameSize = m.orgUpper.length <= 16 ? 30 : m.orgUpper.length <= 26 ? 23 : 18;
   const tagline = org?.tagline || (org?.trade_name !== m.orgName && org?.trade_name);
@@ -102,8 +105,8 @@ function Letterhead({ m }: { m: InvoiceModel }) {
   ).filter(([, value]) => value);
   return (
     <div style={{ display: 'flex', minHeight: `${LETTERHEAD_HEIGHT}px`, border: FRAME, borderTop: `2px solid ${NAVY}` }}>
-      <div style={{ width: `${LETTERHEAD_SIDE}px`, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRight: FRAME }}>
-        <InvoiceLogo model={m} width={164} height={108} tone="colour" />
+      <div style={{ width: `${narrow ? 146 : LETTERHEAD_SIDE}px`, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRight: FRAME }}>
+        <InvoiceLogo model={m} width={narrow ? 126 : 164} height={108} tone="colour" />
       </div>
       <div
         style={{
@@ -138,9 +141,11 @@ function Letterhead({ m }: { m: InvoiceModel }) {
 }
 
 /** Invoice and transport details, `perRow` to a line. The last cell of a short line fills it. */
-function Details({ m, perRow }: { m: InvoiceModel; perRow: number }) {
+function Details({ m, perRow, narrow }: { m: InvoiceModel; perRow: number; narrow: boolean }) {
   const rows: DetailCell[][] = [];
   for (const row of m.cellRows) {
+    // Small paper has no room for a line of empty boxes to write in.
+    if (narrow && !row.some((cell) => cell.value)) continue;
     const before = rows[rows.length - 1];
     if (before && row[0].label !== 'IRN' && before[0].label !== 'IRN' && before.length + row.length <= perRow) before.push(...row);
     else rows.push([...row]);
@@ -215,14 +220,14 @@ function PartyBox({ m, title, party, edge }: { m: InvoiceModel; title: string; p
 }
 
 /** Top of page 1. */
-export function Heading({ m, copy, landscape }: { m: InvoiceModel; copy: InvoiceCopy | null; landscape: boolean }) {
+export function Heading({ m, copy, wide }: { m: InvoiceModel; copy: InvoiceCopy | null; /** Width of the page inside its edges. */ wide: number }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: `${GAP}px`, paddingBottom: `${GAP}px` }}>
       <div>
         <TitleRow m={m} copy={copy} />
-        <Letterhead m={m} />
+        <Letterhead m={m} narrow={wide < NARROW_SHEET} />
       </div>
-      <Details m={m} perRow={landscape ? 6 : 3} />
+      <Details m={m} perRow={wide > WIDE_SHEET ? 6 : 3} narrow={wide < NARROW_SHEET} />
       <div style={{ display: 'flex', border: FRAME }}>
         <PartyBox m={m} title="BILLED TO" party={m.billTo} edge={false} />
         <PartyBox m={m} title="SHIPPED TO" party={m.shipTo} edge />
@@ -317,6 +322,8 @@ export function PaymentBox({ m, terms }: { m: InvoiceModel; terms: ReactNode }) 
   // One account alone keeps its rows together at the top, like the terms beside it.
   const bankRowsBox: CSSProperties = {
     flex: '1 1 auto',
+    // The minimum wins over the limit when a long name or branch wraps.
+    minHeight: 'max-content',
     maxHeight: '88px',
     display: 'flex',
     flexDirection: 'column',

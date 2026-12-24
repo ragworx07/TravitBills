@@ -912,6 +912,127 @@ dialog::backdrop {
   }
 }
 
+/* The item lines of the billing screen. Where the table does not fit, on a phone, a tablet or beside
+   the live preview, each line becomes a card with its own labels instead of scrolling sideways. */
+.invoice-lines {
+  container: invoice-lines / inline-size;
+}
+
+@container invoice-lines (max-width: 860px) {
+  .invoice-lines > table {
+    display: block;
+    min-width: 0;
+  }
+
+  .invoice-lines thead {
+    display: none;
+  }
+
+  .invoice-lines tbody,
+  .invoice-lines tfoot {
+    display: block;
+  }
+
+  .invoice-lines tbody tr,
+  .invoice-lines tfoot tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding: 10px 14px;
+    border-bottom: 1px solid #e1e6ee;
+  }
+
+  html .invoice-lines table tr > td {
+    display: block;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .invoice-lines tbody tr > td[data-cell='number'] {
+    grid-column: 1;
+    font-weight: 600;
+    align-self: center;
+  }
+
+  .invoice-lines tbody tr > td[data-cell='number']::before {
+    content: 'Item ';
+  }
+
+  html .invoice-lines table tr > td[data-cell='remove'] {
+    grid-column: 3;
+    grid-row: 1;
+    text-align: right;
+  }
+
+  .invoice-lines tbody tr > td[data-cell='description'],
+  .invoice-lines tbody tr > td[data-cell='empty'],
+  .invoice-lines tfoot tr > td[data-cell='total'] {
+    grid-column: 1 / -1;
+  }
+
+  html .invoice-lines table tr > td[data-cell='empty'] {
+    padding: 14px 0;
+    text-align: center;
+  }
+
+  .invoice-lines td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 16px;
+  }
+
+  .invoice-lines tbody td:is([data-label='Taxable'], [data-label='GST'], [data-label='Amount']) {
+    line-height: 36px;
+  }
+
+  .invoice-lines tfoot td:empty {
+    display: none !important;
+  }
+
+  .invoice-lines tbody :is(input, select, textarea) {
+    min-height: 36px;
+    border-color: #cbd3df;
+    background-color: #fff;
+    text-align: left;
+  }
+
+  .invoice-lines tbody td[data-cell='remove'] button {
+    padding: 9px;
+  }
+}
+
+/* With some more room, a card is two lines: the description, then all its figures. */
+@container invoice-lines (min-width: 640px) and (max-width: 860px) {
+  .invoice-lines tfoot tr {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .invoice-lines tbody tr {
+    grid-template-columns: 0.9fr 0.8fr 0.7fr 1.1fr 0.7fr 1.2fr 0.8fr 1.1fr 1.3fr;
+    gap: 6px 10px;
+    padding: 8px 14px;
+  }
+
+  .invoice-lines tbody tr > td[data-cell='description'] {
+    grid-column: 2 / 9;
+    grid-row: 1;
+  }
+
+  html .invoice-lines table tr > td[data-cell='remove'] {
+    grid-column: 9;
+  }
+
+  .invoice-lines tfoot tr > td[data-cell='total'] {
+    grid-column: 1;
+    align-self: center;
+  }
+}
+
 @media print {
   @page {
     size: A4 portrait;
