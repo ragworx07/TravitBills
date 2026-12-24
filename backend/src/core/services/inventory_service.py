@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date
 from decimal import Decimal
 from fastapi import HTTPException, status
@@ -18,6 +19,25 @@ def allow_negative_stock(db: Session) -> bool:
     return False
 
 
+def lock_products(db: Session, product_ids: Iterable[int]) -> dict[int, MaterialMaster]:
+    """Locks all products of a document in one query, with their latest stock.
+
+    Always in the same order, so two documents saved at once cannot wait on each other's products.
+    """
+    ids = sorted(set(product_ids))
+    if not ids:
+        return {}
+    rows = (
+        db.query(MaterialMaster)
+        .filter(MaterialMaster.id.in_(ids))
+        .order_by(MaterialMaster.id)
+        .with_for_update()
+        .populate_existing()
+        .all()
+    )
+    return {product.id: product for product in rows}
+
+
 def apply_stock_movement(
     db: Session,
     *,
@@ -32,18 +52,18 @@ def apply_stock_movement(
     notes: str | None = None,
     created_by_id: int | None = None,
     allow_neg: bool | None = None,
+    locked: dict[int, MaterialMaster] | None = None,
 ) -> StockMovement | None:
-    """Lock the product row, validate negative-stock policy, mutate stock, and record StockMovement."""
+    """Lock the product row, validate negative-stock policy, mutate stock, and record StockMovement.
+
+    A document with many lines passes `locked`, from `lock_products`. Its changes are then written
+    together at the next flush or commit instead of one line at a time.
+    """
     delta = q3(to_decimal(quantity_change))
     if delta == Decimal("0"):
         return None
 
-    product = (
-        db.query(MaterialMaster)
-        .filter(MaterialMaster.id == product_id)
-        .with_for_update()
-        .first()
-    )
+    product = (lock_products(db, [product_id]) if locked is None else locked).get(product_id)
     if not product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Product #{product_id} not found")
 
@@ -81,7 +101,8 @@ def apply_stock_movement(
         created_by_id=created_by_id,
     )
     db.add(movement)
-    db.flush()
+    if locked is None:
+        db.flush()
     return movement
 
 
@@ -117,6 +138,8 @@ def reverse_stock_movements_for_reference(
         prev_delta, _ = net_by_product.get(mov.product_id, (Decimal("0"), cost))
         net_by_product[mov.product_id] = (prev_delta + delta, cost)
 
+    locked = lock_products(db, (product_id for product_id, (net_delta, _) in net_by_product.items() if net_delta))
+    allow_neg = allow_negative_stock(db)
     for product_id, (net_delta, cost) in net_by_product.items():
         if net_delta == Decimal("0"):
             continue
@@ -132,4 +155,6 @@ def reverse_stock_movements_for_reference(
             reference_no=reference_no,
             notes=notes or f"Stock reversal for {reference_no}",
             created_by_id=created_by_id,
+            allow_neg=allow_neg,
+            locked=locked,
         )

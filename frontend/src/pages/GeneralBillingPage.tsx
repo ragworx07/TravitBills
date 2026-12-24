@@ -1389,6 +1389,7 @@ export function GeneralBillingPage({
 
   /** The live preview follows every change, a moment behind so typing stays quick. */
   const showLive = livePreview && active;
+  const liveCopies = useMemo(() => (copies.length ? copies.slice(0, 1) : undefined), [copies]);
   const liveBill = useDeferredValue(
     useMemo(
       () => (showLive && lines.length > 0 ? buildPreviewBill() : null),
@@ -2440,7 +2441,7 @@ export function GeneralBillingPage({
         <Card title="Live preview" aside={<InvoiceFormatPicker />} className="min-w-0 xl:sticky xl:top-0">
           <div className="max-h-[calc(100vh-150px)] overflow-y-auto bg-[#EEF1F5] p-3">
             {liveBill ? (
-              <InvoicePDF bill={liveBill} organization={organization} copies={copies.length ? copies.slice(0, 1) : undefined} format={format} />
+              <InvoicePDF bill={liveBill} organization={organization} copies={liveCopies} format={format} />
             ) : (
               <p className="py-10 text-center text-[13px] text-[#64748B]">Add an item to see the {isQuotation ? 'quotation' : 'invoice'} here.</p>
             )}

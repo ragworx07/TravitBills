@@ -3,6 +3,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm.attributes import set_committed_value
 
 from src.api.rest.dependencies import (
     get_current_user,
@@ -25,6 +26,7 @@ from src.core.services.challan_billing import mark_challan_invoiced, reopen_chal
 from src.core.services.inventory_service import (
     allow_negative_stock,
     apply_stock_movement,
+    lock_products,
     reverse_stock_movements_for_reference,
 )
 from src.data.clients.session import get_db
@@ -426,11 +428,12 @@ def list_bills(
     max_amount: float | None = None,
     sort_by: str = "bill_date",
     sort_dir: str = "desc",
+    include_items: bool = True,
     db: Session = Depends(get_db),
     _: User = Depends(require_any_permission("tab_all_bills", "tab_billing", "tab_finance", "bill_create", "reports_export")),
 ):
     query = _apply_bill_filters(
-        db.query(Bill).options(selectinload(Bill.items)),
+        db.query(Bill).options(selectinload(Bill.items)) if include_items else db.query(Bill),
         search=search,
         doc_type=doc_type,
         is_gst=is_gst,
@@ -450,6 +453,10 @@ def list_bills(
     }.get(sort_by, Bill.bill_date)
     order = sort_col.asc() if sort_dir.lower() == "asc" else sort_col.desc()
     bills = query.order_by(order, Bill.id.desc()).all()
+    if not include_items:
+        # Reports only need the totals. Without this, each invoice would load its lines one by one.
+        for bill in bills:
+            set_committed_value(bill, "items", [])
     return [_build_bill_response(b) for b in bills]
 
 
@@ -579,6 +586,7 @@ def create_bill(
     db.flush()
 
     allow_neg = allow_negative_stock(db)
+    locked = lock_products(db, (line.product_id for line in calc.lines if line.product_id))
     for line in calc.lines:
         db.add(BillItem(bill_id=bill.id, **line_item_fields(line)))
         if line.product_id:
@@ -599,6 +607,7 @@ def create_bill(
                 notes=f"{doc_type} · {bill.client_name}",
                 created_by_id=user.id,
                 allow_neg=allow_neg,
+                locked=locked,
             )
 
     if initial_paid > Decimal("0"):

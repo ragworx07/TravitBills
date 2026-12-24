@@ -28,7 +28,7 @@ import {
 
 /* The boxes of the A4 invoice, in the order they are printed. Sizes follow the invoice template. */
 
-/** Width of the logo box and of the picture box in the letterhead. */
+/** Width of the logo box in the letterhead. */
 const LETTERHEAD_SIDE = 195;
 const LETTERHEAD_HEIGHT = 139;
 
@@ -84,7 +84,7 @@ function FactLine({ facts }: { facts: [string, string | null | undefined | false
   );
 }
 
-/** Logo, company and picture. Without an uploaded picture the company box takes its place. */
+/** Logo and company. */
 function Letterhead({ m }: { m: InvoiceModel }) {
   const { org } = m;
   const side: CSSProperties = { width: `${LETTERHEAD_SIDE}px`, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' };
@@ -114,7 +114,7 @@ function Letterhead({ m }: { m: InvoiceModel }) {
           {m.orgUpper}
         </div>
         {tagline && <div style={{ color: MUTED, fontSize: '11.5px', lineHeight: '15px' }}>{tagline}</div>}
-        {m.orgAddress && <div>{m.orgAddress}</div>}
+        {m.orgAddress && <div style={{ textWrap: 'balance' }}>{m.orgAddress}</div>}
         <FactLine
           facts={[
             ['GSTIN', m.isGst && (org?.gstin || 'Not configured')],
@@ -130,11 +130,6 @@ function Letterhead({ m }: { m: InvoiceModel }) {
           ]}
         />
       </div>
-      {isSafeRasterImageUri(m.headerImage) && (
-        <div style={{ ...side, borderLeft: FRAME }}>
-          <img src={m.headerImage} alt="" style={{ width: '181px', height: '131px', objectFit: 'contain', display: 'block' }} />
-        </div>
-      )}
     </div>
   );
 }

@@ -49,7 +49,7 @@ export function ReportsPage() {
 
   const { data: bills = [] } = useQuery({
     queryKey: ['report-sales', dateFrom, dateTo],
-    queryFn: () => api.getBills({ date_from: dateFrom || undefined, date_to: dateTo || undefined }),
+    queryFn: () => api.getBills({ date_from: dateFrom || undefined, date_to: dateTo || undefined, include_items: false }),
     enabled: activeTab === 'sales',
   });
 

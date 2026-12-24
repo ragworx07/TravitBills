@@ -1,4 +1,4 @@
-import { cloneElement, useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { cloneElement, memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 import { loadInvoiceFonts, TEXT_FONT } from '../../brand/invoiceFonts';
@@ -68,7 +68,7 @@ function descriptionParts(item: BillItem): string[] {
   return parts.length ? parts : [''];
 }
 
-export function SheetInvoice({ model, paper, copies }: { model: InvoiceModel; paper: PaperSpec; copies: (InvoiceCopy | null)[] }) {
+export const SheetInvoice = memo(function SheetInvoice({ model, paper, copies }: { model: InvoiceModel; paper: PaperSpec; copies: (InvoiceCopy | null)[] }) {
   const m = model;
   const pageHeight = paper.height ?? 0;
   const landscape = paper.width > pageHeight;
@@ -507,4 +507,4 @@ export function SheetInvoice({ model, paper, copies }: { model: InvoiceModel; pa
         })}
     </>
   );
-}
+});
