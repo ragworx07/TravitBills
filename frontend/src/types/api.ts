@@ -105,6 +105,125 @@ export interface CustomerLedgerSummaryItem {
   invoice_count: number;
 }
 
+export interface PageParams {
+  page: number;
+  page_size: number;
+}
+
+export interface Paged<T> extends PageParams {
+  items: T[];
+  total: number;
+}
+
+export interface CustomerTotals {
+  invoice_count: number;
+  total_invoiced: number;
+  total_credited: number;
+  total_received: number;
+  outstanding_balance: number;
+  overdue_amount: number;
+}
+
+export interface CustomerOverviewItem extends CustomerTotals {
+  id: number;
+  name: string;
+  company_name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  city?: string | null;
+  state?: string | null;
+  gst_number?: string | null;
+  opening_balance: number;
+  credit_limit: number;
+  active: boolean;
+  archived: boolean;
+  last_sale_date?: string | null;
+}
+
+export type CustomerBalanceFilter = 'all' | 'due' | 'overdue' | 'clear';
+export type CustomerSortKey = 'name' | 'last_sale_date' | 'total_invoiced' | 'total_received' | 'outstanding_balance';
+
+export interface CustomerOverviewParams extends PageParams {
+  search?: string;
+  balance: CustomerBalanceFilter;
+  sort_by: CustomerSortKey;
+  sort_dir: 'asc' | 'desc';
+}
+
+export interface CustomerOverviewPage extends Paged<CustomerOverviewItem> {
+  totals: CustomerTotals & { customer_count: number; opening_balance: number };
+  unlinked: CustomerTotals;
+}
+
+export type CustomerTransactionFilter = 'all' | 'sales' | 'payments' | 'voided';
+
+export interface CustomerTransactionsParams extends PageParams {
+  kind: CustomerTransactionFilter;
+  search?: string;
+  date_from?: string;
+  date_to?: string;
+}
+
+export interface CustomerTransaction {
+  entry_date: string;
+  kind: 'invoice' | 'credit_note' | 'payment' | 'refund' | 'unrecorded_payment';
+  source_id: number;
+  bill_id: number;
+  bill_number: string;
+  client_name: string;
+  payment_mode?: string | null;
+  reference_no?: string | null;
+  amount: number;
+  debit: number;
+  credit: number;
+  running_balance: number;
+  /** Cancelled invoice or reversed payment: listed, but it moves no money. */
+  voided: boolean;
+  note?: string | null;
+}
+
+export interface CustomerTransactionsPage extends Paged<CustomerTransaction> {
+  customer: CustomerOverviewItem;
+  total_debit: number;
+  total_credit: number;
+}
+
+export interface CustomerProductItem {
+  product_id?: number | null;
+  description: string;
+  unit: string;
+  quantity: number;
+  taxable_amount: number;
+  tax_amount: number;
+  total_amount: number;
+  bill_count: number;
+  last_sold: string;
+}
+
+export interface CustomerAuditEvent {
+  id: number;
+  timestamp: string;
+  action: string;
+  table_name: string;
+  details?: string | null;
+  user_name: string;
+  bill_id?: number | null;
+  bill_number?: string | null;
+}
+
+export interface CustomerAuditFinding {
+  bill_id: number;
+  bill_number: string;
+  bill_date: string;
+  check: 'payments' | 'total' | 'history';
+  message: string;
+}
+
+export interface CustomerAuditPage extends Paged<CustomerAuditEvent> {
+  checked_count: number;
+  findings: CustomerAuditFinding[];
+}
+
 export interface CustomerStatementEntry {
   entry_date: string;
   entry_type: string;

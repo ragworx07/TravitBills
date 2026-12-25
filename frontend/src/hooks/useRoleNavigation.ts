@@ -19,6 +19,7 @@ export const ALL_NAV_ITEMS: NavItem[] = [
   // Section 2: Inventory Management
   { label: 'Inventory Overview', path: '/inventory', group: 'INVENTORY' },
   { label: 'Product Details', path: '/inventory/products', group: 'INVENTORY' },
+  { label: 'Customers', path: '/inventory/customers', group: 'INVENTORY' },
   { label: 'Supplier Details', path: '/inventory/suppliers', group: 'INVENTORY' },
   { label: 'Purchase Bills', path: '/inventory/purchase-bills', group: 'INVENTORY' },
   { label: 'Stock Management', path: '/inventory/stock', group: 'INVENTORY' },

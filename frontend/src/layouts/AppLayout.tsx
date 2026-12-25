@@ -23,6 +23,7 @@ import {
   TrendingUp,
   Wallet,
   Truck,
+  Users,
   Warehouse,
   X,
 } from 'lucide-react';
@@ -49,6 +50,7 @@ const ITEM_ICONS: Record<string, typeof Settings> = {
   '/finance/all-bills': FileText,
   '/inventory': Warehouse,
   '/inventory/products': Package,
+  '/inventory/customers': Users,
   '/inventory/suppliers': Truck,
   '/inventory/purchase-bills': ClipboardList,
   '/inventory/stock': BarChart3,

@@ -244,6 +244,8 @@ export const routeRequiredPermissions: Array<{ match: string; anyOf: PermissionK
   { match: '/billing/letter-pad', anyOf: ['tab_billing', 'tab_all_bills'] },
   { match: '/billing', anyOf: ['tab_billing'] },
   { match: '/inventory/products', anyOf: ['tab_products', 'tab_inventory'] },
+  // The same permissions the server asks for before it shows customer balances.
+  { match: '/inventory/customers', anyOf: ['tab_billing', 'tab_all_bills', 'customer_manage', 'finance_dashboard_view'] },
   { match: '/inventory/suppliers', anyOf: ['tab_suppliers', 'tab_inventory'] },
   { match: '/inventory/purchase-bills', anyOf: ['tab_purchase_bills', 'tab_inventory'] },
   { match: '/inventory/stock', anyOf: ['tab_stock', 'tab_inventory'] },
