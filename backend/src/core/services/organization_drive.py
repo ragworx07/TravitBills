@@ -117,7 +117,7 @@ def authorization_url(user: User) -> str:
     flow = _flow(client_id, client_secret)
     url, _ = flow.authorization_url(
         access_type="offline",
-        prompt="consent",
+        prompt="select_account consent",
         state=state,
     )
     return url

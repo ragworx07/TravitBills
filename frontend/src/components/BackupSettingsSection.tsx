@@ -424,7 +424,7 @@ export function BackupSettingsSection() {
                 {isGdriveConnected
                   ? `Organization backups go to ${googleEmail || 'the connected Google account'}.`
                   : canConnectDrive
-                    ? 'Connect the Google account that should hold backups for the whole organization.'
+                    ? 'Connect the Google account that should hold backups. Google will ask you to choose the account.'
                     : 'The owner or an administrator connects one Google account for the organization.'}
               </span>
             </div>
