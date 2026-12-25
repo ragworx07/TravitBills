@@ -26,7 +26,6 @@ export const ALL_NAV_ITEMS: NavItem[] = [
 
   // Section 3: Finance
   { label: 'Finance Dashboard', path: '/finance', group: 'FINANCE' },
-  { label: 'All Bills', path: '/finance/all-bills', group: 'FINANCE' },
   { label: 'Expenses', path: '/finance/expenses', group: 'FINANCE' },
   { label: 'Profit & Loss', path: '/finance/profit-loss', group: 'FINANCE' },
   { label: 'GST Filing Details', path: '/finance/gst', group: 'FINANCE' },

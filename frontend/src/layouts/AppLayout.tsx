@@ -47,7 +47,6 @@ const ITEM_ICONS: Record<string, typeof Settings> = {
   '/billing/challans': Truck,
   '/billing/letter-pad': NotebookPen,
   '/billing/all-bills': FileText,
-  '/finance/all-bills': FileText,
   '/inventory': Warehouse,
   '/inventory/products': Package,
   '/inventory/customers': Users,
