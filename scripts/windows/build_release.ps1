@@ -1,5 +1,7 @@
 param(
   [switch]$SkipPreflight,
+  # GitHub Actions builds the installer without changing the live database.
+  [switch]$SkipMigrate,
   # Builds an installer without the signed in-app update feed.
   [switch]$NoUpdater
 )
@@ -65,7 +67,9 @@ Write-Host "Installing locked backend dependencies..."
 Push-Location $backendDir
 try {
   Invoke-Native uv sync --extra build --frozen
-  Invoke-Native ./.venv/Scripts/alembic.exe -c alembic.ini upgrade head
+  if (-not $SkipMigrate) {
+    Invoke-Native ./.venv/Scripts/alembic.exe -c alembic.ini upgrade head
+  }
 } finally {
   Pop-Location
 }
@@ -121,7 +125,11 @@ foreach ($bundleDir in @($tauriMsiDir, $tauriNsisDir)) {
 Push-Location $frontendDir
 try {
   if (-not (Test-Path (Join-Path $frontendDir "node_modules"))) {
-    Invoke-Native npm.cmd install
+    if (Test-Path (Join-Path $frontendDir "package-lock.json")) {
+      Invoke-Native npm.cmd ci
+    } else {
+      Invoke-Native npm.cmd install
+    }
   }
   Invoke-Native node @tauriBuildArgs
 } finally {

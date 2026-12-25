@@ -45,7 +45,7 @@ export function githubReleaseConfig() {
   const manifestName = pick('UPDATE_MANIFEST_NAME', fileEnv, 'latest.json');
 
   if (!/^[^/\s]+\/[^/\s]+$/.test(repo)) {
-    throw new Error('Set UPDATE_GITHUB_REPO in .env to owner/name, for example Ragworx/KKR.');
+    throw new Error('Set UPDATE_GITHUB_REPO in .env to owner/name, for example ragworx07/TravitBills.');
   }
   if (!/^[A-Za-z0-9._-]*$/.test(tagPrefix)) {
     throw new Error('UPDATE_GITHUB_TAG_PREFIX may only contain letters, numbers, dots, underscores, and hyphens.');

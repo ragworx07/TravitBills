@@ -190,12 +190,13 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
         label="Application Updates",
         url="/settings/updates",
         menu_path="Settings → Updates",
-        summary="Check the installed app version and desktop updater status.",
+        summary="Recommend a newer desktop version after GitHub main is updated.",
         keywords=("update", "updates", "version", "upgrade", "updater", "new version"),
         permission_hint="tab_settings",
         steps=(
             GuideStep("Open Updates", "Click the gear icon at the bottom of the left sidebar, then open Updates."),
-            GuideStep("Check status", "View current version and check for newer desktop releases."),
+            GuideStep("Review the recommendation", "The page checks the latest GitHub release and recommends a newer version when one exists."),
+            GuideStep("Install the update", "Press Update to latest in the desktop app. The app restarts after the update finishes."),
         ),
     ),
     "backups": AppKnowledgeEntry(
