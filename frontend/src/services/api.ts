@@ -319,9 +319,9 @@ export const api = {
   updateBackupConfig: async (payload: any) =>
     (await http.put<{ config: any; message: string }>('/backups/config', payload)).data,
   exportLocalBackup: async (payload: { include_database: boolean; include_financials: boolean; include_manifest: boolean }) =>
-    http.post('/backups/export-local', payload, { responseType: 'blob' }),
+    http.post('/backups/export-local', payload, { responseType: 'blob', timeout: 300000 }),
   exportGdriveBackup: async (payload: { include_database: boolean; include_financials: boolean; include_manifest: boolean; custom_folder_id?: string }) =>
-    (await http.post<{ status: string; filename: string; size_mb: number; view_url: string }>('/backups/export-gdrive', payload)).data,
+    (await http.post<{ status: string; filename: string; size_mb: number; view_url: string }>('/backups/export-gdrive', payload, { timeout: 300000 })).data,
   getBackupHistory: async (customFolderId?: string) =>
     (
       await http.get<{

@@ -197,9 +197,14 @@ def export_gdrive_backup(
         )
         log_action(db, user, "export", "backup_gdrive", 0, details=f"Uploaded backup to Google Drive: {res.get('filename')}")
         return res
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.exception("Backup failed")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to upload backup to Google Drive.") from exc
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=organization_drive.describe_backup_failure(exc),
+        ) from exc
 
 
 @router.get("/history")

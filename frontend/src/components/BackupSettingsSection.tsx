@@ -241,7 +241,14 @@ export function BackupSettingsSection() {
 
       await loadHistory(config.gdrive_folder_id);
     } catch (err: any) {
-      setActionErrorMessage(err?.response?.data?.detail || 'Failed to upload backup to Google Drive.');
+      const detail = err?.response?.data?.detail;
+      if (typeof detail === 'string' && detail.trim()) {
+        setActionErrorMessage(detail);
+      } else if (err?.code === 'ECONNABORTED') {
+        setActionErrorMessage('The Google Drive backup timed out. Try again.');
+      } else {
+        setActionErrorMessage('Failed to upload backup to Google Drive.');
+      }
     } finally {
       setUploadingGdrive(false);
     }
@@ -643,7 +650,7 @@ export function BackupSettingsSection() {
               />
             </div>
             <p className="text-xs font-semibold text-slate">
-              To store backups in a separate dedicated Google Drive folder, paste its 33-character Google Drive folder ID here.
+              Leave this blank to use the Business ERP Backups folder created by the app. A pasted folder ID works only if this app can already open that folder.
             </p>
           </div>
 

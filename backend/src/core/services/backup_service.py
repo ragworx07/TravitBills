@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 BACKUP_CONFIG_KEY = "backup_config"
 BACKUP_LAST_STATUS_KEY = "backup_last_status"
 SCHEMA_VERSION_TABLE = "alembic_version"
+DRIVE_UPLOAD_CHUNK_BYTES = 5 * 1024 * 1024
 
 
 def _quote_identifier(name: str) -> str:
@@ -348,15 +349,7 @@ class BackupService:
             creator_name=creator_name,
         )
 
-        file_metadata = {
-            "name": filename,
-            "parents": [folder_id],
-            "description": f"Business ERP Full System Backup ({len(zip_bytes)/(1024*1024):.2f} MB)",
-        }
-        media = MediaIoBaseUpload(BytesIO(zip_bytes), mimetype="application/zip", resumable=False)
-        gdrive_file = drive.service.files().create(
-            body=file_metadata, media_body=media, fields="id, name, size, createdTime, webViewLink"
-        ).execute()
+        gdrive_file = upload_backup_file(drive.service, folder_id, filename, zip_bytes)
 
         # Enforce retention policy
         retention_count = int(cfg.get("retention", 7))
@@ -383,14 +376,19 @@ class BackupService:
                 return
             query = f"'{folder_id}' in parents and (name contains 'Business_ERP_Backup_' or name contains 'KKR_ERP_Backup_') and trashed = false"
             results = service.files().list(
-                q=query, orderBy="createdTime desc", spaces="drive", fields="files(id, name, createdTime)"
+                q=query,
+                orderBy="createdTime desc",
+                spaces="drive",
+                fields="files(id, name, createdTime)",
+                supportsAllDrives=True,
+                includeItemsFromAllDrives=True,
             ).execute()
             files = results.get("files", [])
             if len(files) > max_backups:
                 to_delete = files[max_backups:]
                 for f in to_delete:
                     try:
-                        service.files().delete(fileId=f["id"]).execute()
+                        service.files().delete(fileId=f["id"], supportsAllDrives=True).execute()
                         logger.info(f"Deleted expired backup from Google Drive: {f.get('name')} ({f.get('id')})")
                     except Exception as e:
                         logger.warning(f"Failed to delete expired backup {f.get('id')}: {e}")
@@ -403,7 +401,12 @@ class BackupService:
             folder_id = organization_drive.ensure_backup_folder(db, drive, custom_folder_id)
             query = f"'{folder_id}' in parents and (name contains 'Business_ERP_Backup_' or name contains 'KKR_ERP_Backup_') and trashed = false"
             results = drive.service.files().list(
-                q=query, orderBy="createdTime desc", spaces="drive", fields="files(id, name, size, createdTime, webViewLink)"
+                q=query,
+                orderBy="createdTime desc",
+                spaces="drive",
+                fields="files(id, name, size, createdTime, webViewLink)",
+                supportsAllDrives=True,
+                includeItemsFromAllDrives=True,
             ).execute()
             
             backups = []
@@ -429,9 +432,9 @@ class BackupService:
         folder_id = organization_drive.ensure_backup_folder(db, drive, cfg.get("gdrive_folder_id"))
         if not organization_drive.file_is_in_folder(drive.service, file_id, folder_id):
             raise RuntimeError("That backup is not in the organization Drive folder")
-        file_meta = drive.service.files().get(fileId=file_id, fields="name").execute()
+        file_meta = drive.service.files().get(fileId=file_id, fields="name", supportsAllDrives=True).execute()
         filename = file_meta.get("name", f"backup_{file_id}.zip")
-        content = drive.service.files().get_media(fileId=file_id).execute()
+        content = drive.service.files().get_media(fileId=file_id, supportsAllDrives=True).execute()
         return filename, content
 
     def delete_gdrive_backup(self, db: Session, file_id: str) -> bool:
@@ -441,7 +444,7 @@ class BackupService:
             folder_id = organization_drive.ensure_backup_folder(db, drive, cfg.get("gdrive_folder_id"))
             if not organization_drive.file_is_in_folder(drive.service, file_id, folder_id):
                 return False
-            drive.service.files().delete(fileId=file_id).execute()
+            drive.service.files().delete(fileId=file_id, supportsAllDrives=True).execute()
             return True
         except Exception as e:
             logger.error(f"Failed to delete backup file {file_id}: {e}")
@@ -514,6 +517,27 @@ class BackupService:
                         "last_failed_at": datetime.now(timezone.utc).isoformat(),
                     },
                 )
+
+
+def upload_backup_file(service: Any, folder_id: str, filename: str, zip_bytes: bytes) -> dict[str, Any]:
+    """Upload a backup archive. Resumable transfer is required once the ZIP is larger than 5 MB."""
+    file_metadata = {
+        "name": filename,
+        "parents": [folder_id],
+        "description": f"Business ERP Full System Backup ({len(zip_bytes)/(1024*1024):.2f} MB)",
+    }
+    media = MediaIoBaseUpload(
+        BytesIO(zip_bytes),
+        mimetype="application/zip",
+        chunksize=DRIVE_UPLOAD_CHUNK_BYTES,
+        resumable=True,
+    )
+    return service.files().create(
+        body=file_metadata,
+        media_body=media,
+        fields="id, name, size, createdTime, webViewLink",
+        supportsAllDrives=True,
+    ).execute()
 
 
 backup_service = BackupService()
