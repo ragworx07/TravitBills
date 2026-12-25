@@ -19,8 +19,14 @@ import type {
   ChallanInput,
   ChatMessage,
   Customer,
+  CustomerAuditPage,
   CustomerLedgerSummaryItem,
+  CustomerOverviewPage,
+  CustomerOverviewParams,
+  CustomerProductItem,
   CustomerStatementResponse,
+  CustomerTransactionsPage,
+  CustomerTransactionsParams,
   FinanceAnalyticsResponse,
   FinanceDashboardResponse,
   GeneralSettings,
@@ -28,6 +34,8 @@ import type {
   InventoryDashboardResponse,
   NoteAttachment,
   OrganizationSettings,
+  PageParams,
+  Paged,
   PagedBillsResponse,
   PagedChallansResponse,
   Product,
@@ -99,6 +107,15 @@ export const api = {
     (await http.get<CustomerLedgerSummaryItem[]>('/clients/ledger-summary')).data,
   getCustomerStatement: async (customerId: number) =>
     (await http.get<CustomerStatementResponse>(`/clients/${customerId}/statement`)).data,
+  getCustomerOverview: async (params: CustomerOverviewParams) =>
+    (await http.get<CustomerOverviewPage>('/clients/overview', { params })).data,
+  /** Customer 0 stands for sales saved without a customer record. */
+  getCustomerTransactions: async (customerId: number, params: CustomerTransactionsParams) =>
+    (await http.get<CustomerTransactionsPage>(`/clients/${customerId}/transactions`, { params })).data,
+  getCustomerProducts: async (customerId: number, params: PageParams) =>
+    (await http.get<Paged<CustomerProductItem>>(`/clients/${customerId}/products`, { params })).data,
+  getCustomerAudit: async (customerId: number, params: PageParams) =>
+    (await http.get<CustomerAuditPage>(`/clients/${customerId}/audit`, { params })).data,
   createCustomer: async (payload: Partial<Customer>) =>
     (await http.post<Customer>('/clients/', payload)).data,
   updateCustomer: async (customerId: number, payload: Partial<Customer>) =>

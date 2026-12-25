@@ -1,8 +1,11 @@
 from datetime import date, datetime
-from fastapi import APIRouter, Depends, status
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy.orm import Session
 
 from src.api.rest.dependencies import get_current_user, require_any_permission, require_permission
+from src.core.services import customer_ledger
 from src.core.services.audit_service import log_action
 from src.core.services.calculation_service import q2, to_decimal
 from src.data.clients.session import get_db
@@ -16,10 +19,18 @@ from src.schemas.client import (
     ClientResponse,
     ClientStatementEntry,
     ClientStatementResponse,
+    CustomerAuditPage,
+    CustomerOverviewPage,
+    CustomerProductsPage,
+    CustomerTransactionsPage,
 )
 from src.utils.crud import get_or_404
 
 router = APIRouter()
+
+can_see_customer_money = require_any_permission(
+    "tab_billing", "tab_all_bills", "customer_manage", "finance_dashboard_view"
+)
 
 
 @router.get("/", response_model=list[ClientResponse])
@@ -39,95 +50,96 @@ def list_clients(
 @router.get("/ledger-summary", response_model=list[ClientLedgerSummaryItem])
 def list_client_ledger_summary(
     db: Session = Depends(get_db),
-    _: User = Depends(
-        require_any_permission("tab_billing", "tab_all_bills", "customer_manage", "finance_dashboard_view")
-    ),
+    _: User = Depends(can_see_customer_money),
 ):
-    clients = (
-        db.query(Client)
-        .filter(Client.deleted_at == None, Client.active == True)  # noqa: E712
-        .order_by(Client.company_name.asc(), Client.name.asc())
-        .all()
-    )
-    bills = (
-        db.query(Bill)
-        .filter(
-            Bill.deleted_at == None,
-            Bill.cancelled_at == None,
-            Bill.client_id != None,
-        )
-        .all()
-    )
-    payments = (
-        db.query(BillPayment)
-        .join(Bill, Bill.id == BillPayment.bill_id)
-        .filter(
-            BillPayment.deleted_at == None,
-            BillPayment.client_id != None,
-            Bill.deleted_at == None,
-            Bill.cancelled_at == None,
-        )
-        .all()
-    )
-    today = date.today()
-    summary: list[ClientLedgerSummaryItem] = []
+    return customer_ledger.ledger_summary(db)
 
-    for c in clients:
-        c_bills = [b for b in bills if b.client_id == c.id]
-        invoices = [b for b in c_bills if (b.doc_type or "gst_tax_invoice") != "credit_note"]
-        credits = [b for b in c_bills if b.doc_type == "credit_note"]
-        c_payments = [p for p in payments if p.client_id == c.id]
 
-        total_invoiced = q2(sum((to_decimal(b.total_amount) for b in invoices), start=to_decimal("0")))
-        total_credited = q2(sum((to_decimal(b.total_amount) for b in credits), start=to_decimal("0")))
-        payment_rows_total = q2(sum((to_decimal(p.amount) for p in c_payments), start=to_decimal("0")))
-        bill_paid_total = q2(sum((to_decimal(b.paid_amount) for b in invoices), start=to_decimal("0")))
-        total_received = max(payment_rows_total, bill_paid_total)
-        opening = q2(to_decimal(c.opening_balance))
-        outstanding = q2(opening + total_invoiced - total_credited - total_received)
+@router.get("/overview", response_model=CustomerOverviewPage)
+def get_customer_overview(
+    search: str = Query("", max_length=100),
+    balance: Literal["all", "due", "overdue", "clear"] = "all",
+    sort_by: Literal["name", "last_sale_date", "total_invoiced", "total_received", "outstanding_balance"] = "outstanding_balance",
+    sort_dir: Literal["asc", "desc"] = "desc",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=500),
+    db: Session = Depends(get_db),
+    _: User = Depends(can_see_customer_money),
+):
+    return customer_ledger.customer_overview(
+        db,
+        search=search.strip(),
+        balance=balance,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+        page=page,
+        page_size=page_size,
+    )
 
-        overdue = q2(
-            sum(
-                (
-                    max(to_decimal(b.total_amount) - to_decimal(b.paid_amount), to_decimal("0"))
-                    for b in invoices
-                    if b.due_date and b.due_date < today and to_decimal(b.total_amount) > to_decimal(b.paid_amount)
-                ),
-                start=to_decimal("0"),
-            )
-        )
-        summary.append(
-            ClientLedgerSummaryItem(
-                id=c.id,
-                name=c.name,
-                company_name=c.company_name,
-                phone=c.phone,
-                email=c.email,
-                city=c.city,
-                state=c.state,
-                state_code=c.state_code,
-                gst_number=c.gst_number,
-                opening_balance=float(opening),
-                credit_limit=float(q2(to_decimal(c.credit_limit))),
-                payment_terms_days=int(c.payment_terms_days or 30),
-                total_invoiced=float(total_invoiced),
-                total_credited=float(total_credited),
-                total_received=float(total_received),
-                outstanding_balance=float(outstanding),
-                overdue_amount=float(overdue),
-                invoice_count=len(invoices),
-            )
-        )
-    return summary
+
+def _customer_or_404(db: Session, client_id: int) -> dict:
+    customer = customer_ledger.customer_summary(db, client_id)
+    if customer is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found")
+    return customer
+
+
+@router.get("/{client_id}/transactions", response_model=CustomerTransactionsPage)
+def get_customer_transactions(
+    client_id: int = Path(ge=0, description="0 lists sales saved without a customer record"),
+    kind: Literal["all", "sales", "payments", "voided"] = "all",
+    search: str = Query("", max_length=100),
+    date_from: date | None = None,
+    date_to: date | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=500),
+    db: Session = Depends(get_db),
+    _: User = Depends(can_see_customer_money),
+):
+    customer = _customer_or_404(db, client_id)
+    entries = customer_ledger.customer_transactions(
+        db,
+        client_id,
+        opening_balance=customer.get("opening_balance", 0),
+        kind=kind,
+        search=search.strip(),
+        date_from=date_from,
+        date_to=date_to,
+        page=page,
+        page_size=page_size,
+    )
+    return {**entries, "customer": customer}
+
+
+@router.get("/{client_id}/products", response_model=CustomerProductsPage)
+def get_customer_products(
+    client_id: int = Path(ge=0),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=500),
+    db: Session = Depends(get_db),
+    _: User = Depends(can_see_customer_money),
+):
+    _customer_or_404(db, client_id)
+    return customer_ledger.customer_products(db, client_id, page=page, page_size=page_size)
+
+
+@router.get("/{client_id}/audit", response_model=CustomerAuditPage)
+def get_customer_audit(
+    client_id: int = Path(ge=0),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=500),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permission("audit_view")),
+):
+    _customer_or_404(db, client_id)
+    return customer_ledger.customer_audit(db, client_id, page=page, page_size=page_size)
 
 
 @router.get("/{client_id}/statement", response_model=ClientStatementResponse)
 def get_client_statement(
     client_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(
-        require_any_permission("tab_billing", "tab_all_bills", "customer_manage", "finance_dashboard_view")
-    ),
+    _: User = Depends(can_see_customer_money),
 ):
     client = get_or_404(db, Client, client_id)
     bills = (

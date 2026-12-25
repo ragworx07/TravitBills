@@ -14,6 +14,8 @@ const AISearchPage = lazy(() => import('../pages/AISearchPage').then((m) => ({ d
 const ExpensesPage = lazy(() => import('../pages/ExpensesPage').then((m) => ({ default: m.ExpensesPage })));
 const LetterPadPage = lazy(() => import('../pages/LetterPadPage').then((m) => ({ default: m.LetterPadPage })));
 const QuotationsPage = lazy(() => import('../pages/QuotationsPage').then((m) => ({ default: m.QuotationsPage })));
+const CustomersPage = lazy(() => import('../pages/CustomersPage').then((m) => ({ default: m.CustomersPage })));
+const CustomerDetailPage = lazy(() => import('../pages/CustomerDetailPage').then((m) => ({ default: m.CustomerDetailPage })));
 const DeliveryChallansPage = lazy(() => import('../pages/DeliveryChallansPage').then((m) => ({ default: m.DeliveryChallansPage })));
 const ChallanEditorPage = lazy(() => import('../pages/ChallanEditorPage').then((m) => ({ default: m.ChallanEditorPage })));
 const AllBillsPage = lazy(() => import('../pages/AllBillsPage').then((m) => ({ default: m.AllBillsPage })));
@@ -90,6 +92,8 @@ export function AppRoutes() {
             {/* Section 2: Inventory Management */}
             <Route path="/inventory" element={<RoleRoute path="/inventory"><InventoryDashboardPage /></RoleRoute>} />
             <Route path="/inventory/products" element={<RoleRoute path="/inventory/products"><ProductsPage /></RoleRoute>} />
+            <Route path="/inventory/customers" element={<RoleRoute path="/inventory/customers"><CustomersPage /></RoleRoute>} />
+            <Route path="/inventory/customers/:customerId" element={<RoleRoute path="/inventory/customers"><CustomerDetailPage /></RoleRoute>} />
             <Route path="/inventory/suppliers" element={<RoleRoute path="/inventory/suppliers"><SuppliersPage /></RoleRoute>} />
             <Route path="/inventory/purchase-bills" element={<RoleRoute path="/inventory/purchase-bills"><PurchaseBillsPage /></RoleRoute>} />
             <Route path="/inventory/stock" element={<RoleRoute path="/inventory/stock"><StockManagementPage /></RoleRoute>} />
