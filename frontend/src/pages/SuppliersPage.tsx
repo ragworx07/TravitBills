@@ -143,7 +143,7 @@ export function SuppliersPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-widest text-clay">Inventory Management / Suppliers</p>
-          <h1 className="font-display text-2xl font-bold text-graphite sm:text-3xl">Supplier Details</h1>
+          <h1 className="font-display text-2xl font-bold text-graphite sm:text-3xl">Suppliers</h1>
           <p className="text-sm text-muted">
             Manage supplier profiles, GSTINs, payment terms, and live purchase payables.
           </p>

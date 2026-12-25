@@ -192,7 +192,7 @@ export function ProductsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-widest text-clay">Inventory Management / Products</p>
-          <h1 className="font-display text-2xl font-bold text-graphite sm:text-3xl">Product Details</h1>
+          <h1 className="font-display text-2xl font-bold text-graphite sm:text-3xl">Products</h1>
           <p className="text-sm text-muted">
             Manage SKUs, barcodes, HSN codes, purchase & selling prices, GST slabs, stock levels, and reorder thresholds.
           </p>
