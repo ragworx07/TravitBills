@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDownAZ, ArrowUpAZ, ArrowUpDown, Calendar, ChevronRight, Layers, Printer, Search, X } from 'lucide-react';
 
 import { DOCUMENT_FONT, documentFontCss } from '../brand/documentFonts';
-import { documentLogoUri, SNB_NAME } from '../brand/SnbLogo';
+import { companyLogoUri, SNB_NAME } from '../brand/SnbLogo';
 import { useAuditHover } from '../contexts/AuditHoverContext';
 import { api } from '../services/api';
 import type { OrganizationSettings } from '../types/api';
@@ -422,7 +422,7 @@ export function DataTable({
         <body>
           <header class="print-header">
             <div class="print-brand">
-              <img class="print-logo" src="${escapeHtml(documentLogoUri(organization))}" alt="" />
+              <img class="print-logo" src="${escapeHtml(companyLogoUri(organization))}" alt="" />
               <div class="print-brand-copy">
                 <h1>${escapeHtml(title)}</h1>
                 <p class="subtitle">${escapeHtml(organization?.company_name || SNB_NAME)}</p>

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Save, Upload } from 'lucide-react';
 import { useEffect, useState, type ChangeEvent } from 'react';
 
-import { SnbLogo } from '../brand/SnbLogo';
+import { SnbLogoPicture } from '../brand/SnbLogo';
 import { SectionCard } from '../components/SectionCard';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
@@ -409,7 +409,7 @@ export function OrganizationDetailsPage() {
                       />
                     ) : field === 'logo_image' ? (
                       <span className="inline-flex rounded-lg border border-line bg-white p-3">
-                        <SnbLogo className="h-auto w-[160px]" />
+                        <SnbLogoPicture className="h-auto w-[160px]" />
                       </span>
                     ) : (
                       <span className="text-xs text-muted">Not uploaded</span>

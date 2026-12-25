@@ -1,4 +1,5 @@
 import { isSafeRasterImageUri } from '../utils/sanitize';
+import snbLogoPicture from './snb-logo.png?inline';
 import { SNB_ARTWORK, type LogoLayerRole, type LogoVersion } from './snbArtwork';
 
 /** Brand colours from the SNB guidelines, page 6. */
@@ -28,7 +29,12 @@ const TONES: Record<LogoTone, Record<LogoLayerRole, string>> = {
   black: { primary: '#000000', warp: '#000000', rule: '#000000', name: '#000000', sub: '#000000' },
 };
 
-/** Logo for app screens. Set only one of height or width in className so it is never stretched. */
+/** The company's logo picture, for white backgrounds. Set only one of height or width in className. */
+export function SnbLogoPicture({ className, title = SNB_NAME }: { className?: string; title?: string }) {
+  return <img src={snbLogoPicture} alt={title} className={className} />;
+}
+
+/** One-colour logo drawn as shapes, for small marks and black prints. Set only one of height or width in className so it is never stretched. */
 export function SnbLogo({
   version = 'horizontal',
   tone = 'colour',
@@ -83,8 +89,8 @@ export function isSnbName(name?: string | null) {
   return /^(m\/s\.?\s*)?snb\s+enterprises?$/i.test((name || '').trim());
 }
 
-/** Logo for black and white printouts: the one uploaded in Organization Details, or the SNB logo. */
-export function documentLogoUri(organization?: { logo_image?: string | null } | null) {
+/** The company's logo: the one uploaded in Organization Details, or the SNB logo picture. */
+export function companyLogoUri(organization?: { logo_image?: string | null } | null) {
   const uploaded = organization?.logo_image;
-  return isSafeRasterImageUri(uploaded) ? uploaded : snbLogoUri('horizontal', 'black');
+  return isSafeRasterImageUri(uploaded) ? uploaded : snbLogoPicture;
 }

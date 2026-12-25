@@ -16,7 +16,7 @@ import { formatDate, localDateKey } from '../utils/format';
 import { printReportDocument } from '../utils/printTable';
 import { escapeHtml } from '../utils/sanitize';
 import { DOCUMENT_FONT, documentFontCss } from '../brand/documentFonts';
-import { documentLogoUri } from '../brand/SnbLogo';
+import { companyLogoUri } from '../brand/SnbLogo';
 
 function money(val: number | undefined | null) {
   return `₹${Number(val || 0).toLocaleString('en-IN', {
@@ -214,7 +214,7 @@ export function PurchaseBillsPage() {
     printHtmlDocument(`<!doctype html><html><head><title>${escapeHtml(pb.bill_number)}</title><style>${documentFontCss()}</style></head>
     <body style="font-family:${DOCUMENT_FONT};font-size:12px;padding:24px;">
       <div style="border-bottom:2px solid #111;padding-bottom:14px;">
-        <img src="${escapeHtml(documentLogoUri(organization))}" alt="" style="width:170px;max-height:64px;object-fit:contain;" />
+        <img src="${escapeHtml(companyLogoUri(organization))}" alt="" style="width:170px;max-height:64px;object-fit:contain;" />
       </div>
       <h2 style="font-size:18px;font-weight:600;">Purchase Bill Voucher: ${escapeHtml(pb.bill_number)}</h2>
       <p><strong>Supplier:</strong> ${escapeHtml(pb.supplier_name)} | <strong>Supplier Inv #:</strong> ${escapeHtml(pb.supplier_invoice_no || '-')}</p>

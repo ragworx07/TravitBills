@@ -1,7 +1,7 @@
 import { forwardRef, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { DOCUMENT_FONT, loadDocumentFonts } from '../brand/documentFonts';
-import { documentLogoUri, SNB_NAME } from '../brand/SnbLogo';
+import { companyLogoUri, SNB_NAME } from '../brand/SnbLogo';
 import type { ChallanDocumentData, ChallanStatus, OrganizationSettings } from '../types/api';
 import { CHALLAN_REASONS, rupees } from '../utils/challans';
 import { findGstState } from '../utils/gstStates';
@@ -158,7 +158,7 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
   const header = (compact: boolean) => (
     <div style={{ ...spaced, alignItems: 'center', borderBottom: BOX, paddingBottom: compact ? '10px' : '12px' }}>
       <img
-        src={documentLogoUri(org)}
+        src={companyLogoUri(org)}
         alt={company}
         style={{ height: compact ? '44px' : '76px', maxWidth: '300px', objectFit: 'contain', objectPosition: 'left', display: 'block' }}
       />

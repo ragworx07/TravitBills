@@ -29,7 +29,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
-import { SNB_NAME, SnbLogo } from '../brand/SnbLogo';
+import { SNB_NAME, SnbLogoPicture } from '../brand/SnbLogo';
 import { AIGuideSpotlight } from '../components/ai/AIGuideSpotlight';
 import { FloatingAIChatbot } from '../components/ai/FloatingAIChatbot';
 import { AIChatSessionProvider } from '../contexts/AIChatSessionContext';
@@ -320,7 +320,7 @@ export function AppLayout() {
               <span className="min-w-0 truncate text-[12.5px] font-bold uppercase tracking-[0.04em]">{companyName}</span>
             </>
           ) : (
-            <SnbLogo tone="onNavy" className="h-auto w-[140px]" />
+            <SnbLogoPicture className="h-[54px] w-auto rounded-md bg-white px-2 py-1" />
           )}
         </NavLink>
 
@@ -481,7 +481,7 @@ export function AppLayout() {
             <div className="fixed inset-0 bg-slate-900/50" onClick={() => setMobileMenuOpen(false)} />
             <div className="relative z-10 flex h-full w-[260px] max-w-[82vw] flex-col shadow-2xl">
               <div className="app-chrome flex h-[68px] shrink-0 items-center justify-between px-4 text-white">
-                <SnbLogo tone="onNavy" className="h-auto w-[140px]" />
+                <SnbLogoPicture className="h-[54px] w-auto rounded-md bg-white px-2 py-1" />
                 <button
                   type="button"
                   aria-label="Close navigation"

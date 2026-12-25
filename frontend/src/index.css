@@ -940,6 +940,53 @@ dialog::backdrop {
   container: invoice-lines / inline-size;
 }
 
+/* On a mid-size or enlarged screen the table is drawn tighter, so that all columns stay in view. */
+@container invoice-lines (min-width: 861px) and (max-width: 1100px) {
+  .invoice-lines > table {
+    min-width: 0;
+    font-size: 12px;
+  }
+
+  html .invoice-lines table tr > :is(th, td) {
+    width: auto;
+    padding-left: 5px;
+    padding-right: 5px;
+  }
+
+  html .invoice-lines table tr > th:nth-child(2) {
+    width: 100%;
+  }
+
+  html .invoice-lines table tr > :is(th, td):last-child:not([colspan]) {
+    padding: 0;
+  }
+
+  .invoice-lines td :is(input, select, textarea) {
+    padding-left: 3px;
+    padding-right: 3px;
+  }
+
+  .invoice-lines td[data-col='description'] > div {
+    min-width: 140px;
+  }
+
+  .invoice-lines td:is([data-label='Qty'], [data-label='GST %']) :is(input, select) {
+    min-width: 50px;
+  }
+
+  .invoice-lines td:is([data-label='Unit'], [data-label='Disc %']) input {
+    min-width: 40px;
+  }
+
+  .invoice-lines td[data-label='Rate'] input {
+    min-width: 74px;
+  }
+
+  .invoice-lines td[data-label='HSN/SAC'] input {
+    min-width: 58px;
+  }
+}
+
 @container invoice-lines (max-width: 860px) {
   .invoice-lines > table {
     display: block;
