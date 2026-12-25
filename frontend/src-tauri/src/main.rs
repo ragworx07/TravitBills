@@ -270,6 +270,49 @@ fn open_file_path(path: String) -> Result<(), String> {
     }
 }
 
+fn is_https_url(url: &str) -> bool {
+    let url = url.trim();
+    if url.len() < 12 || url.len() > 4096 {
+        return false;
+    }
+    if !url.starts_with("https://") {
+        return false;
+    }
+    !url.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let url = url.trim().to_string();
+    if !is_https_url(&url) {
+        return Err("Only https links can be opened.".to_string());
+    }
+
+    #[cfg(windows)]
+    {
+        Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &url])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|error| error.to_string())?;
+        return Ok(());
+    }
+
+    #[cfg(not(windows))]
+    {
+        #[cfg(target_os = "macos")]
+        let open_cmd = "open";
+        #[cfg(not(target_os = "macos"))]
+        let open_cmd = "xdg-open";
+
+        Command::new(open_cmd)
+            .arg(&url)
+            .spawn()
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+}
+
 #[tauri::command]
 fn read_clipboard_image_png() -> Result<Option<String>, String> {
     #[cfg(windows)]
@@ -429,6 +472,7 @@ fn main() {
             save_file_to_downloads,
             save_file_to_temp,
             open_file_path,
+            open_external_url,
             read_clipboard_image_png
         ])
         .setup(move |app| {

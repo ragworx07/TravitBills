@@ -93,7 +93,10 @@ def google_drive_callback(
     else:
         try:
             email = organization_drive.save_callback(db, code, state)
-            message = f"Google Drive is connected{f' as {email}' if email else ''}. You can close this window."
+            message = (
+                f"Google Drive is connected{f' as {email}' if email else ''}. "
+                "You can close this window and return to Business ERP."
+            )
             ok = True
         except Exception as exc:
             logger.exception("Google Drive connection failed")
