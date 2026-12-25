@@ -8,7 +8,6 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardList,
-  DatabaseBackup,
   FilePlus2,
   FileSpreadsheet,
   FileText,
@@ -18,16 +17,12 @@ import {
   LogOut,
   Menu,
   Package,
-  RefreshCw,
   Search,
   Settings,
-  ShieldCheck,
-  Sliders,
   StickyNote,
   TrendingUp,
   Wallet,
   Truck,
-  Users,
   Warehouse,
   X,
 } from 'lucide-react';
@@ -40,7 +35,7 @@ import { FloatingAIChatbot } from '../components/ai/FloatingAIChatbot';
 import { AIChatSessionProvider } from '../contexts/AIChatSessionContext';
 import { AIGuideProvider } from '../contexts/AIGuideContext';
 import { useAuth } from '../contexts/AuthContext';
-import { useRoleNavigation, type NavItem } from '../hooks/useRoleNavigation';
+import { isSettingsItem, useRoleNavigation, type NavItem } from '../hooks/useRoleNavigation';
 import { api } from '../services/api';
 import { hasPermission, roleDisplayName } from '../utils/access';
 import { isSafeRasterImageUri } from '../utils/sanitize';
@@ -63,25 +58,12 @@ const ITEM_ICONS: Record<string, typeof Settings> = {
   '/finance/gst': IndianRupee,
   '/finance/analytics': Activity,
   '/finance/reports': FileSpreadsheet,
-  '/settings/general': Settings,
-  '/settings/preferences': Sliders,
-  '/settings/updates': RefreshCw,
-  '/settings/backups': DatabaseBackup,
-  '/settings/organization/details': FileText,
-  '/settings/organization/users': Users,
-  '/settings/organization/roles': ShieldCheck,
-  '/settings/organization/audit': ClipboardList,
-  '/ai-search': Bot,
-  '/notes': StickyNote,
 };
 
 const NAV_SECTIONS: Array<{ title: string; key: NavItem['group'] }> = [
   { title: 'Transactions', key: 'BILLING' },
   { title: 'Inventory', key: 'INVENTORY' },
   { title: 'Reports & Finance', key: 'FINANCE' },
-  { title: 'Settings', key: 'SETTINGS' },
-  { title: 'Organization', key: 'ORGANIZATION' },
-  { title: 'Assistant', key: 'TOOLS' },
 ];
 
 /** Keyboard shortcuts shown in the status bar while the sales invoice screen is open. */
@@ -256,6 +238,9 @@ export function AppLayout() {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
+  // The first settings page this role may open; the rest are tabs on that screen.
+  const settingsPath = items.find(isSettingsItem)?.path;
+
   const sidebar = (
     <nav className="app-sidebar flex h-full min-h-0 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto py-3">
@@ -300,9 +285,11 @@ export function AppLayout() {
           );
         })}
       </div>
-      <div className="app-sidebar-footer border-t px-5 py-3 text-[11px]">
-        <p className="app-sidebar-user truncate font-semibold">{user?.name || 'User'}</p>
-        <p className="truncate">{roleDisplayName(user?.role)}</p>
+      <div className="app-sidebar-footer flex items-center gap-2 border-t px-3 py-2.5">
+        <SidebarIconLink to="/notes" label="Notes & Reminders" icon={StickyNote} active={location.pathname === '/notes'} />
+        {settingsPath && (
+          <SidebarIconLink to={settingsPath} label="Settings" icon={Settings} active={location.pathname.startsWith('/settings')} />
+        )}
       </div>
     </nav>
   );
@@ -466,7 +453,9 @@ export function AppLayout() {
                   <MenuButton icon={Bot} label="AI Query Assistant" onClick={() => navigate('/ai-search')} close={setProfileOpen} />
                 )}
                 <MenuButton icon={StickyNote} label="Notes & Reminders" onClick={() => navigate('/notes')} close={setProfileOpen} />
-                <MenuButton icon={Settings} label="General Settings" onClick={() => navigate('/settings/general')} close={setProfileOpen} />
+                {settingsPath && (
+                  <MenuButton icon={Settings} label="Settings" onClick={() => navigate(settingsPath)} close={setProfileOpen} />
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -542,6 +531,33 @@ export function AppLayout() {
     </div>
     </AIChatSessionProvider>
     </AIGuideProvider>
+  );
+}
+
+function SidebarIconLink({
+  to,
+  label,
+  icon: Icon,
+  active,
+}: {
+  to: string;
+  label: string;
+  icon: typeof Settings;
+  active: boolean;
+}) {
+  return (
+    <NavLink
+      to={to}
+      title={label}
+      aria-label={label}
+      aria-current={active ? 'page' : undefined}
+      className={clsx(
+        'app-sidebar-icon-link flex h-10 w-10 shrink-0 items-center justify-center rounded-md transition-colors',
+        active && 'is-active',
+      )}
+    >
+      <Icon className="h-5 w-5" />
+    </NavLink>
   );
 }
 

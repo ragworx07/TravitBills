@@ -18,6 +18,14 @@ Copy-Item .env.example .env
 ./scripts/windows/build_release.ps1
 ```
 
+The script bundles the FastAPI backend, the frontend and the desktop shell into one installer. It also runs database migrations on the `DATABASE_URL` in `.env`.
+
+A normal build needs the updater signing key and `UPDATE_GITHUB_REPO`. To build without in-app updates, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/windows/build_release.ps1 -NoUpdater
+```
+
 Installers and checksums are written to `dist/windows/latest/`.
 
 ## Install

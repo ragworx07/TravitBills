@@ -3,8 +3,9 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 
 import { WorkspaceLoader } from '../components/WorkspaceLoader';
 import { useAuth } from '../contexts/AuthContext';
-import { useRoleNavigation } from '../hooks/useRoleNavigation';
+import { isSettingsItem, useRoleNavigation } from '../hooks/useRoleNavigation';
 import { AppLayout } from '../layouts/AppLayout';
+import { SettingsLayout } from '../layouts/SettingsLayout';
 import { LoginPage } from '../pages/LoginPage';
 import { canAccessPath } from '../utils/access';
 import { ProtectedRoute } from './ProtectedRoute';
@@ -52,6 +53,11 @@ function RoleRoute({ path, children }: { path: string; children: ReactNode }) {
   );
 }
 
+function SettingsRedirect() {
+  const first = useRoleNavigation().find(isSettingsItem);
+  return <Navigate to={first?.path || '/settings/general'} replace />;
+}
+
 function DefaultLandingRedirect() {
   const items = useRoleNavigation();
   const fallback = items[0]?.path || '/notes';
@@ -97,18 +103,20 @@ export function AppRoutes() {
             <Route path="/finance/analytics" element={<RoleRoute path="/finance/analytics"><FinanceAnalyticsPage /></RoleRoute>} />
             <Route path="/finance/reports" element={<RoleRoute path="/finance/reports"><ReportsPage /></RoleRoute>} />
 
-            {/* Section 4: Settings & Nested Organization Settings */}
-            <Route path="/settings" element={<Navigate to="/settings/general" replace />} />
-            <Route path="/settings/general" element={<RoleRoute path="/settings/general"><GeneralSettingsPage /></RoleRoute>} />
-            <Route path="/settings/preferences" element={<RoleRoute path="/settings/preferences"><SettingsPage mode="preferences" /></RoleRoute>} />
-            <Route path="/settings/updates" element={<RoleRoute path="/settings/updates"><SettingsPage mode="updates" /></RoleRoute>} />
-            <Route path="/settings/backups" element={<RoleRoute path="/settings/backups"><SettingsPage mode="backups" /></RoleRoute>} />
+            {/* Section 4: Settings, one screen with a tab per page */}
+            <Route element={<SettingsLayout />}>
+              <Route path="/settings" element={<SettingsRedirect />} />
+              <Route path="/settings/general" element={<RoleRoute path="/settings/general"><GeneralSettingsPage /></RoleRoute>} />
+              <Route path="/settings/preferences" element={<RoleRoute path="/settings/preferences"><SettingsPage mode="preferences" /></RoleRoute>} />
+              <Route path="/settings/updates" element={<RoleRoute path="/settings/updates"><SettingsPage mode="updates" /></RoleRoute>} />
+              <Route path="/settings/backups" element={<RoleRoute path="/settings/backups"><SettingsPage mode="backups" /></RoleRoute>} />
 
-            <Route path="/settings/organization" element={<Navigate to="/settings/organization/details" replace />} />
-            <Route path="/settings/organization/details" element={<RoleRoute path="/settings/organization/details"><OrganizationDetailsPage /></RoleRoute>} />
-            <Route path="/settings/organization/users" element={<RoleRoute path="/settings/organization/users"><OrganizationUsersPage /></RoleRoute>} />
-            <Route path="/settings/organization/roles" element={<RoleRoute path="/settings/organization/roles"><OrganizationRolesPage /></RoleRoute>} />
-            <Route path="/settings/organization/audit" element={<RoleRoute path="/settings/organization/audit"><OrganizationAuditPage /></RoleRoute>} />
+              <Route path="/settings/organization" element={<Navigate to="/settings/organization/details" replace />} />
+              <Route path="/settings/organization/details" element={<RoleRoute path="/settings/organization/details"><OrganizationDetailsPage /></RoleRoute>} />
+              <Route path="/settings/organization/users" element={<RoleRoute path="/settings/organization/users"><OrganizationUsersPage /></RoleRoute>} />
+              <Route path="/settings/organization/roles" element={<RoleRoute path="/settings/organization/roles"><OrganizationRolesPage /></RoleRoute>} />
+              <Route path="/settings/organization/audit" element={<RoleRoute path="/settings/organization/audit"><OrganizationAuditPage /></RoleRoute>} />
+            </Route>
 
             {/* Tools */}
             <Route path="/ai-search" element={<RoleRoute path="/ai-search"><AISearchPage /></RoleRoute>} />
