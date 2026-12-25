@@ -108,7 +108,7 @@ A push to `main` runs `.github/workflows/desktop-release.yml`. That workflow bui
 Add these repository secrets before the first `main` release:
 
 - `APP_ENV_FILE`: the full contents of the root `.env` file.
-- `TAURI_SIGNING_PRIVATE_KEY`: the contents of `frontend/src-tauri/.tauri/kkr-erp.key`.
+- `TAURI_SIGNING_PRIVATE_KEY`: the updater private key that matches the public key in `frontend/src-tauri/tauri.conf.json`.
 - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: only if that private key has a password.
 
 If the version already on `main` is published, the workflow raises the patch version, builds that version, and commits the bump with `[skip release]`. The Updates page checks GitHub when it opens and recommends the newer release.
