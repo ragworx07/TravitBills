@@ -42,7 +42,6 @@ const EMPTY_ORG: OrganizationSettings = {
   default_terms: '',
   signature_image: '',
   logo_image: '',
-  header_image: '',
   tagline: '',
   registration_no: '',
   branches: '',
@@ -101,7 +100,7 @@ export function OrganizationDetailsPage() {
     onError: (err) => notify.error(getApiErrorMessage(err, 'Could not update organization details')),
   });
 
-  function handleImageUpload(field: 'signature_image' | 'logo_image' | 'header_image', label: string) {
+  function handleImageUpload(field: 'signature_image' | 'logo_image', label: string) {
     return async (e: ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
       e.target.value = '';
@@ -396,7 +395,6 @@ export function OrganizationDetailsPage() {
               {(
                 [
                   ['logo_image', 'Company Logo', 'The SNB logo prints on invoices, quotations, letters and purchase vouchers. Upload an image only to replace it.'],
-                  ['header_image', 'Invoice Header Picture', 'Printed at the right of the invoice header, opposite the logo. Leave it empty to give the company name that space.'],
                   ['signature_image', 'Authorized Signatory Image', 'Printed above Authorised Signatory.'],
                 ] as const
               ).map(([field, label, hint]) => (

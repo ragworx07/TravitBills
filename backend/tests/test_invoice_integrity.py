@@ -1,12 +1,15 @@
 """Input limits, numbering, line order and header details of printed invoices."""
 
 import json
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from src.core.services.challan_billing import split_transport
 from src.data.models.postgres.bill import Bill
+from src.data.models.postgres.material_master import MaterialMaster
+from src.data.models.postgres.stock_movement import StockMovement
 from tests.test_edit_invoices import _customer
 from tests.test_general_erp import erp_ctx  # noqa: F401  (shared fixture)
 from tests.test_phase1_safety import API, TODAY, _bill, _line, staff  # noqa: F401
@@ -87,16 +90,71 @@ def test_transport_is_read_as_mode_and_transporter(saved, parts):
     assert split_transport(saved) == parts
 
 
-def test_header_picture_is_checked_and_kept(erp_ctx):  # noqa: F811
+def test_invoice_header_has_no_picture(erp_ctx):  # noqa: F811
     client, headers, url = erp_ctx["client"], erp_ctx["admin_hdrs"], f"{API}/settings/organization"
     before = client.get(url, headers=headers).json()
-    picture = "data:image/png;base64,iVBORw0KGgo="
-    try:
-        assert client.put(url, json={**before, "header_image": "data:text/html;base64,PGI+"}, headers=headers).status_code == 400
-        assert client.put(url, json={**before, "header_image": picture}, headers=headers).status_code == 200
-        # An older copy of the app does not send the field.
-        older = {k: v for k, v in before.items() if k != "header_image"}
-        assert client.put(url, json=older, headers=headers).status_code == 200
-        assert client.get(url, headers=headers).json()["header_image"] == picture
-    finally:
-        client.put(url, json={**before, "header_image": before.get("header_image") or ""}, headers=headers)
+    assert "header_image" not in before
+    # A copy of the app opened before the picture was removed still sends it. It is not stored again.
+    saved = client.put(url, json={**before, "header_image": "data:image/png;base64,iVBORw0KGgo="}, headers=headers)
+    assert saved.status_code == 200
+    assert client.get(url, headers=headers).json() == before
+
+
+def test_stock_follows_every_line_when_saved_together(erp_ctx):  # noqa: F811
+    client, headers, db = erp_ctx["client"], erp_ctx["admin_hdrs"], erp_ctx["db"]
+    products = []
+    for name in ("Stock line A", "Stock line B"):
+        product = MaterialMaster(name=f"{name} {uuid.uuid4().hex[:8]}", unit="pcs", selling_price=10, current_stock=10)
+        db.add(product)
+        db.commit()
+        products.append(product.id)
+        erp_ctx["created_products"].append(product.id)
+    first, second = products
+
+    def stock():
+        db.expire_all()
+        return [float(db.get(MaterialMaster, i).current_stock) for i in products]
+
+    def body(*lines):
+        items = [{"product_id": p, "description": "x", "unit": "pcs", "quantity": q, "rate": 10} for p, q in lines]
+        return {"bill_date": "2026-12-24", "client_name": "Stock test", "items": items}
+
+    # The same product on two lines, and the products not in the order of their ids.
+    made = client.post(BILLS, json=body((second, 1), (first, 2), (second, 3)), headers=headers)
+    assert made.status_code == 201
+    bill = made.json()
+    erp_ctx["created_bills"].append(bill["id"])
+    assert stock() == [8, 6]
+    moves = db.query(StockMovement).filter_by(reference_type="bill", reference_id=bill["id"]).order_by(StockMovement.id)
+    assert [(m.product_id, float(m.quantity_before), float(m.quantity_after)) for m in moves] == [
+        (second, 10, 9),
+        (first, 10, 8),
+        (second, 9, 6),
+    ]
+
+    # Two lines that are only too much together. Nothing of a refused invoice may stay behind.
+    refused = client.post(BILLS, json=body((first, 1), (second, 4), (second, 4)), headers=headers)
+    assert refused.status_code == 400 and "Insufficient stock" in refused.json()["detail"]
+    assert stock() == [8, 6]
+
+    edited = client.put(f"{BILLS}/{bill['id']}", json=body((first, 5), (second, 1)), headers=headers)
+    assert edited.status_code == 200
+    assert stock() == [5, 9]
+    assert client.post(f"{BILLS}/{bill['id']}/cancel", json={"reason": "test"}, headers=headers).status_code == 200
+    assert stock() == [10, 10]
+
+
+def test_long_lists_can_leave_out_the_lines(erp_ctx):  # noqa: F811
+    client, headers = erp_ctx["client"], erp_ctx["admin_hdrs"]
+    made = client.post(
+        BILLS,
+        json={"bill_date": "2026-12-24", "client_name": "List test", "items": [{"description": "x", "quantity": 1, "rate": 10}]},
+        headers=headers,
+    ).json()
+    erp_ctx["created_bills"].append(made["id"])
+    full, short = (
+        next(b for b in client.get(BILLS, params=p, headers=headers).json() if b["id"] == made["id"])
+        for p in ({}, {"include_items": False})
+    )
+    assert len(full["items"]) == 1
+    assert short == {**full, "items": []}

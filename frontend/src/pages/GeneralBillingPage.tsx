@@ -17,7 +17,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { BillDispatchFields, dispatchPayload, EMPTY_DISPATCH, hasDispatchDetails, type DispatchForm } from '../components/BillDispatchFields';
@@ -316,6 +316,142 @@ function customerAddress(c: Customer | null) {
     .filter(Boolean)
     .join(', ');
 }
+
+interface LineRowProps {
+  line: ComputedLine;
+  number: number;
+  isGst: boolean;
+  canOverridePrice: boolean;
+  canApplyDiscount: boolean;
+  onChange: (key: string, patch: Partial<DraftLine>) => void;
+  onRemove: (key: string) => void;
+}
+
+/** The totals are worked out afresh on every change, so lines are compared by what they hold. */
+function sameLineRow({ line: a, ...before }: LineRowProps, { line: b, ...after }: LineRowProps) {
+  const same = <T extends object>(x: T, y: T) => (Object.keys({ ...x, ...y }) as (keyof T)[]).every((key) => Object.is(x[key], y[key]));
+  return same(before, after) && same(a, b);
+}
+
+/** One item line of the billing screen. Only the lines that changed are drawn again. */
+const LineRow = memo(function LineRow({ line, number, isGst, canOverridePrice, canApplyDiscount, onChange, onRemove }: LineRowProps) {
+  const overStock = line.available_stock !== null && line.quantity > line.available_stock;
+  return (
+    <tr data-line={line.key} className="even:bg-[#FAFBFD] focus-within:!bg-[#EEF3FC]">
+      <td data-col="number" className="border-b border-r border-[#EEF1F5] px-3 py-1 text-[#64748B]">{number}</td>
+      <td data-col="description" className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
+        {line.product_id ? (
+          <div className="px-1.5">
+            <p className="whitespace-pre-line break-words font-medium text-[#0F172A]">{line.description}</p>
+            {line.available_stock !== null && (
+              <p className={`text-[10.5px] ${overStock ? 'font-semibold text-[#DC2626]' : 'text-[#94A3B8]'}`}>
+                In stock: {line.available_stock} {line.unit}
+              </p>
+            )}
+          </div>
+        ) : (
+          <textarea
+            aria-label={`Line ${number} description`}
+            data-cell="description"
+            title="Shift+Enter for a new line"
+            rows={line.description.split('\n').length}
+            maxLength={MAX_DESCRIPTION}
+            value={line.description}
+            onChange={(e) => onChange(line.key, { description: e.target.value })}
+            className={`${cellInput.replace('h-8', 'min-h-8')} block resize-none py-1.5 font-medium leading-[1.35] [field-sizing:content]`}
+          />
+        )}
+      </td>
+      <td data-label="HSN/SAC" className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
+        <input
+          data-cell="hsn"
+          aria-label={`Line ${number} HSN or SAC`}
+          value={line.hsn_code}
+          maxLength={12}
+          onChange={(e) => onChange(line.key, { hsn_code: e.target.value })}
+          className={cellInput}
+        />
+      </td>
+      <td data-label="Qty" className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
+        <NumberCell
+          data-line-qty
+          data-cell="quantity"
+          aria-label={`Line ${number} quantity`}
+          value={line.quantity}
+          onCommit={(quantity) => onChange(line.key, { quantity })}
+          className={`min-w-[64px] ${overStock ? 'text-[#DC2626]' : ''}`}
+        />
+      </td>
+      <td data-label="Unit" className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
+        <input
+          data-cell="unit"
+          aria-label={`Line ${number} unit`}
+          value={line.unit}
+          maxLength={12}
+          disabled={line.product_id !== null}
+          onChange={(e) => onChange(line.key, { unit: e.target.value })}
+          className={`${cellInput} capitalize`}
+        />
+      </td>
+      <td data-label="Rate" className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
+        <NumberCell
+          data-cell="rate"
+          aria-label={`Line ${number} rate`}
+          value={line.rate}
+          disabled={line.product_id !== null && !canOverridePrice}
+          onCommit={(rate) => onChange(line.key, { rate })}
+          className="min-w-[80px]"
+        />
+      </td>
+      <td data-label="Disc %" className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
+        <NumberCell
+          data-cell="discount"
+          aria-label={`Line ${number} discount percent`}
+          max="100"
+          value={line.discount_percent}
+          disabled={!canApplyDiscount}
+          onCommit={(percent) => onChange(line.key, { fixed_discount: 0, discount_percent: Math.min(100, percent) })}
+        />
+      </td>
+      <td data-label="Taxable" className="border-b border-r border-[#EEF1F5] px-3 py-1 text-right tabular-nums">{fmt(line.taxable)}</td>
+      {isGst && (
+        <td data-label="GST %" className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
+          <select
+            data-cell="gst"
+            aria-label={`Line ${number} GST rate`}
+            value={line.tax_rate}
+            onChange={(e) => onChange(line.key, { tax_rate: Number(e.target.value) })}
+            className={`${cellInput} min-w-[64px] !px-1`}
+          >
+            {Array.from(new Set([...GST_RATES, line.tax_rate]))
+              .sort((a, b) => a - b)
+              .map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+          </select>
+        </td>
+      )}
+      {isGst && <td data-label="GST" className="border-b border-r border-[#EEF1F5] px-3 py-1 text-right tabular-nums">{fmt(line.tax)}</td>}
+      {isGst && (
+        <td data-label="Amount" className="border-b border-r border-[#EEF1F5] px-3 py-1 text-right font-semibold tabular-nums text-[#0F172A]">
+          {fmt(line.amount)}
+        </td>
+      )}
+      <td data-col="remove" className="border-b border-[#EEF1F5] text-center">
+        <button
+          type="button"
+          onClick={() => onRemove(line.key)}
+          className="rounded p-1.5 text-[#94A3B8] hover:bg-rose-50 hover:text-[#DC2626]"
+          aria-label={`Remove line ${number}`}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      </td>
+    </tr>
+  );
+}, sameLineRow);
 
 /* ------------------------------------------------------------------ */
 /* Page                                                                */
@@ -763,9 +899,13 @@ export function GeneralBillingPage({
     focusTaxStep(steps.indexOf(e.currentTarget) + 1);
   }
 
-  function updateLine(key: string, patch: Partial<DraftLine>) {
+  const updateLine = useCallback((key: string, patch: Partial<DraftLine>) => {
     setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  }
+  }, []);
+
+  const removeLine = useCallback((key: string) => {
+    setLines((prev) => prev.filter((l) => l.key !== key));
+  }, []);
 
   function applyInvoiceDiscount() {
     const raw = discountInput.trim();
@@ -1882,7 +2022,7 @@ export function GeneralBillingPage({
           }
           className="min-w-0"
         >
-          <div className="overflow-x-auto">
+          <div className="invoice-lines overflow-x-auto">
             <table className={`w-full border-collapse text-[12.5px] ${livePreview ? 'min-w-[1060px]' : 'min-w-[900px]'}`}>
               <thead>
                 <tr className="bg-[#F3F5F9] text-left text-[11.5px] font-semibold text-[#334155]">
@@ -1901,127 +2041,21 @@ export function GeneralBillingPage({
                 </tr>
               </thead>
               <tbody onKeyDown={onTableKeyDown}>
-                {totals.rows.map((line, i) => {
-                  const overStock = line.available_stock !== null && line.quantity > line.available_stock;
-                  return (
-                    <tr key={line.key} data-line={line.key} className="even:bg-[#FAFBFD] focus-within:!bg-[#EEF3FC]">
-                      <td className="border-b border-r border-[#EEF1F5] px-3 py-1 text-[#64748B]">{i + 1}</td>
-                      <td className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
-                        {line.product_id ? (
-                          <div className="px-1.5">
-                            <p className="whitespace-pre-line break-words font-medium text-[#0F172A]">{line.description}</p>
-                            {line.available_stock !== null && (
-                              <p className={`text-[10.5px] ${overStock ? 'font-semibold text-[#DC2626]' : 'text-[#94A3B8]'}`}>
-                                In stock: {line.available_stock} {line.unit}
-                              </p>
-                            )}
-                          </div>
-                        ) : (
-                          <textarea
-                            aria-label={`Line ${i + 1} description`}
-                            data-cell="description"
-                            title="Shift+Enter for a new line"
-                            rows={line.description.split('\n').length}
-                            maxLength={MAX_DESCRIPTION}
-                            value={line.description}
-                            onChange={(e) => updateLine(line.key, { description: e.target.value })}
-                            className={`${cellInput.replace('h-8', 'min-h-8')} block resize-none py-1.5 font-medium leading-[1.35] [field-sizing:content]`}
-                          />
-                        )}
-                      </td>
-                      <td className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
-                        <input
-                          data-cell="hsn"
-                          aria-label={`Line ${i + 1} HSN or SAC`}
-                          value={line.hsn_code}
-                          maxLength={12}
-                          onChange={(e) => updateLine(line.key, { hsn_code: e.target.value })}
-                          className={cellInput}
-                        />
-                      </td>
-                      <td className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
-                        <NumberCell
-                          data-line-qty
-                          data-cell="quantity"
-                          aria-label={`Line ${i + 1} quantity`}
-                          value={line.quantity}
-                          onCommit={(quantity) => updateLine(line.key, { quantity })}
-                          className={`min-w-[64px] ${overStock ? 'text-[#DC2626]' : ''}`}
-                        />
-                      </td>
-                      <td className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
-                        <input
-                          data-cell="unit"
-                          aria-label={`Line ${i + 1} unit`}
-                          value={line.unit}
-                          maxLength={12}
-                          disabled={line.product_id !== null}
-                          onChange={(e) => updateLine(line.key, { unit: e.target.value })}
-                          className={`${cellInput} capitalize`}
-                        />
-                      </td>
-                      <td className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
-                        <NumberCell
-                          data-cell="rate"
-                          aria-label={`Line ${i + 1} rate`}
-                          value={line.rate}
-                          disabled={line.product_id !== null && !canOverridePrice}
-                          onCommit={(rate) => updateLine(line.key, { rate })}
-                          className="min-w-[80px]"
-                        />
-                      </td>
-                      <td className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
-                        <NumberCell
-                          data-cell="discount"
-                          aria-label={`Line ${i + 1} discount percent`}
-                          max="100"
-                          value={line.discount_percent}
-                          disabled={!canApplyDiscount}
-                          onCommit={(percent) => updateLine(line.key, { fixed_discount: 0, discount_percent: Math.min(100, percent) })}
-                        />
-                      </td>
-                      <td className="border-b border-r border-[#EEF1F5] px-3 py-1 text-right tabular-nums">{fmt(line.taxable)}</td>
-                      {isGst && (
-                        <td className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
-                          <select
-                            data-cell="gst"
-                            aria-label={`Line ${i + 1} GST rate`}
-                            value={line.tax_rate}
-                            onChange={(e) => updateLine(line.key, { tax_rate: Number(e.target.value) })}
-                            className={`${cellInput} min-w-[64px] !px-1`}
-                          >
-                            {Array.from(new Set([...GST_RATES, line.tax_rate]))
-                              .sort((a, b) => a - b)
-                              .map((r) => (
-                                <option key={r} value={r}>
-                                  {r}
-                                </option>
-                              ))}
-                          </select>
-                        </td>
-                      )}
-                      {isGst && <td className="border-b border-r border-[#EEF1F5] px-3 py-1 text-right tabular-nums">{fmt(line.tax)}</td>}
-                      {isGst && (
-                        <td className="border-b border-r border-[#EEF1F5] px-3 py-1 text-right font-semibold tabular-nums text-[#0F172A]">
-                          {fmt(line.amount)}
-                        </td>
-                      )}
-                      <td className="border-b border-[#EEF1F5] text-center">
-                        <button
-                          type="button"
-                          onClick={() => setLines((prev) => prev.filter((l) => l.key !== line.key))}
-                          className="rounded p-1.5 text-[#94A3B8] hover:bg-rose-50 hover:text-[#DC2626]"
-                          aria-label={`Remove line ${i + 1}`}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {totals.rows.map((line, i) => (
+                  <LineRow
+                    key={line.key}
+                    line={line}
+                    number={i + 1}
+                    isGst={isGst}
+                    canOverridePrice={canOverridePrice}
+                    canApplyDiscount={canApplyDiscount}
+                    onChange={updateLine}
+                    onRemove={removeLine}
+                  />
+                ))}
                 <tr className="bg-[#F8FAFD] focus-within:!bg-[#EEF3FC]">
-                  <td className="border-b border-r border-[#EEF1F5] px-3 py-1 font-semibold text-[#0F2147]">{lines.length + 1}</td>
-                  <td className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
+                  <td data-col="number" className="border-b border-r border-[#EEF1F5] px-3 py-1 font-semibold text-[#0F2147]">{lines.length + 1}</td>
+                  <td data-col="description" className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
                     <div className="min-w-[210px]">
                       <ItemEntryCell
                         id={`billing-item${idSfx}`}
@@ -2048,6 +2082,7 @@ export function GeneralBillingPage({
                     </div>
                   </td>
                   <td
+                    data-col="hint"
                     colSpan={colCount - 2}
                     aria-live="polite"
                     className={`border-b border-[#EEF1F5] px-3 text-[12px] ${finishArmed ? 'font-semibold text-[#0F2147]' : 'text-[#64748B]'}`}
@@ -2060,7 +2095,7 @@ export function GeneralBillingPage({
                   </td>
                 </tr>
                 {Array.from({ length: fillerRows }, (_, i) => (
-                  <tr key={`filler-${i}`} onClick={() => itemInputRef.current?.focus()} className="h-[37px] cursor-text even:bg-[#FAFBFD]">
+                  <tr key={`filler-${i}`} onClick={() => itemInputRef.current?.focus()} data-row="blank" className="h-[37px] cursor-text even:bg-[#FAFBFD]">
                     <td className="border-b border-r border-[#EEF1F5] px-3 text-[#CBD3DF]">{lines.length + i + 2}</td>
                     <td colSpan={colCount - 1} className="border-b border-[#EEF1F5]" />
                   </tr>
@@ -2069,14 +2104,14 @@ export function GeneralBillingPage({
               <tfoot>
                 <tr className="border-t-2 border-[#0F2147] bg-[#F3F5F9] font-semibold text-[#0F172A]">
                   <td className="px-3 py-2.5" />
-                  <td className="px-3 py-2.5 text-[11.5px] uppercase tracking-[0.06em]">Total</td>
+                  <td data-col="total" className="px-3 py-2.5 text-[11.5px] uppercase tracking-[0.06em]">Total</td>
                   <td />
-                  <td className="px-3 py-2.5 text-right tabular-nums">{qtyFmt(totals.quantity)}</td>
+                  <td data-label="Qty" className="px-3 py-2.5 text-right tabular-nums">{qtyFmt(totals.quantity)}</td>
                   <td colSpan={3} />
-                  <td className="px-3 py-2.5 text-right tabular-nums">{fmt(totals.taxable)}</td>
+                  <td data-label="Taxable" className="px-3 py-2.5 text-right tabular-nums">{fmt(totals.taxable)}</td>
                   {isGst && <td />}
-                  {isGst && <td className="px-3 py-2.5 text-right tabular-nums">{fmt(totals.taxTotal)}</td>}
-                  {isGst && <td className="px-3 py-2.5 text-right tabular-nums">{fmt(r2(totals.taxable + totals.taxTotal))}</td>}
+                  {isGst && <td data-label="GST" className="px-3 py-2.5 text-right tabular-nums">{fmt(totals.taxTotal)}</td>}
+                  {isGst && <td data-label="Amount" className="px-3 py-2.5 text-right tabular-nums">{fmt(r2(totals.taxable + totals.taxTotal))}</td>}
                   <td />
                 </tr>
               </tfoot>
@@ -2095,7 +2130,7 @@ export function GeneralBillingPage({
               />
             </Field>
             <Field label="Amount in words">
-              <div className={`${readOnlyCls} font-semibold text-[#0F172A]`}>
+              <div className={`${readOnlyCls.replace('h-9', 'min-h-9').replace('truncate', '')} py-1.5 font-semibold text-[#0F172A]`}>
                 {totals.total > 0 ? `Rupees ${amountToIndianRupeesWords(totals.total)}` : '—'}
               </div>
             </Field>

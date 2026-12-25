@@ -26,11 +26,13 @@ import {
   WRITE_LINE,
 } from './parts';
 
-/* The boxes of the A4 invoice, in the order they are printed. Sizes follow the invoice template. */
+/* The boxes of the A4 and A5 invoice, in the order they are printed. Sizes follow the invoice template. */
 
-/** Width of the logo box and of the picture box in the letterhead. */
-const LETTERHEAD_SIDE = 195;
-const LETTERHEAD_HEIGHT = 139;
+/** Space left and right inside the boxes of a grid, in pixels. */
+const CELL_SIDE = 12;
+/** Layout widths in pixels: below the first the boxes are tighter and empty ones left out, above the second the details fit on one line. */
+const NARROW_SHEET = 700;
+const WIDE_SHEET = 900;
 
 const pieces = (parts: (string | null | undefined | false)[]) => parts.filter(Boolean) as string[];
 
@@ -68,81 +70,116 @@ function TitleRow({ m, copy }: { m: InvoiceModel; copy: InvoiceCopy | null }) {
   );
 }
 
-/** One line of the letterhead: bold names, each followed by its value. Blank ones are left out. */
-function FactLine({ facts }: { facts: [string, string | null | undefined | false][] }) {
-  const shown = facts.filter(([, value]) => value);
-  if (!shown.length) return null;
+/** An address that only breaks after a comma, so "Naduvaneri (PO)" stays on one line. */
+function AddressLines({ text }: { text: string }) {
+  const parts = text.split(', ');
   return (
-    <div>
-      {shown.map(([name, value], i) => (
-        <span key={name}>
-          {i > 0 && ' · '}
-          <Strong>{name}</Strong> {value}
+    <div style={{ textWrap: 'balance' }}>
+      {parts.map((part, i) => (
+        <span key={i}>
+          <span style={part.length <= 32 ? { whiteSpace: 'nowrap' } : undefined}>
+            {part}
+            {i < parts.length - 1 && ','}
+          </span>{' '}
         </span>
       ))}
     </div>
   );
 }
 
-/** Logo, company and picture. Without an uploaded picture the company box takes its place. */
-function Letterhead({ m }: { m: InvoiceModel }) {
-  const { org } = m;
-  const side: CSSProperties = { width: `${LETTERHEAD_SIDE}px`, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' };
-  const nameSize = m.orgUpper.length <= 16 ? 28.7 : m.orgUpper.length <= 26 ? 22 : 18;
-  const tagline = org?.tagline || (org?.trade_name !== m.orgName && org?.trade_name);
+/** One box of a details grid: a small label over its value. The last box of a short line fills it. */
+function GridCell({ label, perRow, first, last, narrow, size = 13.9, children }: { label: string; perRow: number; first: boolean; last: boolean; narrow: boolean; size?: number; children: ReactNode }) {
   return (
-    <div style={{ display: 'flex', minHeight: `${LETTERHEAD_HEIGHT + 3}px`, border: FRAME, borderTop: `2px solid ${NAVY}` }}>
-      <div style={{ ...side, borderRight: FRAME }}>
-        <InvoiceLogo model={m} width={152} height={118} tone="colour" />
-      </div>
-      <div
-        style={{
-          flex: '1 1 0',
-          minWidth: 0,
-          padding: '9px 8px',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          textAlign: 'center',
-          fontSize: '12.8px',
-          lineHeight: '18px',
-          overflowWrap: 'anywhere',
-        }}
-      >
-        <div style={{ fontFamily: NAME_FONT, fontWeight: 700, fontSize: `${nameSize}px`, letterSpacing: '0.5px', lineHeight: 1.2, color: NAVY, marginBottom: '4px' }}>
-          {m.orgUpper}
-        </div>
-        {tagline && <div style={{ color: MUTED, fontSize: '11.5px', lineHeight: '15px' }}>{tagline}</div>}
-        {m.orgAddress && <div>{m.orgAddress}</div>}
-        <FactLine
-          facts={[
-            ['GSTIN', m.isGst && (org?.gstin || 'Not configured')],
-            ['PAN', org?.pan],
-            ['CIN/Udyam', org?.registration_no],
-          ]}
-        />
-        <FactLine facts={[['Tel', org?.phone]]} />
-        <FactLine
-          facts={[
-            ['Email', org?.email],
-            ['Web', org?.website],
-          ]}
-        />
-      </div>
-      {isSafeRasterImageUri(m.headerImage) && (
-        <div style={{ ...side, borderLeft: FRAME }}>
-          <img src={m.headerImage} alt="" style={{ width: '181px', height: '131px', objectFit: 'contain', display: 'block' }} />
-        </div>
-      )}
+    <div
+      style={{
+        ...(last ? { flex: '1 1 0' } : { width: `${100 / perRow}%`, flexShrink: 0 }),
+        boxSizing: 'border-box',
+        minWidth: 0,
+        minHeight: narrow ? 0 : '40px',
+        padding: narrow ? `2px ${CELL_SIDE}px` : `4px ${CELL_SIDE}px 3px`,
+        borderLeft: first ? 0 : HAIR,
+      }}
+    >
+      <Label>{label.toUpperCase()}</Label>
+      <div style={{ fontSize: `${size}px`, fontWeight: 600, overflowWrap: 'anywhere', lineHeight: 1.3 }}>{children}</div>
     </div>
   );
 }
 
-/** Invoice and transport details, `perRow` to a line. The last cell of a short line fills it. */
-function Details({ m, perRow }: { m: InvoiceModel; perRow: number }) {
+/**
+ * Logo and company on top, then the registration and contact details in boxes. It uses the column
+ * lines, margins and label style of the details grid below it.
+ */
+function Letterhead({ m, wide }: { m: InvoiceModel; wide: number }) {
+  const { org } = m;
+  const narrow = wide < NARROW_SHEET;
+  const nameSize = m.orgUpper.length <= 16 ? 31 : m.orgUpper.length <= 26 ? 23 : 18;
+  const tagline = org?.tagline || (org?.trade_name !== m.orgName && org?.trade_name);
+  const facts = (
+    [
+      ['GSTIN', m.isGst && (org?.gstin || 'Not configured')],
+      ['Phone', org?.phone],
+      ['Email', org?.email],
+      ['PAN', org?.pan],
+      ['CIN/Udyam', org?.registration_no],
+      ['Website', org?.website],
+    ] as [string, string | false | undefined][]
+  ).filter((fact): fact is [string, string] => Boolean(fact[1]));
+  const perRow = wide > WIDE_SHEET ? Math.max(3, facts.length) : 3;
+  // One text size for all boxes, small enough for the longest value to stay on one line.
+  const longest = Math.max(1, ...facts.map(([, value]) => value.length));
+  const factSize = Math.max(10.5, Math.min(13.9, (wide / perRow - CELL_SIDE * 2) / (longest * 0.59)));
+  return (
+    <div style={{ border: FRAME, borderTop: `2px solid ${NAVY}` }}>
+      <div style={{ display: 'flex', minHeight: narrow ? '84px' : '104px' }}>
+        <div style={{ width: `${100 / 3}%`, boxSizing: 'border-box', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <InvoiceLogo model={m} width={narrow ? 140 : 170} height={narrow ? 76 : 92} tone="colour" />
+        </div>
+        <div
+          style={{
+            flex: '1 1 0',
+            minWidth: 0,
+            padding: `${narrow ? 5 : 8}px ${CELL_SIDE}px`,
+            borderLeft: HAIR,
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'center',
+            fontSize: '12.9px',
+            lineHeight: '17.8px',
+            overflowWrap: 'anywhere',
+          }}
+        >
+          <div style={{ fontFamily: NAME_FONT, fontWeight: 700, fontSize: `${nameSize}px`, letterSpacing: '0.8px', lineHeight: 1.15, color: NAVY }}>{m.orgUpper}</div>
+          {tagline && <div style={{ color: MUTED, fontSize: '11.5px', lineHeight: '15px', marginTop: '1px' }}>{tagline}</div>}
+          {m.orgAddress && (
+            <div style={{ marginTop: '5px' }}>
+              <AddressLines text={m.orgAddress} />
+            </div>
+          )}
+        </div>
+      </div>
+      {Array.from({ length: Math.ceil(facts.length / perRow) }, (_, r) => {
+        const row = facts.slice(r * perRow, (r + 1) * perRow);
+        return (
+          <div key={r} style={{ display: 'flex', borderTop: HAIR }}>
+            {row.map(([label, value], c) => (
+              <GridCell key={label} label={label} perRow={perRow} narrow={narrow} first={c === 0} last={c === row.length - 1} size={factSize}>
+                {value}
+              </GridCell>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Invoice and transport details, `perRow` to a line. */
+function Details({ m, perRow, narrow }: { m: InvoiceModel; perRow: number; narrow: boolean }) {
   const rows: DetailCell[][] = [];
   for (const row of m.cellRows) {
+    // Small paper has no room for a line of empty boxes to write in.
+    if (narrow && !row.some((cell) => cell.value)) continue;
     const before = rows[rows.length - 1];
     if (before && row[0].label !== 'IRN' && before[0].label !== 'IRN' && before.length + row.length <= perRow) before.push(...row);
     else rows.push([...row]);
@@ -154,20 +191,9 @@ function Details({ m, perRow }: { m: InvoiceModel; perRow: number }) {
         {rows.map((row, r) => (
           <div key={r} style={{ display: 'flex', borderTop: r ? HAIR : 0 }}>
             {row.map((cell, c) => (
-              <div
-                key={cell.label}
-                style={{
-                  ...(c === row.length - 1 ? { flex: '1 1 0' } : { width: `${100 / perRow}%`, flexShrink: 0 }),
-                  boxSizing: 'border-box',
-                  minWidth: 0,
-                  minHeight: '40px',
-                  padding: '4px 12px 3px',
-                  borderLeft: c ? HAIR : 0,
-                }}
-              >
-                <Label>{cell.label.toUpperCase()}</Label>
-                <div style={{ fontSize: cell.label === 'IRN' ? '11px' : '13.9px', fontWeight: 600, overflowWrap: 'anywhere', lineHeight: 1.3 }}>{cell.value}</div>
-              </div>
+              <GridCell key={cell.label} label={cell.label} perRow={perRow} narrow={narrow} first={c === 0} last={c === row.length - 1} size={cell.label === 'IRN' ? 11 : undefined}>
+                {cell.value}
+              </GridCell>
             ))}
           </div>
         ))}
@@ -217,14 +243,14 @@ function PartyBox({ m, title, party, edge }: { m: InvoiceModel; title: string; p
 }
 
 /** Top of page 1. */
-export function Heading({ m, copy, landscape }: { m: InvoiceModel; copy: InvoiceCopy | null; landscape: boolean }) {
+export function Heading({ m, copy, wide }: { m: InvoiceModel; copy: InvoiceCopy | null; /** Width of the page inside its edges. */ wide: number }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: `${GAP}px`, paddingBottom: `${GAP}px` }}>
       <div>
         <TitleRow m={m} copy={copy} />
-        <Letterhead m={m} />
+        <Letterhead m={m} wide={wide} />
       </div>
-      <Details m={m} perRow={landscape ? 6 : 3} />
+      <Details m={m} perRow={wide > WIDE_SHEET ? 6 : 3} narrow={wide < NARROW_SHEET} />
       <div style={{ display: 'flex', border: FRAME }}>
         <PartyBox m={m} title="BILLED TO" party={m.billTo} edge={false} />
         <PartyBox m={m} title="SHIPPED TO" party={m.shipTo} edge />
@@ -286,9 +312,23 @@ export function TotalsBox({ m }: { m: InvoiceModel }) {
       {m.isGst && row('SGST / UTGST', money(m.sgst))}
       {m.isGst && row('IGST', money(m.igst))}
       {row('Round Off', signedMoney(m.roundOff))}
-      <div style={{ background: SHADE_STRONG, borderTop: `1px solid ${NAVY}`, marginTop: '-1px', padding: '7px 12px 6px', color: NAVY }}>
-        <div style={{ ...sectionTitle, whiteSpace: 'nowrap' }}>{`${m.docWord === 'Credit Note' ? 'NOTE' : m.docWord.toUpperCase()} TOTAL (₹)`}</div>
-        <div style={{ ...NUM, fontWeight: 700, fontSize: '21.3px', lineHeight: '26px' }}>{money(m.total)}</div>
+      {/* One line, on the same left and right edges as the rows above. The box widens for a very large total. */}
+      <div
+        style={{
+          background: SHADE_STRONG,
+          borderTop: `1px solid ${NAVY}`,
+          marginTop: '-1px',
+          padding: '9px 12px',
+          color: NAVY,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '14px',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        <span style={{ ...sectionTitle, fontSize: '12px', lineHeight: '24px' }}>{`${m.docWord === 'Credit Note' ? 'NOTE' : m.docWord.toUpperCase()} TOTAL`}</span>
+        <span style={{ ...NUM, fontWeight: 700, fontSize: '19px', lineHeight: '24px' }}>₹ {money(m.total)}</span>
       </div>
       {m.paid > 0 && <div style={{ borderTop: HAIR_LIGHT }}>{row('Amount Received', money(m.paid))}</div>}
       {m.paid > 0 && <div style={{ marginBottom: '-1px' }}>{row('Balance Due', money(m.balance), true)}</div>}
@@ -314,23 +354,43 @@ export function WordsBox({ m }: { m: InvoiceModel }) {
 
 /** Bank accounts and UPI, terms, and the place to sign. Long terms are printed elsewhere. */
 export function PaymentBox({ m, terms }: { m: InvoiceModel; terms: ReactNode }) {
-  const extra: CSSProperties = { borderTop: HAIR, marginTop: '4px', paddingTop: '4px' };
+  const holder: [string, ReactNode] = ['A/c Name', <Strong>{m.orgUpper}</Strong>];
+  // Two accounts share the height of the box equally, with their rows spread over it up to a limit.
+  // One account alone keeps its rows together at the top, like the terms beside it.
+  const bankRowsBox: CSSProperties = {
+    flex: '1 1 auto',
+    // The minimum wins over the limit when a long name or branch wraps.
+    minHeight: 'max-content',
+    maxHeight: '88px',
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: m.accounts.length > 1 ? 'space-between' : 'flex-start',
+  };
   return (
     <div style={{ display: 'flex', border: FRAME, fontSize: '12.3px', lineHeight: '16.5px' }}>
       {m.hasBank && (
-        <div style={{ borderRight: FRAME, ...(terms ? { width: '45.5%', flexShrink: 0 } : { flex: '1 1 0', minWidth: 0 }) }}>
+        <div style={{ borderRight: FRAME, display: 'flex', flexDirection: 'column', ...(terms ? { width: '45.5%', flexShrink: 0 } : { flex: '1 1 0', minWidth: 0 }) }}>
           <div style={barTitle}>BANK DETAILS</div>
-          <div style={{ display: 'flex', gap: '8px', padding: '6px 12px' }}>
-            <div style={{ flex: '1 1 0', minWidth: 0 }}>
-              <DetailRows rows={[['A/c Name', <Strong>{m.orgUpper}</Strong>]]} />
+          <div style={{ flex: '1 1 auto', display: 'flex', alignItems: 'stretch' }}>
+            <div style={{ flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column' }}>
               {m.accounts.map((account, i) => (
-                <div key={i} style={i ? extra : undefined}>
-                  <DetailRows rows={bankRows(account)} />
+                <div key={i} style={{ flex: '1 1 0', padding: '6px 12px', display: 'flex', flexDirection: 'column', ...(i ? { borderTop: HAIR } : null) }}>
+                  <div style={bankRowsBox}>
+                    <DetailRows rows={[holder, ...bankRows(account)]} />
+                  </div>
                 </div>
               ))}
-              {m.org?.upi_id && <DetailRows rows={[['UPI', m.org.upi_id]]} />}
+              {m.org?.upi_id && (
+                <div style={{ padding: '6px 12px', ...(m.accounts.length ? { borderTop: HAIR } : null) }}>
+                  <DetailRows rows={[...(m.accounts.length ? [] : [holder]), ['UPI', m.org.upi_id]]} />
+                </div>
+              )}
             </div>
-            {m.upiText && <QrSlot text={m.upiText} level="M" size={70} alt="UPI payment QR code" caption="Scan to pay" />}
+            {m.upiText && (
+              <div style={{ display: 'flex', alignItems: 'center', padding: '6px 12px 6px 0' }}>
+                <QrSlot text={m.upiText} level="M" size={70} alt="UPI payment QR code" caption="Scan to pay" />
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -121,6 +121,8 @@ export const api = {
     max_amount?: number;
     sort_by?: string;
     sort_dir?: 'asc' | 'desc';
+    /** False leaves out the item lines, which makes long lists much smaller. */
+    include_items?: boolean;
   }) => (await http.get<Bill[]>('/billing/bills', { params })).data,
   getBillsPaged: async (params?: {
     search?: string;

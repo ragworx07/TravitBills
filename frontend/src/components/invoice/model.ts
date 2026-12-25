@@ -262,7 +262,6 @@ export function buildInvoiceModel(bill: Bill, organization?: OrganizationSetting
     signature,
     isGst,
     isQuote,
-    headerImage: org?.header_image,
     docHeading,
     docWord,
     number: bill.bill_number,

@@ -1,4 +1,4 @@
-import { cloneElement, useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { cloneElement, memo, useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 import { loadInvoiceFonts, TEXT_FONT } from '../../brand/invoiceFonts';
@@ -12,7 +12,7 @@ import { barTitle, declaration, GAP, INK, NUM, Strong, textPieces, WRAP } from '
 import { Heading, PageFooter, PaymentBox, ShortHeading, TotalsBox, WordsBox } from './SheetBlocks';
 
 /*
- * The invoice on A4 sheets. Nothing has a guessed size:
+ * The invoice on A4 and A5 sheets. Nothing has a guessed size:
  *
  * 1. A hidden copy with free column widths shows how wide each column wants to be (`fitColumns`).
  * 2. A second hidden copy, drawn with those widths, gives the real height of every row and block.
@@ -31,8 +31,6 @@ const ITEM_FONT = 12.7;
 const TAX_FONT = 11.5;
 /** The tax table is drawn this much smaller, if needed, to stay beside the totals. */
 const MIN_TAX_SCALE = 0.88;
-/** A short invoice is filled up to this many rows with blank ones, while everything stays on one page. */
-const MIN_ITEM_ROWS = 4;
 /** A description typed over more lines than this continues in a second row, so it can cross pages. */
 const MAX_ROW_LINES = 18;
 /** Terms longer than this use the full page width and may run on to the next page. */
@@ -43,8 +41,12 @@ const MAX_TAX_ROWS_BESIDE = 9;
 const MIN_DENSITY = 0.8;
 /** The same to save the last of several sheets. */
 const MIN_DENSITY_LONG = 0.92;
+/** The same on paper that is already drawn below full size. */
+const MIN_DENSITY_SMALL_PAPER = 0.86;
 
 interface Fit {
+  /** The layout width these were measured for. */
+  width: number;
   items: Columns;
   tax: Columns | null;
   /** The tax table fits beside the totals box. */
@@ -54,8 +56,6 @@ interface Fit {
 
 interface Unit extends Omit<FlowUnit, 'height'> {
   node: ReactNode;
-  /** A blank row, left out when the invoice needs its space. */
-  filler?: boolean;
 }
 
 function descriptionParts(item: BillItem): string[] {
@@ -68,20 +68,59 @@ function descriptionParts(item: BillItem): string[] {
   return parts.length ? parts : [''];
 }
 
-export function SheetInvoice({ model, paper, copies }: { model: InvoiceModel; paper: PaperSpec; copies: (InvoiceCopy | null)[] }) {
+interface ItemRowProps {
+  /** Left out, with the figures, on a row that only continues a long description. */
+  number?: number;
+  text: string;
+  hsn?: string;
+  qty?: string;
+  unit?: string;
+  rate?: string;
+  discount?: string;
+  taxable?: string;
+  /** Undefined on invoices without GST, which have no GST and amount columns. */
+  gst?: string;
+  amount?: string;
+  'data-unit'?: string;
+}
+
+/** One product. It takes finished texts, so changing one line of a long invoice redraws only that line. */
+const ItemRow = memo(function ItemRow({ number, text, hsn = '', qty, unit = '', rate, discount, taxable, gst, amount, 'data-unit': id }: ItemRowProps) {
+  const withGst = gst !== undefined;
+  return (
+    <tr data-unit={id}>
+      <td style={{ ...td, ...center, whiteSpace: 'nowrap' }}>{number}</td>
+      <td style={{ ...td, ...WRAP }}>{text}</td>
+      <td style={{ ...td, ...center }}><Short text={hsn} max={12} /></td>
+      <td style={{ ...td, ...center, whiteSpace: 'nowrap' }}>{qty}</td>
+      <td style={{ ...td, ...center }}><Short text={unit} max={10} /></td>
+      <td style={{ ...td, ...NUM }}>{rate}</td>
+      <td style={{ ...td, ...center, whiteSpace: 'nowrap' }}>{discount}</td>
+      <td style={{ ...td, ...NUM, ...(withGst ? null : { ...last, fontWeight: 600 }) }}>{taxable}</td>
+      {withGst && <td style={{ ...td, ...center, whiteSpace: 'nowrap' }}>{gst}</td>}
+      {withGst && <td style={{ ...td, ...last, ...NUM, fontWeight: 600 }}>{amount}</td>}
+    </tr>
+  );
+});
+
+export const SheetInvoice = memo(function SheetInvoice({ model, paper, copies }: { model: InvoiceModel; paper: PaperSpec; copies: (InvoiceCopy | null)[] }) {
   const m = model;
   const pageHeight = paper.height ?? 0;
-  const landscape = paper.width > pageHeight;
+  const zoom = paper.zoom ?? 1;
 
   // Below 1 the page is laid out wider and drawn smaller, to save a nearly empty last sheet.
-  const [density, setDensity] = useState(1);
+  // Boxes may rearrange at a smaller size, so a size that only might save the sheet is tried, and
+  // given up when the invoice still takes `trialOf` pages.
+  const [size, setSize] = useState<{ density: number; trialOf?: number; failed?: boolean }>({ density: 1 });
+  const { density } = size;
   const [laidOut, setLaidOut] = useState(m);
   if (laidOut !== m) {
     // Another bill, or a change to this one: start again at full size.
     setLaidOut(m);
-    setDensity(1);
+    setSize({ density: 1 });
   }
-  const width = (paper.width - paper.side * 2) / density;
+  const fullWidth = (paper.width - paper.side * 2) / zoom;
+  const width = fullWidth / density;
 
   const probeRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
@@ -120,40 +159,25 @@ export function SheetInvoice({ model, paper, copies }: { model: InvoiceModel; pa
         table: 'items',
         gap: GAP,
         keepWithNext: index === m.items.length - 1 && part === parts.length - 1,
-        node: (
-          <tr>
-            <td style={{ ...td, ...center, whiteSpace: 'nowrap' }}>{top ? index + 1 : ''}</td>
-            <td style={{ ...td, ...WRAP }}>{text}</td>
-            <td style={{ ...td, ...center }}>{top && <Short text={item.hsn_code || ''} max={12} />}</td>
-            <td style={{ ...td, ...center, whiteSpace: 'nowrap' }}>{top && quantity(item.quantity)}</td>
-            <td style={{ ...td, ...center }}>{top && <Short text={item.unit || ''} max={10} />}</td>
-            <td style={{ ...td, ...NUM }}>{top && money(item.rate)}</td>
-            <td style={{ ...td, ...center, whiteSpace: 'nowrap' }}>{top && m.discPct(item)}</td>
-            <td style={{ ...td, ...NUM, ...(m.isGst ? null : { ...last, fontWeight: 600 }) }}>{top && money(item.amount)}</td>
-            {m.isGst && <td style={{ ...td, ...center, whiteSpace: 'nowrap' }}>{top && pct(item.tax_rate)}</td>}
-            {m.isGst && <td style={{ ...td, ...last, ...NUM, fontWeight: 600 }}>{top && money(Number(item.amount || 0) + m.lineTax(item))}</td>}
-          </tr>
+        node: top ? (
+          <ItemRow
+            number={index + 1}
+            text={text}
+            hsn={item.hsn_code || ''}
+            qty={quantity(item.quantity)}
+            unit={item.unit || ''}
+            rate={money(item.rate)}
+            discount={m.discPct(item)}
+            taxable={money(item.amount)}
+            gst={m.isGst ? pct(item.tax_rate) : undefined}
+            amount={m.isGst ? money(Number(item.amount || 0) + m.lineTax(item)) : undefined}
+          />
+        ) : (
+          <ItemRow text={text} gst={m.isGst ? '' : undefined} />
         ),
       });
     });
   });
-
-  const columnCount = m.isGst ? 10 : 8;
-  for (let i = units.length; i < MIN_ITEM_ROWS; i += 1) {
-    units.push({
-      id: `blank-${i}`,
-      table: 'items',
-      filler: true,
-      keepWithNext: true,
-      node: (
-        <tr>
-          {Array.from({ length: columnCount }, (_, c) => (
-            <td key={c} style={{ ...td, ...(c === columnCount - 1 ? last : null), height: '1.72em', padding: 0 }} />
-          ))}
-        </tr>
-      ),
-    });
-  }
 
   units.push({
     id: 'items-total',
@@ -326,6 +350,7 @@ export function SheetInvoice({ model, paper, copies }: { model: InvoiceModel; pa
     const besideRoom = width - TOTALS_GAP - totals;
     const beside = !taxProbe || (taxProbe.getBoundingClientRect().width * MIN_TAX_SCALE <= besideRoom && m.hsnRows.length <= MAX_TAX_ROWS_BESIDE);
     const next: Fit = {
+      width,
       // Two pixels less, for the table's own frame.
       items: fitColumns(itemsProbe, width - 2, ITEM_FONT, 1),
       tax: taxProbe && fitColumns(taxProbe, (beside ? besideRoom : width) - 2, TAX_FONT, null),
@@ -337,38 +362,44 @@ export function SheetInvoice({ model, paper, copies }: { model: InvoiceModel; pa
 
   useLayoutEffect(() => {
     const root = measureRef.current;
-    if (!root || !root.offsetWidth || !fit) return;
+    if (!root || !root.offsetWidth || fit?.width !== width) return;
     const height = (selector: string) => root.querySelector(selector)?.getBoundingClientRect().height ?? 0;
-    const flow: FlowUnit[] = units.map(({ node: _node, filler: _filler, ...unit }) => ({
-      ...unit,
-      height: height(unit.table ? `tr[data-unit="${unit.id}"]` : `[data-unit="${unit.id}"]`),
-    }));
+    const heights = new Map<string | undefined, number>();
+    for (const element of root.querySelectorAll<HTMLElement>('[data-unit]')) heights.set(element.dataset.unit, element.getBoundingClientRect().height);
+    const flow: FlowUnit[] = units.map(({ node: _node, ...unit }) => ({ ...unit, height: heights.get(unit.id) ?? 0 }));
     const tableHead = (name: string) => {
       const block = root.querySelector(`[data-table="${name}"]`);
       const body = block?.querySelector('tbody');
       // Everything around the rows: title, column headings and the outer border.
       return block && body ? block.getBoundingClientRect().height - body.getBoundingClientRect().height : 0;
     };
-    const inner = pageHeight - paper.edge * 2 - height('[data-part="footer"]') - PAGE_SLACK;
+    const inner = (pageHeight - paper.edge * 2) / zoom - height('[data-part="footer"]') - PAGE_SLACK;
     const heads = { items: tableHead('items'), tax: tableHead('tax') };
-    const fillers = new Set(units.filter((unit) => unit.filler).map((unit) => unit.id));
-    const compact = flow.filter((unit) => !fillers.has(unit.id));
-    const attempt = (scale: number, content = compact) =>
-      paginate(content, {
+    const attempt = (scale: number) =>
+      paginate(flow, {
         first: inner / scale - height('[data-part="heading"]'),
         rest: inner / scale - height('[data-part="short"]'),
         tableHeads: heads,
       });
 
-    const filled = attempt(density, flow);
-    const next = filled.length === 1 ? filled : attempt(density);
-    if (density === 1 && next.length > 1) {
-      const smallest = next.length === 2 ? MIN_DENSITY : MIN_DENSITY_LONG;
-      for (let scale = 0.98; scale >= smallest; scale -= 0.02) {
-        if (attempt(scale).length < next.length) {
-          setDensity(Number(scale.toFixed(2)));
+    const next = attempt(density);
+    if (size.trialOf && next.length >= size.trialOf) {
+      setSize({ density: 1, failed: true });
+      return;
+    }
+    if (density === 1 && !size.failed && next.length > 1) {
+      const smallest = next.length > 2 ? MIN_DENSITY_LONG : zoom < 1 ? MIN_DENSITY_SMALL_PAPER : MIN_DENSITY;
+      // The fewest sheets possible, at the largest size that gives them.
+      const fewest = attempt(smallest).length;
+      for (let scale = 0.98; fewest < next.length && scale > smallest - 0.01; scale -= 0.02) {
+        if (attempt(scale).length === fewest) {
+          setSize({ density: Number(scale.toFixed(2)) });
           return;
         }
+      }
+      if (next.length === 2) {
+        setSize({ density: smallest, trialOf: next.length });
+        return;
       }
     }
     if (JSON.stringify(next) !== JSON.stringify(pages)) setPages(next);
@@ -379,7 +410,7 @@ export function SheetInvoice({ model, paper, copies }: { model: InvoiceModel; pa
     let live = true;
     void loadInvoiceFonts().then(() => {
       if (!live) return;
-      setDensity(1);
+      setSize({ density: 1 });
       remeasure();
     });
     const root = measureRef.current;
@@ -466,7 +497,7 @@ export function SheetInvoice({ model, paper, copies }: { model: InvoiceModel; pa
             </div>
           </div>
           <div ref={measureRef} style={hidden}>
-            <div data-part="heading"><Heading m={m} copy="original" landscape={landscape} /></div>
+            <div data-part="heading"><Heading m={m} copy="original" wide={fullWidth} /></div>
             <div data-part="short"><ShortHeading m={m} copy="duplicate" /></div>
             {fit && draw(units.map((unit) => unit.id), new Set())}
             <div data-part="footer"><PageFooter m={m} page={10} pages={10} /></div>
@@ -490,21 +521,30 @@ export function SheetInvoice({ model, paper, copies }: { model: InvoiceModel; pa
                 height: `${pageHeight}px`,
                 padding: `${paper.edge}px ${paper.side}px`,
                 boxSizing: 'border-box',
-                display: 'flex',
-                flexDirection: 'column',
+                overflow: 'hidden',
               }}
             >
-              {/* Shrunk content still counts at full height when printing, so the box keeps it from starting another sheet. */}
-              <div style={{ flex: '1 1 0', minHeight: 0, ...(density < 1 ? { overflow: 'hidden', contain: 'size' } : null) }}>
-                <div style={{ width: `${width}px`, ...(density < 1 ? { transform: `scale(${density})`, transformOrigin: 'top left' } : null) }}>
-                  {index === 0 ? <Heading m={m} copy={copy} landscape={landscape} /> : <ShortHeading m={m} copy={copy} />}
-                  {draw(ids, seen)}
+              <div
+                style={{
+                  width: `${fullWidth}px`,
+                  height: `${(pageHeight - paper.edge * 2) / zoom}px`,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  ...(zoom < 1 ? { transform: `scale(${zoom})`, transformOrigin: 'top left' } : null),
+                }}
+              >
+                {/* Shrunk content still counts at full height when printing, so the box keeps it from starting another sheet. */}
+                <div style={{ flex: '1 1 0', minHeight: 0, ...(density < 1 ? { overflow: 'hidden', contain: 'size' } : null) }}>
+                  <div style={{ width: `${width}px`, ...(density < 1 ? { transform: `scale(${density})`, transformOrigin: 'top left' } : null) }}>
+                    {index === 0 ? <Heading m={m} copy={copy} wide={fullWidth} /> : <ShortHeading m={m} copy={copy} />}
+                    {draw(ids, seen)}
+                  </div>
                 </div>
+                <div style={{ flexShrink: 0 }}><PageFooter m={m} page={index + 1} pages={pages.length} /></div>
               </div>
-              <div style={{ flexShrink: 0 }}><PageFooter m={m} page={index + 1} pages={pages.length} /></div>
             </div>
           ));
         })}
     </>
   );
-}
+});

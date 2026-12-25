@@ -10,7 +10,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from src.core.services.calculation_service import q2, q3, to_decimal
-from src.core.services.inventory_service import allow_negative_stock, apply_stock_movement
+from src.core.services.inventory_service import allow_negative_stock, apply_stock_movement, lock_products
 from src.data.models.postgres.bill import Bill, BillItem
 from src.data.models.postgres.bill_payment import BillPayment
 
@@ -162,11 +162,13 @@ def adjust_stock_for_edit(db: Session, bill: Bill, old_items: list[BillItem], us
     old, new = _stock_effect(old_items, bill.doc_type), _stock_effect(bill.items, bill.doc_type)
     costs = {i.product_id: i.rate for i in (*old_items, *bill.items) if i.product_id}
     allow_neg = allow_negative_stock(db)
-    # Always in the same order, so two edits at once cannot wait on each other's products.
-    for product_id in sorted(old.keys() | new.keys()):
-        delta = new.get(product_id, Decimal("0")) - old.get(product_id, Decimal("0"))
-        if not delta:
-            continue
+    deltas = {
+        product_id: new.get(product_id, Decimal("0")) - old.get(product_id, Decimal("0"))
+        for product_id in sorted(old.keys() | new.keys())
+    }
+    deltas = {product_id: delta for product_id, delta in deltas.items() if delta}
+    locked = lock_products(db, deltas)
+    for product_id, delta in deltas.items():
         apply_stock_movement(
             db,
             product_id=product_id,
@@ -181,6 +183,7 @@ def adjust_stock_for_edit(db: Session, bill: Bill, old_items: list[BillItem], us
             created_by_id=user_id,
             # Putting goods back is always allowed, even when stock is already below zero.
             allow_neg=allow_neg or delta > 0,
+            locked=locked,
         )
 
 

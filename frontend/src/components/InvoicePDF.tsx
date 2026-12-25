@@ -1,4 +1,4 @@
-import { forwardRef, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { forwardRef, memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { invoiceFontCss, loadInvoiceFonts } from '../brand/invoiceFonts';
 import type { InvoiceCopy } from '../hooks/useInvoiceCopies';
@@ -27,11 +27,13 @@ const PAGE_GAP = 18;
  * The invoice as finished pages. Give the ref to printInvoiceElement or downloadInvoicePdf: they
  * use the same pages, so the paper matches the preview. Wide pages are scaled down to the space
  * there is, on screen only.
+ *
+ * Drawing and measuring an invoice is work, so it is only done again when something passed to it changes.
  */
-export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function InvoicePDF({ bill, organization, copies, format = 'a4' }, ref) {
+export const InvoicePDF = memo(forwardRef<HTMLDivElement, InvoicePDFProps>(function InvoicePDF({ bill, organization, copies, format = 'a4' }, ref) {
   const model = useMemo(() => buildInvoiceModel(bill, organization), [bill, organization]);
   const paper = PAPERS[format];
-  const drawn = model.isQuote || !copies ? [null] : copies;
+  const drawn = useMemo(() => (model.isQuote || !copies ? [null] : copies), [model.isQuote, copies]);
 
   const boxRef = useRef<HTMLDivElement>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
@@ -111,7 +113,7 @@ export const InvoicePDF = forwardRef<HTMLDivElement, InvoicePDFProps>(function I
       </div>
     </div>
   );
-});
+}));
 
 /* ---------- Print and PDF ---------- */
 
