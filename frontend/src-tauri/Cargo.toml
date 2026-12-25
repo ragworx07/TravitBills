@@ -1,6 +1,6 @@
 [package]
 name = "kkr_erp_desktop"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 description = "Business ERP Desktop Shell"
 authors = ["Business ERP Team"]
