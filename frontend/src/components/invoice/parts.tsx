@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 
-import { SNB_NAME, snbLogoRatio, snbLogoUri } from '../../brand/SnbLogo';
+import { companyLogoUri, SNB_NAME, snbLogoRatio, snbLogoUri } from '../../brand/SnbLogo';
 import { isSafeRasterImageUri } from '../../utils/sanitize';
 import { TICK } from '../ChallanDocument';
 import type { InvoiceModel } from './model';
@@ -106,11 +106,11 @@ export function QrSlot({ text, level, caption, size, alt }: { text: string; leve
   );
 }
 
-/** The uploaded logo in a fixed box, or the built-in SNB logo in the version made for the paper. */
+/** The company's logo in a fixed box. Thermal printers get the plain black SNB logo unless another one is uploaded. */
 export function InvoiceLogo({ model, width, height, tone }: { model: InvoiceModel; width: number; height: number; tone: 'colour' | 'black' }) {
   const { logo, orgName } = model;
-  if (isSafeRasterImageUri(logo)) {
-    return <img src={logo} alt={orgName} style={{ width: `${width}px`, height: `${height}px`, objectFit: 'contain', flexShrink: 0, display: 'block' }} />;
+  if (tone === 'colour' || isSafeRasterImageUri(logo)) {
+    return <img src={companyLogoUri({ logo_image: logo })} alt={orgName} style={{ width: `${width}px`, height: `${height}px`, objectFit: 'contain', flexShrink: 0, display: 'block' }} />;
   }
   return (
     <img

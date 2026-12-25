@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowRight, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
 
-import { SnbLogo } from '../brand/SnbLogo';
+import { SnbLogoPicture } from '../brand/SnbLogo';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
 import { getGoogleClientId } from '../services/auth';
@@ -103,15 +103,8 @@ export function LoginPage() {
 
       <div className="relative my-auto grid w-full max-w-[min(1180px,100%)] overflow-auto rounded-[32px] border border-white/80 bg-white/80 shadow-[0_28px_80px_rgba(27,27,24,0.14)] backdrop-blur-xl lg:grid-cols-[minmax(0,1.02fr)_minmax(0,0.98fr)]">
         <section className="relative hidden min-h-0 overflow-hidden bg-[#0F2147] px-8 py-10 text-white lg:flex lg:flex-col lg:justify-between xl:px-14 xl:py-12">
-          <SnbLogo
-            version="symbol"
-            tone="onNavy"
-            title=""
-            className="pointer-events-none absolute -right-40 top-1/2 h-[560px] w-auto -translate-y-1/2 opacity-[0.07]"
-          />
-
           <div className="relative flex flex-1 flex-col items-center justify-center py-8 text-center">
-            <SnbLogo version="stacked" tone="onNavy" className="h-[min(15rem,34dvh)] w-auto" />
+            <SnbLogoPicture className="w-full max-w-[400px] rounded-2xl bg-white px-7 py-6" />
             <span className="mt-10 h-[3px] w-14 bg-[#C9A86A]" />
             <p className="mt-6 text-xs font-semibold uppercase tracking-[0.18em] text-[#E8D3A2]">Billing · Inventory · Accounts</p>
           </div>
@@ -124,7 +117,7 @@ export function LoginPage() {
 
         <section className="flex min-w-0 items-center justify-center bg-white p-5 sm:p-10 md:p-12 lg:p-10 xl:p-14">
           <div className="w-full max-w-[480px]">
-            <SnbLogo className="mx-auto mb-8 h-auto w-[200px] lg:hidden" />
+            <SnbLogoPicture className="mx-auto mb-8 h-auto w-[200px] lg:hidden" />
             <div className="w-full text-center lg:text-left">
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#8A6A38]">Welcome back</p>
               <h1 className="mt-3 font-display text-2xl font-semibold leading-tight text-graphite sm:text-3xl">Sign in to your account</h1>

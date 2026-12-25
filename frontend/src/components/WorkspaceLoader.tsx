@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 
-import { SnbLogo } from '../brand/SnbLogo';
+import { SnbLogoPicture } from '../brand/SnbLogo';
 
 /** Brand loading state for the whole page or the workspace area. */
 export function WorkspaceLoader({ label = 'Loading workspace', fullPage = false }: { label?: string; fullPage?: boolean }) {
@@ -13,7 +13,7 @@ export function WorkspaceLoader({ label = 'Loading workspace', fullPage = false 
         fullPage ? 'fixed inset-0 z-50 bg-white' : 'min-h-[min(380px,70dvh)]',
       )}
     >
-      <SnbLogo version={fullPage ? 'stacked' : 'symbol'} className={fullPage ? 'h-32 w-auto' : 'h-14 w-auto'} title="" />
+      <SnbLogoPicture className={fullPage ? 'h-32 w-auto' : 'h-16 w-auto'} title="" />
       <div className="h-[3px] w-36 overflow-hidden rounded-full bg-[#E8D3A2]/50">
         <div className="brand-loader-bar h-full w-1/3 rounded-full bg-[#B08A50]" />
       </div>

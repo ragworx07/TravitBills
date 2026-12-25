@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { DOCUMENT_FONT, documentFontCss, loadDocumentFonts } from '../brand/documentFonts';
-import { isSnbName, SNB_COLOURS, SNB_NAME, snbLogoRatio, snbLogoUri } from '../brand/SnbLogo';
+import { companyLogoUri, isSnbName, SNB_COLOURS, SNB_NAME, snbLogoRatio, snbLogoUri } from '../brand/SnbLogo';
 import type { LetterInput, OrganizationSettings } from '../types/api';
 import { printHtmlDocument } from '../utils/fileActions';
 import { escapeHtml, isSafeRasterImageUri } from '../utils/sanitize';
@@ -181,6 +181,8 @@ export const LetterheadDocument = forwardRef<HTMLDivElement, LetterheadDocumentP
   const company = clean(org?.company_name) || SNB_NAME;
   const logo = org?.logo_image && isSafeRasterImageUri(org.logo_image) ? org.logo_image : null;
   const tone = monochrome ? 'black' : 'colour';
+  // On a colour letterhead the SNB logo is the picture; a black and white one gets the plain black version.
+  const picture = logo || (monochrome ? null : companyLogoUri(null));
   // The SNB logo spells out the company name; any other name or logo still needs it in text.
   const showName = Boolean(logo) || !isSnbName(company);
   const signatureImage = signature && org?.signature_image && isSafeRasterImageUri(org.signature_image) ? org.signature_image : null;
@@ -233,8 +235,8 @@ export const LetterheadDocument = forwardRef<HTMLDivElement, LetterheadDocumentP
   };
 
   const Logo = ({ height }: { height: number }) =>
-    logo ? (
-      <img src={logo} alt="" style={{ height: `${height}px`, maxWidth: `${height * 3.2}px`, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
+    picture ? (
+      <img src={picture} alt="" style={{ height: `${height}px`, maxWidth: `${height * 3.2}px`, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
     ) : (
       <img
         src={snbLogoUri('horizontal', tone)}
@@ -352,7 +354,7 @@ export const LetterheadDocument = forwardRef<HTMLDivElement, LetterheadDocumentP
 
               {watermark && (
                 <img
-                  src={logo || snbLogoUri('symbol', tone)}
+                  src={picture || snbLogoUri('symbol', tone)}
                   alt=""
                   style={{
                     position: 'absolute',
@@ -434,7 +436,7 @@ export const LetterheadDocument = forwardRef<HTMLDivElement, LetterheadDocumentP
                     {address && <div>Registered Office: {address}</div>}
                     {footerDetails.length > 0 && <div style={{ marginTop: '2px' }}>{footerDetails.join('  ·  ')}</div>}
                   </div>
-                  {!logo && <img src={snbLogoUri('symbol', tone)} alt="" style={{ width: '32px', height: '32px', flexShrink: 0 }} />}
+                  {!picture && <img src={snbLogoUri('symbol', tone)} alt="" style={{ width: '32px', height: '32px', flexShrink: 0 }} />}
                 </div>
               </div>
             </div>
