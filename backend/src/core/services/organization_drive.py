@@ -12,9 +12,13 @@ from pathlib import Path
 from typing import Any
 
 import jwt
+from cryptography.fernet import InvalidToken
+from google.auth.exceptions import RefreshError
+from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 from sqlalchemy.orm import Session
 
 from src.config import config
@@ -27,6 +31,12 @@ os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
 DRIVE_SCOPES = ["https://www.googleapis.com/auth/drive.file"]
 STATE_PURPOSE = "google_drive_connect"
 BACKUP_FOLDER_NAME = "Business ERP Backups"
+FOLDER_MIME = "application/vnd.google-apps.folder"
+DRIVE_LIST_KWARGS = {
+    "spaces": "drive",
+    "supportsAllDrives": True,
+    "includeItemsFromAllDrives": True,
+}
 
 
 def can_manage_organization_drive(user: User) -> bool:
@@ -201,14 +211,26 @@ def open_backup_drive(db: Session) -> DriveSession | None:
         client_id, client_secret = oauth_settings()
         if not client_id or not client_secret:
             return None
+        try:
+            refresh_token = _decrypt(row.refresh_token_encrypted)
+        except InvalidToken as exc:
+            raise RuntimeError(
+                "The saved Google Drive connection could not be read. Disconnect and connect Google Drive again."
+            ) from exc
         credentials = Credentials(
             token=None,
-            refresh_token=_decrypt(row.refresh_token_encrypted),
+            refresh_token=refresh_token,
             token_uri="https://oauth2.googleapis.com/token",
             client_id=client_id,
             client_secret=client_secret,
             scopes=DRIVE_SCOPES,
         )
+        try:
+            credentials.refresh(Request())
+        except RefreshError as exc:
+            raise RuntimeError(
+                "Google Drive authorization expired or was revoked. Disconnect and connect Google Drive again."
+            ) from exc
         service = build("drive", "v3", credentials=credentials, cache_discovery=False)
         return DriveSession(service=service, mode="organization")
 
@@ -228,12 +250,17 @@ def backup_drive_available(db: Session) -> bool:
 
 
 def ensure_backup_folder(db: Session, session: DriveSession, custom_folder_id: str | None = None) -> str:
-    if custom_folder_id and custom_folder_id.strip():
-        return custom_folder_id.strip()
+    requested = (custom_folder_id or "").strip()
+    if requested:
+        if session.mode == "organization" and not folder_is_usable(session.service, requested):
+            raise RuntimeError(
+                "This app cannot write to that Google Drive folder. Leave the folder ID blank so backups go to the Business ERP Backups folder."
+            )
+        return requested
 
     if session.mode == "organization":
         row = connection_row(db)
-        if row and row.backup_folder_id:
+        if row and row.backup_folder_id and folder_is_usable(session.service, row.backup_folder_id):
             return row.backup_folder_id
         folder_id = _get_or_create_folder(session.service, BACKUP_FOLDER_NAME, "root")
         if row is not None:
@@ -247,28 +274,77 @@ def ensure_backup_folder(db: Session, session: DriveSession, custom_folder_id: s
     return storage_service._get_or_create_gdrive_folder("Backups", app_config.GDRIVE_ROOT_FOLDER_ID)
 
 
+def folder_is_usable(service: Any, folder_id: str) -> bool:
+    try:
+        meta = service.files().get(
+            fileId=folder_id,
+            fields="id, trashed, mimeType",
+            supportsAllDrives=True,
+        ).execute()
+    except HttpError as exc:
+        if getattr(exc.resp, "status", None) == 404:
+            return False
+        raise
+    return (not meta.get("trashed")) and meta.get("mimeType") == FOLDER_MIME
+
+
 def _get_or_create_folder(service: Any, folder_name: str, parent_id: str) -> str:
     escaped = folder_name.replace("'", "\\'")
     query = (
         f"'{parent_id}' in parents and name = '{escaped}' "
-        "and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+        f"and mimeType = '{FOLDER_MIME}' and trashed = false"
     )
-    found = service.files().list(q=query, spaces="drive", fields="files(id, name)").execute()
+    found = service.files().list(q=query, fields="files(id, name)", **DRIVE_LIST_KWARGS).execute()
     files = found.get("files") or []
     if files:
         return files[0]["id"]
     created = service.files().create(
         body={
             "name": folder_name,
-            "mimeType": "application/vnd.google-apps.folder",
+            "mimeType": FOLDER_MIME,
             "parents": [parent_id],
         },
         fields="id",
+        supportsAllDrives=True,
     ).execute()
     return created["id"]
 
 
 def file_is_in_folder(service: Any, file_id: str, folder_id: str) -> bool:
-    meta = service.files().get(fileId=file_id, fields="id, parents").execute()
+    meta = service.files().get(fileId=file_id, fields="id, parents", supportsAllDrives=True).execute()
     parents = meta.get("parents") or []
     return folder_id in parents
+
+
+def _http_error_message(exc: HttpError) -> str:
+    try:
+        payload = json.loads(exc.content.decode("utf-8"))
+        return str((payload.get("error") or {}).get("message") or "").strip()
+    except Exception:
+        return str(exc).strip()
+
+
+def describe_backup_failure(exc: Exception) -> str:
+    if isinstance(exc, RuntimeError) and str(exc).strip():
+        return str(exc).strip()
+    if isinstance(exc, HttpError):
+        status_code = getattr(exc.resp, "status", None)
+        message = _http_error_message(exc)
+        lowered = message.lower()
+        if status_code == 404:
+            return "Google Drive could not find the backup folder. Leave the folder ID blank and try again."
+        if "quota" in lowered or ("storage" in lowered and "exceed" in lowered):
+            return "Google Drive does not have enough free space for this backup."
+        if status_code in {401, 403}:
+            detail = f" {message}" if message else ""
+            return (
+                f"Google Drive refused the backup.{detail} "
+                "Disconnect and connect Google Drive again if the account permission changed."
+            )
+        if message:
+            return f"Google Drive upload failed: {message}"
+        return "Failed to upload backup to Google Drive."
+    text = str(exc).strip()
+    if text:
+        return f"Backup failed: {text[:300]}"
+    return "Failed to upload backup to Google Drive."
