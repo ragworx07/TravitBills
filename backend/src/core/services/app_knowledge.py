@@ -299,7 +299,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
         steps=(
             GuideStep("Open General Billing", "Go to Billing → General Billing."),
             GuideStep("Choose document type & customer", "Select GST Tax Invoice, Non-GST Bill, or Credit Note and pick or add a customer."),
-            GuideStep("Add line items", "Pick products (auto-fills HSN, GST %, rate), adjust quantity/discount, and verify tax totals."),
+            GuideStep("Add line items", "Type or scan the product directly in the item table (F3) and press Enter to move through quantity, rate, discount and GST to the next product. Press Enter twice on the empty row to go to the tax summary."),
             GuideStep("Save & print", "Save the invoice (updates stock automatically) and print or export PDF."),
         ),
     ),
