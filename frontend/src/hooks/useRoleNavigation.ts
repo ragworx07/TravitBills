@@ -38,7 +38,7 @@ export const ALL_NAV_ITEMS: NavItem[] = [
   { label: 'Updates', path: '/settings/updates', group: 'SETTINGS' },
   { label: 'Data Backup', path: '/settings/backups', group: 'SETTINGS' },
 
-  // Nested Organization Settings (exact visual order matching reference)
+  // Organization pages, shown as further tabs in Settings
   { label: 'Users', path: '/settings/organization/users', group: 'ORGANIZATION' },
   { label: 'Roles & Permissions', path: '/settings/organization/roles', group: 'ORGANIZATION' },
   { label: 'Audit Logs', path: '/settings/organization/audit', group: 'ORGANIZATION' },
@@ -48,6 +48,11 @@ export const ALL_NAV_ITEMS: NavItem[] = [
   { label: 'AI Query', path: '/ai-search', group: 'TOOLS' },
   { label: 'Notes & Reminders', path: '/notes', group: 'TOOLS' },
 ];
+
+/** Settings and organization pages open from the gear icon and share one tabbed screen. */
+export function isSettingsItem(item: NavItem) {
+  return item.group === 'SETTINGS' || item.group === 'ORGANIZATION';
+}
 
 export function useRoleNavigation(): NavItem[] {
   const { user } = useAuth();

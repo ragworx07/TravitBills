@@ -52,7 +52,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
             "Use 'Reset to defaults' at the top-right to restore the original Cobalt Enterprise look.",
         ),
         steps=(
-            GuideStep("Open Preferences", "Go to Settings → Preferences in the left sidebar."),
+            GuideStep("Open Preferences", "Click the gear icon at the bottom of the left sidebar, then open the Preferences tab."),
             GuideStep("Select Appearance tab", "Make sure the Appearance tab is active (highlighted automatically)."),
             GuideStep("Pick a Light or Dark theme", "Click any theme preview card under Light or Dark — it applies instantly."),
             GuideStep("Optional: tweak Accent Colour", "Scroll just below Theme to change buttons, links, and active highlights."),
@@ -76,7 +76,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
             "Applies across every page immediately and persists automatically.",
         ),
         steps=(
-            GuideStep("Open Appearance", "Go to Settings → Preferences → Appearance."),
+            GuideStep("Open Appearance", "Click the gear icon at the bottom of the left sidebar, then open Preferences → Appearance."),
             GuideStep("Find Accent Colour", "Look at the Accent Colour pill buttons highlighted on the page."),
             GuideStep("Choose your accent", "Click any colour pill (Clay, Indigo, Teal, Emerald, Amber, Rose, Violet, Graphite, or Theme default)."),
         ),
@@ -92,7 +92,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
         permission_hint="tab_settings",
         details=("Options: Sharp (square edges), Soft (lightly rounded), Rounded (fully rounded)."),
         steps=(
-            GuideStep("Open Appearance", "Navigate to Settings → Preferences → Appearance."),
+            GuideStep("Open Appearance", "Click the gear icon at the bottom of the left sidebar, then open Preferences → Appearance."),
             GuideStep("Pick a Corner Style", "Choose Sharp, Soft, or Rounded to update cards and inputs instantly."),
         ),
     ),
@@ -115,7 +115,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
             "Stacks cleanly with Page Zoom under Display.",
         ),
         steps=(
-            GuideStep("Open Typography tab", "Go to Settings → Preferences → Typography."),
+            GuideStep("Open Typography tab", "Click the gear icon at the bottom of the left sidebar, then open Preferences → Typography."),
             GuideStep("Pick a Font Style", "Click any font preview card to update text immediately."),
             GuideStep("Pick a Font Size", "Choose Small, Medium, Large, or Very Large below Font Style."),
         ),
@@ -138,7 +138,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
             "Navigation toggle: Start with the sidebar collapsed.",
         ),
         steps=(
-            GuideStep("Open Display tab", "Go to Settings → Preferences → Display."),
+            GuideStep("Open Display tab", "Click the gear icon at the bottom of the left sidebar, then open Preferences → Display."),
             GuideStep("Adjust Page Zoom", "Use − / +, click a preset (75%–150%), or drag the slider."),
             GuideStep("Set Spacing Density", "Choose Compact, Cozy, or Comfortable for tighter or roomier tables."),
         ),
@@ -157,7 +157,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
             "High contrast: darkens secondary text and thickens field borders.",
         ),
         steps=(
-            GuideStep("Open Accessibility tab", "Go to Settings → Preferences → Accessibility."),
+            GuideStep("Open Accessibility tab", "Click the gear icon at the bottom of the left sidebar, then open Preferences → Accessibility."),
             GuideStep("Toggle options", "Turn on Reduce motion and/or High contrast as needed."),
         ),
     ),
@@ -180,7 +180,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
             "Policies: Automatic round-off, Allow negative stock (off by default).",
         ),
         steps=(
-            GuideStep("Open General Settings", "Go to Settings → General Settings."),
+            GuideStep("Open General Settings", "Click the gear icon at the bottom of the left sidebar, then open General Settings."),
             GuideStep("Edit prefixes or defaults", "Update invoice prefixes, GST %, supply type, or policy checkboxes."),
             GuideStep("Save changes", "Click 'Save General Settings' at the bottom right (requires settings_general_edit permission)."),
         ),
@@ -194,7 +194,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
         keywords=("update", "updates", "version", "upgrade", "updater", "new version"),
         permission_hint="tab_settings",
         steps=(
-            GuideStep("Open Updates", "Go to Settings → Updates in the sidebar."),
+            GuideStep("Open Updates", "Click the gear icon at the bottom of the left sidebar, then open Updates."),
             GuideStep("Check status", "View current version and check for newer desktop releases."),
         ),
     ),
@@ -211,7 +211,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
             "Choose whether to include database, financials, and manifest.",
         ),
         steps=(
-            GuideStep("Open Data Backup", "Go to Settings → Data Backup."),
+            GuideStep("Open Data Backup", "Click the gear icon at the bottom of the left sidebar, then open Data Backup."),
             GuideStep("Choose destination", "Use Local ZIP export or configure Google Drive backup."),
             GuideStep("Run backup", "Trigger a manual backup and review recent archive history."),
         ),
@@ -220,7 +220,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
         key="org_details",
         label="Organization Details",
         url="/settings/organization/details",
-        menu_path="Settings → Organization Settings → Organization Details",
+        menu_path="Settings → Organization Details",
         summary="Edit company name, trade name, GSTIN, PAN, address, bank details, UPI ID, invoice terms, logo, and e-signature.",
         keywords=(
             "organization", "organisation", "company", "company name", "company details",
@@ -230,7 +230,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
         permission_hint="org_details_edit",
         details=("These details appear automatically on printed GST Tax Invoices and Non-GST Receipts."),
         steps=(
-            GuideStep("Open Organization Details", "Go to Settings → Organization Settings → Organization Details."),
+            GuideStep("Open Organization Details", "Click the gear icon at the bottom of the left sidebar, then open Organization Details."),
             GuideStep("Update business profile", "Enter company name, GSTIN, PAN, state, address, up to two bank accounts, UPI ID, and default terms."),
             GuideStep("Save profile", "Save changes so all new invoices reflect the updated header and payment details."),
         ),
@@ -239,12 +239,12 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
         key="users",
         label="Users Management",
         url="/settings/organization/users",
-        menu_path="Settings → Organization Settings → Users",
+        menu_path="Settings → Users",
         summary="Manage user accounts, pending role assignments, activation status, and password resets.",
         keywords=("user", "users", "add user", "create user", "staff", "employee", "account", "password reset", "pending user", "revoke", "approve user"),
         permission_hint="user_manage",
         steps=(
-            GuideStep("Open Users", "Go to Settings → Organization Settings → Users."),
+            GuideStep("Open Users", "Click the gear icon at the bottom of the left sidebar, then open Users."),
             GuideStep("Approve or create users", "Assign roles to pending users or manage existing accounts from the Directory table."),
         ),
     ),
@@ -252,7 +252,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
         key="roles",
         label="Roles & Permissions",
         url="/settings/organization/roles",
-        menu_path="Settings → Organization Settings → Roles & Permissions",
+        menu_path="Settings → Roles & Permissions",
         summary="Configure granular RBAC permissions for built-in roles or create custom role templates.",
         keywords=("role", "roles", "permission", "permissions", "rbac", "access control", "custom role", "restrict", "manager role", "accountant role"),
         permission_hint="role_manage",
@@ -261,7 +261,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
             "Permissions cover Navigation Access, Billing & Customers, Inventory & Purchasing, Finance & Compliance, and Settings & Organization.",
         ),
         steps=(
-            GuideStep("Open Roles & Permissions", "Go to Settings → Organization Settings → Roles & Permissions."),
+            GuideStep("Open Roles & Permissions", "Click the gear icon at the bottom of the left sidebar, then open Roles & Permissions."),
             GuideStep("Select or create a role", "Pick a built-in role or create a custom role template."),
             GuideStep("Toggle permissions & save", "Check or uncheck tab/action permissions and save."),
         ),
@@ -270,12 +270,12 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
         key="audit",
         label="Audit Logs",
         url="/settings/organization/audit",
-        menu_path="Settings → Organization Settings → Audit Logs",
+        menu_path="Settings → Audit Logs",
         summary="Review the complete history of creates, edits, cancellations, and admin actions by user.",
         keywords=("audit", "audit log", "audit logs", "history", "activity log", "who changed", "who deleted", "who created", "track changes"),
         permission_hint="audit_view",
         steps=(
-            GuideStep("Open Audit Logs", "Go to Settings → Organization Settings → Audit Logs."),
+            GuideStep("Open Audit Logs", "Click the gear icon at the bottom of the left sidebar, then open Audit Logs."),
             GuideStep("Filter activity", "Inspect timestamps, user names, actions, tables, and record details."),
         ),
     ),
@@ -299,7 +299,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
         steps=(
             GuideStep("Open General Billing", "Go to Billing → General Billing."),
             GuideStep("Choose document type & customer", "Select GST Tax Invoice, Non-GST Bill, or Credit Note and pick or add a customer."),
-            GuideStep("Add line items", "Pick products (auto-fills HSN, GST %, rate), adjust quantity/discount, and verify tax totals."),
+            GuideStep("Add line items", "Type or scan the product directly in the item table (F3) and press Enter to move through quantity, rate, discount and GST to the next product. Press Enter twice on the empty row to go to the tax summary."),
             GuideStep("Save & print", "Save the invoice (updates stock automatically) and print or export PDF."),
         ),
     ),
@@ -458,11 +458,11 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
         key="notes",
         label="Notes & Reminders",
         url="/notes",
-        menu_path="Header Profile Menu → Notes & Reminders",
+        menu_path="Notes icon at the bottom of the left sidebar",
         summary="Personal sticky notes board with priorities (urgent/high/medium/low), reminders, file attachments, and archive.",
         keywords=("note", "notes", "reminder", "reminders", "sticky note", "todo", "to-do", "memo"),
         steps=(
-            GuideStep("Open Notes & Reminders", "Click your profile name at the top-right → Notes & Reminders (or let me open it for you)."),
+            GuideStep("Open Notes & Reminders", "Click the notes icon beside the gear at the bottom of the left sidebar (or let me open it for you)."),
             GuideStep("Create or pin notes", "Add sticky notes, set priorities/reminders, attach files, and archive completed notes."),
         ),
     ),
@@ -490,7 +490,7 @@ APP_KNOWLEDGE: dict[str, AppKnowledgeEntry] = {
         steps=(
             GuideStep("Quick search (Ctrl + K)", "Press Ctrl+K (Cmd+K on Mac) from anywhere to focus the top search bar."),
             GuideStep("Check alerts", "Click the Bell icon at top-right to see low-stock and out-of-stock notifications."),
-            GuideStep("Profile menu", "Click your name at top-right for AI Query Assistant, Notes & Reminders, General Settings, and Sign Out."),
+            GuideStep("Profile menu", "Click your name at top-right for AI Query Assistant, Notes & Reminders, Settings, and Sign Out."),
         ),
     ),
 }

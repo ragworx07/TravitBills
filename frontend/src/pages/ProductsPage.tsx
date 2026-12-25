@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Edit2, Plus, Power, Printer, Search, X } from 'lucide-react';
+import { ArrowLeft, Edit2, LayoutGrid, List, Plus, Power, Printer, Search, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import { SectionCard } from '../components/SectionCard';
@@ -17,6 +17,17 @@ function money(val: number | undefined | null) {
     maximumFractionDigits: 2,
   })}`;
 }
+
+// Filter value for products saved without a category. The space keeps it apart from real names, which are trimmed.
+const NO_CATEGORY = ' none';
+
+const categoryKey = (p: Product) => p.category?.trim() || NO_CATEGORY;
+const categoryLabel = (key: string) => (key === NO_CATEGORY ? 'Uncategorized' : key);
+
+const isLowStock = (p: Product) =>
+  p.active &&
+  p.item_type !== 'service' &&
+  (p.current_stock <= 0 || (p.reorder_level > 0 && p.current_stock <= p.reorder_level));
 
 const emptyForm = {
   name: '',
@@ -45,6 +56,7 @@ export function ProductsPage() {
   const canToggle = hasPermission(user?.role, 'product_toggle_active');
 
   const [search, setSearch] = useState('');
+  const [view, setView] = useState<'products' | 'categories'>('products');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [modalOpen, setModalOpen] = useState(false);
@@ -57,7 +69,10 @@ export function ProductsPage() {
   });
 
   const categories = useMemo(
-    () => Array.from(new Set(products.map((p) => p.category).filter(Boolean) as string[])).sort(),
+    () =>
+      Array.from(new Set(products.map(categoryKey))).sort((a, b) =>
+        a === NO_CATEGORY ? 1 : b === NO_CATEGORY ? -1 : a.localeCompare(b),
+      ),
     [products],
   );
 
@@ -66,7 +81,7 @@ export function ProductsPage() {
     return products.filter((p) => {
       if (statusFilter === 'active' && !p.active) return false;
       if (statusFilter === 'inactive' && p.active) return false;
-      if (categoryFilter && p.category !== categoryFilter) return false;
+      if (categoryFilter && categoryKey(p) !== categoryFilter) return false;
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
@@ -77,6 +92,26 @@ export function ProductsPage() {
       );
     });
   }, [products, search, categoryFilter, statusFilter]);
+
+  // In the categories view, no selected category means the cards are showing.
+  const showCards = view === 'categories' && !categoryFilter;
+  const openCategory = view === 'categories' ? categoryFilter : '';
+
+  const categoryCards = useMemo(
+    () =>
+      categories
+        .map((key) => {
+          const items = filtered.filter((p) => categoryKey(p) === key);
+          return { key, count: items.length, lowStock: items.filter(isLowStock).length };
+        })
+        .filter((card) => card.count > 0),
+    [categories, filtered],
+  );
+
+  function switchView(next: 'products' | 'categories') {
+    setView(next);
+    setCategoryFilter('');
+  }
 
   const saveMutation = useMutation({
     mutationFn: () => {
@@ -126,7 +161,7 @@ export function ProductsPage() {
 
   function openCreate() {
     setEditingProduct(null);
-    setForm(emptyForm);
+    setForm(openCategory ? { ...emptyForm, category: openCategory === NO_CATEGORY ? '' : openCategory } : emptyForm);
     setModalOpen(true);
   }
 
@@ -174,8 +209,45 @@ export function ProductsPage() {
         )}
       </div>
 
+      <div className="inline-flex rounded-xl border border-line bg-white p-1" role="group" aria-label="Product view">
+        {(
+          [
+            ['products', 'Products', List],
+            ['categories', 'Categories', LayoutGrid],
+          ] as const
+        ).map(([key, label, Icon]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={view === key}
+            onClick={() => switchView(key)}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold transition ${
+              view === key ? 'bg-clay text-white' : 'text-muted hover:text-graphite'
+            }`}
+          >
+            <Icon className="h-4 w-4" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {openCategory && (
+        <button
+          type="button"
+          onClick={() => setCategoryFilter('')}
+          className="flex items-center gap-1.5 text-sm font-bold text-clay hover:underline"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          All categories
+        </button>
+      )}
+
       <SectionCard
-        title={`Products Catalog (${filtered.length})`}
+        title={
+          showCards
+            ? `Categories (${categoryCards.length})`
+            : `${openCategory ? categoryLabel(openCategory) : 'Products Catalog'} (${filtered.length})`
+        }
         action={
           <div className="flex flex-wrap gap-2">
             <div className="relative">
@@ -188,18 +260,20 @@ export function ProductsPage() {
                 className="rounded-xl border border-line bg-white py-1.5 pl-8 pr-3 text-xs"
               />
             </div>
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs"
-            >
-              <option value="">All Categories</option>
-              {categories.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+            {view === 'products' && (
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs"
+              >
+                <option value="">All Categories</option>
+                {categories.map((c) => (
+                  <option key={c} value={c}>
+                    {categoryLabel(c)}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')}
@@ -209,37 +283,39 @@ export function ProductsPage() {
               <option value="active">Active</option>
               <option value="inactive">Inactive</option>
             </select>
-            <button
-              type="button"
-              disabled={filtered.length === 0}
-              onClick={() =>
-                void printReportDocument({
-                  title: 'Products Catalog',
-                  subtitle: `${filtered.length} product(s)`,
-                  sections: [
-                    {
-                      headers: ['Product', 'SKU', 'Category', 'HSN', 'Purchase ₹', 'Selling ₹', 'GST %', 'Stock', 'Reorder', 'Status'],
-                      alignRightCols: [4, 5, 6, 7, 8],
-                      rows: filtered.map((p) => [
-                        p.name,
-                        p.sku || '-',
-                        p.category || '-',
-                        p.hsn_code || '-',
-                        money(p.purchase_price),
-                        money(p.selling_price),
-                        `${Number(p.tax_rate || 0)}%`,
-                        p.item_type === 'service' ? 'N/A' : `${p.current_stock} ${p.unit}`,
-                        p.item_type === 'service' ? '-' : `${p.reorder_level} ${p.unit}`,
-                        p.active ? 'ACTIVE' : 'INACTIVE',
-                      ]),
-                    },
-                  ],
-                })
-              }
-              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-bold text-graphite hover:bg-sand/40 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Printer className="h-3.5 w-3.5" /> Print
-            </button>
+            {!showCards && (
+              <button
+                type="button"
+                disabled={filtered.length === 0}
+                onClick={() =>
+                  void printReportDocument({
+                    title: openCategory ? `Products: ${categoryLabel(openCategory)}` : 'Products Catalog',
+                    subtitle: `${filtered.length} product(s)`,
+                    sections: [
+                      {
+                        headers: ['Product', 'SKU', 'Category', 'HSN', 'Purchase ₹', 'Selling ₹', 'GST %', 'Stock', 'Reorder', 'Status'],
+                        alignRightCols: [4, 5, 6, 7, 8],
+                        rows: filtered.map((p) => [
+                          p.name,
+                          p.sku || '-',
+                          p.category || '-',
+                          p.hsn_code || '-',
+                          money(p.purchase_price),
+                          money(p.selling_price),
+                          `${Number(p.tax_rate || 0)}%`,
+                          p.item_type === 'service' ? 'N/A' : `${p.current_stock} ${p.unit}`,
+                          p.item_type === 'service' ? '-' : `${p.reorder_level} ${p.unit}`,
+                          p.active ? 'ACTIVE' : 'INACTIVE',
+                        ]),
+                      },
+                    ],
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-bold text-graphite hover:bg-sand/40 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Printer className="h-3.5 w-3.5" /> Print
+              </button>
+            )}
           </div>
         }
       >
@@ -247,6 +323,27 @@ export function ProductsPage() {
           <p className="py-10 text-center text-sm text-muted">Loading products...</p>
         ) : filtered.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted">No products found.</p>
+        ) : showCards ? (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {categoryCards.map((card) => (
+              <button
+                key={card.key}
+                type="button"
+                onClick={() => setCategoryFilter(card.key)}
+                className="flex flex-col items-start rounded-xl border border-line bg-white p-4 text-left transition hover:border-clay hover:bg-sand/30"
+              >
+                <span className="max-w-full break-words text-base font-bold text-graphite">{categoryLabel(card.key)}</span>
+                <span className="mt-1 block text-sm text-muted">
+                  {card.count} {card.count === 1 ? 'product' : 'products'}
+                </span>
+                {card.lowStock > 0 && (
+                  <span className="mt-3 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
+                    {card.lowStock} low on stock
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[960px] border-collapse text-left text-xs">

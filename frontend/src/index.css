@@ -568,8 +568,18 @@ html[data-theme]:not([data-theme='azure']) {
   color: var(--nav-muted, #8ba3c7);
 }
 
-.app-sidebar-user {
+.app-sidebar-icon-link {
+  color: var(--nav-text, #cbd7e8);
+}
+
+.app-sidebar-icon-link:hover {
+  background: var(--nav-hover-bg, rgba(255, 255, 255, 0.06));
   color: var(--nav-text-strong, #ffffff);
+}
+
+.app-sidebar-icon-link.is-active {
+  background: var(--nav-active-bg, rgba(255, 255, 255, 0.1));
+  color: var(--nav-active-text, #ffffff);
 }
 
 /* --- Accent override (replaces the theme's accent hue) -------------------- */
@@ -861,6 +871,18 @@ dialog::backdrop {
 }
 
 @layer base {
+  /* Number boxes have no up/down arrows. */
+  input[type='number'] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
   input,
   select,
   textarea {
@@ -949,31 +971,31 @@ dialog::backdrop {
     text-align: left;
   }
 
-  .invoice-lines tbody tr > td[data-cell='number'] {
+  .invoice-lines tbody tr > td[data-col='number'] {
     grid-column: 1;
     font-weight: 600;
     align-self: center;
   }
 
-  .invoice-lines tbody tr > td[data-cell='number']::before {
+  .invoice-lines tbody tr > td[data-col='number']::before {
     content: 'Item ';
   }
 
-  html .invoice-lines table tr > td[data-cell='remove'] {
+  html .invoice-lines table tr > td[data-col='remove'] {
     grid-column: 3;
     grid-row: 1;
     text-align: right;
   }
 
-  .invoice-lines tbody tr > td[data-cell='description'],
-  .invoice-lines tbody tr > td[data-cell='empty'],
-  .invoice-lines tfoot tr > td[data-cell='total'] {
+  .invoice-lines tbody tr > td[data-col='description'],
+  .invoice-lines tbody tr > td[data-col='hint'],
+  .invoice-lines tfoot tr > td[data-col='total'] {
     grid-column: 1 / -1;
   }
 
-  html .invoice-lines table tr > td[data-cell='empty'] {
-    padding: 14px 0;
-    text-align: center;
+  /* The blank rows only fill the table on a wide screen. */
+  .invoice-lines tbody tr[data-row='blank'] {
+    display: none;
   }
 
   .invoice-lines td[data-label]::before {
@@ -995,13 +1017,14 @@ dialog::backdrop {
   }
 
   .invoice-lines tbody :is(input, select, textarea) {
+    min-width: 0;
     min-height: 36px;
     border-color: #cbd3df;
     background-color: #fff;
     text-align: left;
   }
 
-  .invoice-lines tbody td[data-cell='remove'] button {
+  .invoice-lines tbody td[data-col='remove'] button {
     padding: 9px;
   }
 }
@@ -1018,16 +1041,16 @@ dialog::backdrop {
     padding: 8px 14px;
   }
 
-  .invoice-lines tbody tr > td[data-cell='description'] {
+  .invoice-lines tbody tr > td[data-col='description'] {
     grid-column: 2 / 9;
     grid-row: 1;
   }
 
-  html .invoice-lines table tr > td[data-cell='remove'] {
+  html .invoice-lines table tr > td[data-col='remove'] {
     grid-column: 9;
   }
 
-  .invoice-lines tfoot tr > td[data-cell='total'] {
+  .invoice-lines tfoot tr > td[data-col='total'] {
     grid-column: 1;
     align-self: center;
   }

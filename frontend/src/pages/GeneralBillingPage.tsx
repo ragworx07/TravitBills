@@ -23,6 +23,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { BillDispatchFields, dispatchPayload, EMPTY_DISPATCH, hasDispatchDetails, type DispatchForm } from '../components/BillDispatchFields';
 import { InvoiceCopyPicker, InvoiceFormatPicker, NoCopyChosen } from '../components/InvoiceCopyPicker';
 import { downloadInvoicePdf, InvoicePDF, printInvoiceElement } from '../components/InvoicePDF';
+import { cellInput, ItemEntryCell, NumberCell } from '../components/billing/ItemTableCells';
 import { NewCustomerModal, NewProductModal } from '../components/billing/QuickCreateModals';
 import { btnOutline, btnPrimary, Card, Field, inputCls, readOnlyCls } from '../components/billing/ui';
 import { useAuth } from '../contexts/AuthContext';
@@ -165,6 +166,7 @@ export function clearTabDraft(tabId: string) {
 const GST_RATES = [0, 0.25, 3, 5, 12, 18, 28];
 const PAYMENT_MODES = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Cheque', 'Credit'];
 const TERM_DAYS = [7, 15, 30, 45, 60];
+const MIN_GRID_ROWS = 8;
 /** Longest item description an invoice can store. */
 const MAX_DESCRIPTION = 255;
 
@@ -315,9 +317,6 @@ function customerAddress(c: Customer | null) {
     .join(', ');
 }
 
-const cellInput =
-  'h-8 w-full rounded-[3px] border border-transparent bg-transparent px-1.5 text-[12.5px] hover:border-[#CBD3DF] focus:border-[#0F2147] focus:bg-white focus:outline-none disabled:hover:border-transparent';
-
 interface LineRowProps {
   line: ComputedLine;
   number: number;
@@ -338,9 +337,9 @@ function sameLineRow({ line: a, ...before }: LineRowProps, { line: b, ...after }
 const LineRow = memo(function LineRow({ line, number, isGst, canOverridePrice, canApplyDiscount, onChange, onRemove }: LineRowProps) {
   const overStock = line.available_stock !== null && line.quantity > line.available_stock;
   return (
-    <tr className="even:bg-[#FAFBFD]">
-      <td data-cell="number" className="border-b border-r border-[#EEF1F5] px-3 py-1 text-[#64748B]">{number}</td>
-      <td data-cell="description" className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
+    <tr data-line={line.key} className="even:bg-[#FAFBFD] focus-within:!bg-[#EEF3FC]">
+      <td data-col="number" className="border-b border-r border-[#EEF1F5] px-3 py-1 text-[#64748B]">{number}</td>
+      <td data-col="description" className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
         {line.product_id ? (
           <div className="px-1.5">
             <p className="whitespace-pre-line break-words font-medium text-[#0F172A]">{line.description}</p>
@@ -353,7 +352,8 @@ const LineRow = memo(function LineRow({ line, number, isGst, canOverridePrice, c
         ) : (
           <textarea
             aria-label={`Line ${number} description`}
-            title="Press Enter for a new line"
+            data-cell="description"
+            title="Shift+Enter for a new line"
             rows={line.description.split('\n').length}
             maxLength={MAX_DESCRIPTION}
             value={line.description}
@@ -364,6 +364,7 @@ const LineRow = memo(function LineRow({ line, number, isGst, canOverridePrice, c
       </td>
       <td data-label="HSN/SAC" className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
         <input
+          data-cell="hsn"
           aria-label={`Line ${number} HSN or SAC`}
           value={line.hsn_code}
           maxLength={12}
@@ -372,19 +373,18 @@ const LineRow = memo(function LineRow({ line, number, isGst, canOverridePrice, c
         />
       </td>
       <td data-label="Qty" className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
-        <input
+        <NumberCell
           data-line-qty
+          data-cell="quantity"
           aria-label={`Line ${number} quantity`}
-          type="number"
-          min="0"
-          step="any"
           value={line.quantity}
-          onChange={(e) => onChange(line.key, { quantity: Number(e.target.value) })}
-          className={`${cellInput} text-right tabular-nums ${overStock ? 'text-[#DC2626]' : ''}`}
+          onCommit={(quantity) => onChange(line.key, { quantity })}
+          className={`min-w-[64px] ${overStock ? 'text-[#DC2626]' : ''}`}
         />
       </td>
       <td data-label="Unit" className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
         <input
+          data-cell="unit"
           aria-label={`Line ${number} unit`}
           value={line.unit}
           maxLength={12}
@@ -394,38 +394,34 @@ const LineRow = memo(function LineRow({ line, number, isGst, canOverridePrice, c
         />
       </td>
       <td data-label="Rate" className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
-        <input
+        <NumberCell
+          data-cell="rate"
           aria-label={`Line ${number} rate`}
-          type="number"
-          min="0"
-          step="0.01"
           value={line.rate}
           disabled={line.product_id !== null && !canOverridePrice}
-          onChange={(e) => onChange(line.key, { rate: Number(e.target.value) })}
-          className={`${cellInput} text-right tabular-nums`}
+          onCommit={(rate) => onChange(line.key, { rate })}
+          className="min-w-[80px]"
         />
       </td>
       <td data-label="Disc %" className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
-        <input
+        <NumberCell
+          data-cell="discount"
           aria-label={`Line ${number} discount percent`}
-          type="number"
-          min="0"
           max="100"
-          step="0.01"
           value={line.discount_percent}
           disabled={!canApplyDiscount}
-          onChange={(e) => onChange(line.key, { fixed_discount: 0, discount_percent: Math.min(100, Math.max(0, Number(e.target.value))) })}
-          className={`${cellInput} text-right tabular-nums`}
+          onCommit={(percent) => onChange(line.key, { fixed_discount: 0, discount_percent: Math.min(100, percent) })}
         />
       </td>
       <td data-label="Taxable" className="border-b border-r border-[#EEF1F5] px-3 py-1 text-right tabular-nums">{fmt(line.taxable)}</td>
       {isGst && (
         <td data-label="GST %" className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
           <select
+            data-cell="gst"
             aria-label={`Line ${number} GST rate`}
             value={line.tax_rate}
             onChange={(e) => onChange(line.key, { tax_rate: Number(e.target.value) })}
-            className={`${cellInput} text-right`}
+            className={`${cellInput} min-w-[64px] !px-1`}
           >
             {Array.from(new Set([...GST_RATES, line.tax_rate]))
               .sort((a, b) => a - b)
@@ -443,7 +439,7 @@ const LineRow = memo(function LineRow({ line, number, isGst, canOverridePrice, c
           {fmt(line.amount)}
         </td>
       )}
-      <td data-cell="remove" className="border-b border-[#EEF1F5] text-center">
+      <td data-col="remove" className="border-b border-[#EEF1F5] text-center">
         <button
           type="button"
           onClick={() => onRemove(line.key)}
@@ -529,14 +525,10 @@ export function GeneralBillingPage({
   const [customerOpen, setCustomerOpen] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
 
-  /* quick item entry row */
+  /* the empty row at the end of the item table */
   const [entryQuery, setEntryQuery] = useState('');
-  const [entryProduct, setEntryProduct] = useState<Product | null>(null);
-  const [entryOpen, setEntryOpen] = useState(false);
-  const [entryQty, setEntryQty] = useState('1');
-  const [entryRate, setEntryRate] = useState('');
-  const [entryDisc, setEntryDisc] = useState('');
-  const [entryGst, setEntryGst] = useState(18);
+  const [finishArmed, setFinishArmed] = useState(false); // Enter was pressed once on the empty row
+  const focusCellRef = useRef<{ key: string; cell: string } | null>(null);
 
   /* modals and on-hold invoice */
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
@@ -550,7 +542,6 @@ export function GeneralBillingPage({
 
   const customerInputRef = useRef<HTMLInputElement>(null);
   const itemInputRef = useRef<HTMLInputElement>(null);
-  const entryQtyRef = useRef<HTMLInputElement>(null);
   const printRef = useRef<HTMLDivElement>(null);
   const settingsAppliedRef = useRef(false);
 
@@ -565,15 +556,10 @@ export function GeneralBillingPage({
   useEffect(() => {
     if (!generalSettings || settingsAppliedRef.current) return;
     settingsAppliedRef.current = true;
-    if (restoredRef.current) {
-      // A restored tab keeps its own invoice type and options.
-      setEntryGst(Number(generalSettings.default_tax_rate ?? 18));
-      return;
-    }
+    if (restoredRef.current) return; // A restored tab keeps its own invoice type and options.
     setDocType(generalSettings.default_bill_type || 'gst_tax_invoice');
     setSupplyType(generalSettings.default_supply_type || 'intra_state');
     setAutoRound(generalSettings.auto_round_off ?? true);
-    setEntryGst(Number(generalSettings.default_tax_rate ?? 18));
   }, [generalSettings]);
 
   useEffect(() => {
@@ -738,14 +724,6 @@ export function GeneralBillingPage({
       .slice(0, 15);
   }, [customers, customerSearch, selectedCustomer]);
 
-  const filteredProducts = useMemo(() => {
-    const q = entryQuery.trim().toLowerCase();
-    if (!q) return products.slice(0, 16);
-    return products
-      .filter((p) => [p.name, p.sku, p.barcode, p.hsn_code, p.category].some((v) => (v || '').toLowerCase().includes(q)))
-      .slice(0, 20);
-  }, [products, entryQuery]);
-
   const placeOptions = useMemo(() => {
     const listed = GST_STATES.map((s) => ({ value: s.name, label: `${s.code} – ${s.name}` }));
     if (placeOfSupply && !findGstState(placeOfSupply)) listed.unshift({ value: placeOfSupply, label: placeOfSupply });
@@ -778,122 +756,148 @@ export function GeneralBillingPage({
 
   function resetEntry() {
     setEntryQuery('');
-    setEntryProduct(null);
-    setEntryQty('1');
-    setEntryRate('');
-    setEntryDisc('');
-    setEntryGst(defaultTax);
+    setFinishArmed(false);
   }
 
-  function pushLine(line: Omit<DraftLine, 'key'>) {
-    setLines((prev) => {
-      const same = prev.findIndex(
-        (l) =>
-          line.product_id !== null &&
-          l.product_id === line.product_id &&
-          l.rate === line.rate &&
-          l.discount_percent === line.discount_percent &&
-          !l.fixed_discount &&
-          l.tax_rate === line.tax_rate,
-      );
-      if (same >= 0) {
-        return prev.map((l, i) => (i === same ? { ...l, quantity: Number((l.quantity + line.quantity).toFixed(3)) } : l));
-      }
-      return [...prev, { ...line, key: lineKey() }];
-    });
-  }
+  const sameItem = (a: Omit<DraftLine, 'key'>, b: Omit<DraftLine, 'key'>) =>
+    b.product_id !== null &&
+    a.product_id === b.product_id &&
+    a.rate === b.rate &&
+    a.discount_percent === b.discount_percent &&
+    !a.fixed_discount &&
+    a.tax_rate === b.tax_rate;
 
-  function productLine(product: Product, quantity: number, overrides?: { rate?: number; disc?: number; gst?: number }) {
+  function productLine(product: Product, quantity: number) {
     return {
       product_id: product.id,
       description: product.name,
       hsn_code: product.hsn_code || '',
       unit: product.unit || 'pcs',
       quantity,
-      rate: canOverridePrice && overrides?.rate !== undefined ? overrides.rate : Number(product.selling_price || 0),
-      discount_percent: canApplyDiscount ? Math.min(100, Math.max(0, overrides?.disc ?? 0)) : 0,
-      tax_rate: overrides?.gst ?? Number(product.tax_rate ?? defaultTax),
+      rate: Number(product.selling_price || 0),
+      discount_percent: 0,
+      tax_rate: Number(product.tax_rate ?? defaultTax),
       available_stock: product.item_type === 'service' ? null : Number(product.current_stock ?? 0) + (editingBill?.taken[product.id] || 0),
     };
   }
 
-  function pickEntryProduct(product: Product) {
-    setEntryProduct(product);
-    setEntryQuery(product.name);
-    setEntryRate(String(Number(product.selling_price || 0)));
-    setEntryGst(Number(product.tax_rate ?? defaultTax));
-    setEntryOpen(false);
-    entryQtyRef.current?.select();
+  /* ---------- typing in the item table ---------- */
+  function focusCell(key: string, cell: string) {
+    const input = rootRef.current?.querySelector<HTMLElement>(`[data-line="${key}"] [data-cell="${cell}"]`);
+    input?.focus();
   }
 
-  function commitEntry() {
-    const quantity = Number(entryQty);
-    if (!(quantity > 0)) {
-      notify.warning('Quantity must be more than 0.');
-      entryQtyRef.current?.focus();
+  // A new line exists only after the next render, so its box is focused then.
+  useEffect(() => {
+    const target = focusCellRef.current;
+    if (!target) return;
+    focusCellRef.current = null;
+    focusCell(target.key, target.cell);
+  }, [lines]);
+
+  function addLine(line: Omit<DraftLine, 'key'>, cell: string) {
+    const key = lineKey();
+    focusCellRef.current = { key, cell };
+    setLines((prev) => [...prev, { ...line, key }]);
+    resetEntry();
+  }
+
+  /** Chosen from the list: adds the line and moves to its quantity. */
+  function pickProduct(product: Product) {
+    const line = productLine(product, 1);
+    const at = lines.findIndex((l) => sameItem(l, line));
+    if (at < 0) {
+      addLine(line, 'quantity');
       return;
     }
-    const disc = Number(entryDisc || 0);
-    if (entryProduct) {
-      pushLine(
-        productLine(entryProduct, quantity, {
-          rate: entryRate === '' ? undefined : Number(entryRate),
-          disc,
-          gst: entryGst,
-        }),
-      );
-    } else if (entryQuery.trim() && !canOverridePrice) {
-      notify.warning('Choose a saved item from the list. Your role cannot bill one-off items.');
-      itemInputRef.current?.focus();
-      return;
-    } else if (entryQuery.trim()) {
-      pushLine({
+    notify.warning(`${product.name} is already on line ${at + 1}. Change its quantity there.`);
+    resetEntry();
+    focusCell(lines[at].key, 'quantity');
+  }
+
+  /** Scanned: one more of the item, and the box stays ready for the next scan. */
+  function scanProduct(product: Product) {
+    const line = productLine(product, 1);
+    setLines((prev) => {
+      const at = prev.findIndex((l) => sameItem(l, line));
+      if (at < 0) return [...prev, { ...line, key: lineKey() }];
+      return prev.map((l, i) => (i === at ? { ...l, quantity: Number((l.quantity + 1).toFixed(3)) } : l));
+    });
+    resetEntry();
+  }
+
+  function addOneOff(name: string) {
+    addLine(
+      {
         product_id: null,
-        description: entryQuery.trim(),
+        description: name,
         hsn_code: '',
         unit: 'pcs',
-        quantity,
-        rate: Math.max(0, Number(entryRate || 0)),
-        discount_percent: canApplyDiscount ? Math.min(100, Math.max(0, disc)) : 0,
-        tax_rate: entryGst,
+        quantity: 1,
+        rate: 0,
+        discount_percent: 0,
+        tax_rate: defaultTax,
         available_stock: null,
-      });
+      },
+      isGst ? 'hsn' : 'quantity',
+    );
+  }
+
+  /** Enter on the empty row: once shows what comes next, twice goes to the tax summary. */
+  function onEmptyEnter() {
+    if (lines.length === 0) {
+      notify.warning('Add at least one item first.');
+    } else if (finishArmed) {
+      setFinishArmed(false);
+      focusTaxStep(0);
     } else {
-      notify.warning('Scan a barcode or type an item name first.');
-      itemInputRef.current?.focus();
+      setFinishArmed(true);
+    }
+  }
+
+  /** Enter goes to the next box, then the next row. Shift+Enter goes back. Up and Down change rows. */
+  function onTableKeyDown(e: React.KeyboardEvent<HTMLTableSectionElement>) {
+    const el = e.target as HTMLElement;
+    const row = el.closest<HTMLElement>('[data-line]');
+    const cell = el.dataset.cell;
+    if (!row || !cell) return;
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && el instanceof HTMLInputElement) {
+      e.preventDefault(); // otherwise the arrow keys would change the number
+      const other = e.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+      const target = other?.querySelector<HTMLElement>(`[data-cell="${cell}"]`);
+      if (target) target.focus();
+      else if (e.key === 'ArrowDown') itemInputRef.current?.focus();
       return;
     }
-    resetEntry();
-    itemInputRef.current?.focus();
-    // Ready for the next item, without the list covering the line just added.
-    setEntryOpen(false);
+    if (e.key !== 'Enter' || (e.shiftKey && el instanceof HTMLTextAreaElement)) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    if (!e.shiftKey && cell === 'quantity' && !(Number((el as HTMLInputElement).value) > 0)) {
+      notify.warning('Quantity must be more than 0.');
+      (el as HTMLInputElement).select();
+      return;
+    }
+    const boxes = Array.from(row.querySelectorAll<HTMLElement>('[data-cell]:not(:disabled)'));
+    const next = boxes[boxes.indexOf(el) + (e.shiftKey ? -1 : 1)];
+    if (next) next.focus();
+    else if (e.shiftKey) (Array.from(row.previousElementSibling?.querySelectorAll<HTMLElement>('[data-cell]:not(:disabled)') ?? []).pop())?.focus();
+    else (row.nextElementSibling?.querySelector<HTMLElement>('[data-cell="quantity"]') ?? itemInputRef.current)?.focus();
   }
 
-  function onItemKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+  /** The tax summary boxes in order, ending on the Save button. */
+  function focusTaxStep(index: number) {
+    const step = rootRef.current?.querySelectorAll<HTMLElement>('[data-tax-step]:not(:disabled)')[index];
+    step?.focus();
+    if (step instanceof HTMLInputElement) step.select();
+  }
+
+  function onTaxStepEnter(e: React.KeyboardEvent<HTMLElement>) {
     if (e.key !== 'Enter') return;
     e.preventDefault();
-    const q = entryQuery.trim().toLowerCase();
-    if (!entryProduct && q) {
-      const scanned = products.find((p) => [p.barcode, p.sku].some((v) => v && v.toLowerCase() === q));
-      if (scanned) {
-        pushLine(productLine(scanned, 1));
-        resetEntry();
-        return;
-      }
-      if (filteredProducts.length > 0) {
-        pickEntryProduct(filteredProducts[0]);
-        return;
-      }
-    }
-    commitEntry();
+    if (e.repeat) return;
+    const steps = Array.from(rootRef.current?.querySelectorAll<HTMLElement>('[data-tax-step]:not(:disabled)') ?? []);
+    focusTaxStep(steps.indexOf(e.currentTarget) + 1);
   }
-
-  const onEntryEnter = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      commitEntry();
-    }
-  };
 
   const updateLine = useCallback((key: string, patch: Partial<DraftLine>) => {
     setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -1494,8 +1498,15 @@ export function GeneralBillingPage({
       itemInputRef.current?.focus();
       return false;
     }
-    if (lines.some((l) => !l.description.trim() || !(Number(l.quantity) > 0))) {
+    if (entryQuery.trim()) {
+      notify.warning(`"${entryQuery.trim()}" is not on the invoice yet. Press Enter to add it, or clear the box.`);
+      itemInputRef.current?.focus();
+      return false;
+    }
+    const incomplete = lines.find((l) => !l.description.trim() || !(Number(l.quantity) > 0));
+    if (incomplete) {
       notify.warning('Every item needs a description and a quantity above 0.');
+      focusCell(incomplete.key, incomplete.description.trim() ? 'quantity' : 'description');
       return false;
     }
     if (received > totals.total + 0.01) {
@@ -1533,7 +1544,6 @@ export function GeneralBillingPage({
 
   /** The live preview follows every change, a moment behind so typing stays quick. */
   const showLive = livePreview && active;
-  const liveCopies = useMemo(() => (copies.length ? copies.slice(0, 1) : undefined), [copies]);
   const liveBill = useDeferredValue(
     useMemo(
       () => (showLive && lines.length > 0 ? buildPreviewBill() : null),
@@ -1608,6 +1618,7 @@ export function GeneralBillingPage({
   }, [active]);
 
   /* ---------- render ---------- */
+  const fillerRows = Math.max(0, MIN_GRID_ROWS - lines.length - 1);
   const colCount = isGst ? 12 : 9;
   const heldLabel = held
     ? `${held.customer?.name || 'No customer'} · ${held.lines.length} ${held.lines.length === 1 ? 'item' : 'items'} · held ${new Date(held.savedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`
@@ -1995,143 +2006,28 @@ export function GeneralBillingPage({
         {/* Item details */}
         <Card
           title="Item details"
-          aside={`${lines.length} ${lines.length === 1 ? 'line' : 'lines'} · ${qtyFmt(totals.quantity)} units`}
-          className="min-w-0"
-        >
-          <div
-            className={`grid grid-cols-2 gap-x-3 gap-y-3 p-4 sm:grid-cols-[repeat(4,minmax(0,1fr))_auto] sm:items-end ${livePreview ? '' : '2xl:grid-cols-[minmax(0,1fr)_84px_116px_84px_92px_auto]'}`}
-          >
-            <Field label="Item / barcode" hint="F3" htmlFor={`billing-item${idSfx}`} className={`relative col-span-2 sm:col-span-5 ${livePreview ? '' : '2xl:col-span-1'}`}>
-              <input
-                ref={itemInputRef}
-                id={`billing-item${idSfx}`}
-                autoComplete="off"
-                maxLength={MAX_DESCRIPTION}
-                value={entryQuery}
-                onFocus={() => setEntryOpen(true)}
-                onClick={() => setEntryOpen(true)}
-                onBlur={() => window.setTimeout(() => setEntryOpen(false), 160)}
-                onChange={(e) => {
-                  setEntryQuery(e.target.value);
-                  setEntryOpen(true);
-                  if (entryProduct && e.target.value !== entryProduct.name) setEntryProduct(null);
-                }}
-                onKeyDown={onItemKeyDown}
-                placeholder="Scan barcode or type item name"
-                className={inputCls}
-              />
-              {entryOpen && !entryProduct && (
-                <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-[4px] border border-[#DDE3EC] bg-white py-1 shadow-xl">
-                  {filteredProducts.length === 0 ? (
-                    <p className="px-3 py-2.5 text-[12px] text-[#64748B]">
-                      No item matches.
-                      {canOverridePrice && ` Press Enter to add "${entryQuery.trim()}" as a one-off line.`}
-                      {canManageProduct && ' Use + Item to save it as a product.'}
-                    </p>
-                  ) : (
-                    filteredProducts.map((p) => {
-                      const out = p.item_type !== 'service' && Number(p.current_stock) <= 0;
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onMouseDown={() => pickEntryProduct(p)}
-                          className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-[12.5px] hover:bg-[#EEF0F5]"
-                        >
-                          <span className="min-w-0">
-                            <span className="block truncate font-semibold text-[#0F172A]">{p.name}</span>
-                            <span className="block truncate text-[11px] text-[#64748B]">
-                              {[p.sku, p.hsn_code && `HSN ${p.hsn_code}`, `GST ${Number(p.tax_rate || 0)}%`].filter(Boolean).join(' · ')}
-                            </span>
-                          </span>
-                          <span className="shrink-0 text-right">
-                            <span className="block font-semibold tabular-nums text-[#0F172A]">₹{fmt(p.selling_price)}</span>
-                            <span className={`block text-[10.5px] ${out ? 'text-[#DC2626]' : 'text-[#15803D]'}`}>
-                              {p.item_type === 'service' ? 'Service' : `Stock ${p.current_stock} ${p.unit}`}
-                            </span>
-                          </span>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              )}
-            </Field>
-            <Field label="Qty" htmlFor={`entry-qty${idSfx}`}>
-              <input
-                ref={entryQtyRef}
-                id={`entry-qty${idSfx}`}
-                type="number"
-                min="0"
-                step="any"
-                value={entryQty}
-                onChange={(e) => setEntryQty(e.target.value)}
-                onKeyDown={onEntryEnter}
-                className={`${inputCls} text-right tabular-nums`}
-              />
-            </Field>
-            <Field label="Rate (₹)" htmlFor={`entry-rate${idSfx}`}>
-              <input
-                id={`entry-rate${idSfx}`}
-                type="number"
-                min="0"
-                step="0.01"
-                value={entryRate}
-                disabled={entryProduct !== null && !canOverridePrice}
-                onChange={(e) => setEntryRate(e.target.value)}
-                onKeyDown={onEntryEnter}
-                placeholder="0.00"
-                className={`${inputCls} text-right tabular-nums`}
-              />
-            </Field>
-            <Field label="Disc %" htmlFor={`entry-disc${idSfx}`}>
-              <input
-                id={`entry-disc${idSfx}`}
-                type="number"
-                min="0"
-                max="100"
-                step="0.01"
-                value={entryDisc}
-                disabled={!canApplyDiscount}
-                onChange={(e) => setEntryDisc(e.target.value)}
-                onKeyDown={onEntryEnter}
-                placeholder="0"
-                className={`${inputCls} text-right tabular-nums`}
-              />
-            </Field>
-            {isGst ? (
-              <Field label="GST %" htmlFor={`entry-gst${idSfx}`}>
-                <select id={`entry-gst${idSfx}`} value={entryGst} onChange={(e) => setEntryGst(Number(e.target.value))} className={inputCls}>
-                  {Array.from(new Set([...GST_RATES, entryGst]))
-                    .sort((a, b) => a - b)
-                    .map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                </select>
-              </Field>
-            ) : (
-              <div className="hidden sm:block" />
-            )}
-            <div className="col-span-2 flex gap-2 sm:col-span-1">
-              <button type="button" onClick={commitEntry} className={`${btnOutline} flex-1 border-[#0F2147] text-[#0F2147] sm:flex-none`}>
-                <Plus className="h-4 w-4" /> Add line
-              </button>
+          aside={
+            <span className="flex items-center gap-3">
+              {`${lines.length} ${lines.length === 1 ? 'line' : 'lines'} · ${qtyFmt(totals.quantity)} units`}
               {canManageProduct && (
-                <button type="button" onClick={() => setProductModalOpen(true)} className={btnOutline} title="Create a new item">
-                  + Item
+                <button
+                  type="button"
+                  onClick={() => setProductModalOpen(true)}
+                  className="inline-flex items-center gap-1 font-semibold text-[#0F2147] hover:underline"
+                >
+                  <Plus className="h-3.5 w-3.5" /> New product
                 </button>
               )}
-            </div>
-          </div>
-
-          <div className="invoice-lines overflow-x-auto border-t border-[#E7EBF1]">
+            </span>
+          }
+          className="min-w-0"
+        >
+          <div className="invoice-lines overflow-x-auto">
             <table className={`w-full border-collapse text-[12.5px] ${livePreview ? 'min-w-[1060px]' : 'min-w-[900px]'}`}>
               <thead>
                 <tr className="bg-[#F3F5F9] text-left text-[11.5px] font-semibold text-[#334155]">
                   <th className="w-12 border-b border-r border-[#E1E6EE] px-3 py-2">S.No</th>
-                  <th className="border-b border-r border-[#E1E6EE] px-3 py-2">Item description</th>
+                  <th className="border-b border-r border-[#E1E6EE] px-3 py-2">Item description <span className="font-normal text-[#94A3B8]">(F3)</span></th>
                   <th className="w-24 border-b border-r border-[#E1E6EE] px-3 py-2">HSN/SAC</th>
                   <th className="w-20 border-b border-r border-[#E1E6EE] px-3 py-2 text-right">Qty</th>
                   <th className="w-16 border-b border-r border-[#E1E6EE] px-3 py-2">Unit</th>
@@ -2144,7 +2040,7 @@ export function GeneralBillingPage({
                   <th className="w-10 border-b border-[#E1E6EE]" aria-label="Remove" />
                 </tr>
               </thead>
-              <tbody>
+              <tbody onKeyDown={onTableKeyDown}>
                 {totals.rows.map((line, i) => (
                   <LineRow
                     key={line.key}
@@ -2157,18 +2053,58 @@ export function GeneralBillingPage({
                     onRemove={removeLine}
                   />
                 ))}
-                {lines.length === 0 && (
-                  <tr>
-                    <td data-cell="empty" colSpan={colCount} className="border-b border-[#EEF1F5] px-3 py-6 text-center text-[12px] text-[#64748B]">
-                      Scan a barcode or type an item name above (F3), then press Enter.
-                    </td>
+                <tr className="bg-[#F8FAFD] focus-within:!bg-[#EEF3FC]">
+                  <td data-col="number" className="border-b border-r border-[#EEF1F5] px-3 py-1 font-semibold text-[#0F2147]">{lines.length + 1}</td>
+                  <td data-col="description" className="border-b border-r border-[#EEF1F5] px-1.5 py-1">
+                    <div className="min-w-[210px]">
+                      <ItemEntryCell
+                        id={`billing-item${idSfx}`}
+                        inputRef={itemInputRef}
+                        query={entryQuery}
+                        onQueryChange={(value) => {
+                          setEntryQuery(value);
+                          setFinishArmed(false);
+                        }}
+                        products={products}
+                        maxLength={MAX_DESCRIPTION}
+                        onPick={pickProduct}
+                        onScan={scanProduct}
+                        onOneOff={canOverridePrice ? addOneOff : undefined}
+                        onNewProduct={canManageProduct ? () => setProductModalOpen(true) : undefined}
+                        onUnknown={(value) => {
+                          notify.warning(`No item matches "${value}".`);
+                          itemInputRef.current?.select();
+                        }}
+                        finishArmed={finishArmed}
+                        onEmptyEnter={onEmptyEnter}
+                        onLeave={() => setFinishArmed(false)}
+                      />
+                    </div>
+                  </td>
+                  <td
+                    data-col="hint"
+                    colSpan={colCount - 2}
+                    aria-live="polite"
+                    className={`border-b border-[#EEF1F5] px-3 text-[12px] ${finishArmed ? 'font-semibold text-[#0F2147]' : 'text-[#64748B]'}`}
+                  >
+                    {finishArmed
+                      ? `Press Enter again to go to the ${isGst ? 'GST summary' : 'bill summary'}`
+                      : lines.length === 0
+                        ? 'Enter moves to the next box'
+                        : 'Press Enter twice here when all items are added'}
+                  </td>
+                </tr>
+                {Array.from({ length: fillerRows }, (_, i) => (
+                  <tr key={`filler-${i}`} onClick={() => itemInputRef.current?.focus()} data-row="blank" className="h-[37px] cursor-text even:bg-[#FAFBFD]">
+                    <td className="border-b border-r border-[#EEF1F5] px-3 text-[#CBD3DF]">{lines.length + i + 2}</td>
+                    <td colSpan={colCount - 1} className="border-b border-[#EEF1F5]" />
                   </tr>
-                )}
+                ))}
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-[#0F2147] bg-[#F3F5F9] font-semibold text-[#0F172A]">
                   <td className="px-3 py-2.5" />
-                  <td data-cell="total" className="px-3 py-2.5 text-[11.5px] uppercase tracking-[0.06em]">Total</td>
+                  <td data-col="total" className="px-3 py-2.5 text-[11.5px] uppercase tracking-[0.06em]">Total</td>
                   <td />
                   <td data-label="Qty" className="px-3 py-2.5 text-right tabular-nums">{qtyFmt(totals.quantity)}</td>
                   <td colSpan={3} />
@@ -2204,7 +2140,7 @@ export function GeneralBillingPage({
         {/* Tax summary and payment */}
         <Card
           title="Tax summary"
-          className="xl:sticky xl:top-0"
+          className="focus-within:border-[#0F2147] focus-within:ring-2 focus-within:ring-[#F2C14E] xl:sticky xl:top-0"
           aside={
             <span
               className={`rounded-[3px] border px-1.5 py-0.5 text-[10px] font-bold tracking-[0.06em] ${
@@ -2235,7 +2171,8 @@ export function GeneralBillingPage({
                   value={discountInput}
                   onChange={(e) => setDiscountInput(e.target.value)}
                   onBlur={applyInvoiceDiscount}
-                  onKeyDown={(e) => e.key === 'Enter' && applyInvoiceDiscount()}
+                  data-tax-step
+                  onKeyDown={onTaxStepEnter}
                   placeholder="0 or 5%"
                   className="h-7 w-24 rounded-[3px] border border-[#CBD3DF] px-2 text-right text-[12px] tabular-nums focus:border-[#0F2147] focus:outline-none"
                 />
@@ -2309,6 +2246,8 @@ export function GeneralBillingPage({
                       step="0.01"
                       value={paymentMode === 'Credit' ? '' : amountReceived}
                       disabled={paymentMode === 'Credit'}
+                      data-tax-step
+                      onKeyDown={onTaxStepEnter}
                       onChange={(e) => setAmountReceived(e.target.value)}
                       placeholder="0.00"
                       className={`${inputCls} pr-11 text-right tabular-nums`}
@@ -2343,7 +2282,10 @@ export function GeneralBillingPage({
             {canSave && (
               <button
                 type="button"
-                className={`${btnPrimary} h-11 w-full text-[13px]`}
+                data-tax-step
+                // Holding Enter must not save by accident.
+                onKeyDown={(e) => e.key === 'Enter' && e.repeat && e.preventDefault()}
+                className={`${btnPrimary} h-11 w-full text-[13px] focus:ring-2 focus:ring-[#F2C14E] focus:ring-offset-2`}
                 disabled={saving}
                 onClick={() => save(canPrint)}
               >
@@ -2390,12 +2332,11 @@ export function GeneralBillingPage({
       {productModalOpen && (
         <NewProductModal
           defaultTaxRate={defaultTax}
-          initialName={entryProduct ? '' : entryQuery.trim()}
+          initialName={entryQuery.trim()}
           onClose={() => setProductModalOpen(false)}
           onCreated={(p) => {
             setProductModalOpen(false);
-            resetEntry();
-            pushLine(productLine(p, 1));
+            addLine(productLine(p, 1), 'quantity');
           }}
         />
       )}
@@ -2475,7 +2416,7 @@ export function GeneralBillingPage({
         <Card title="Live preview" aside={<InvoiceFormatPicker />} className="min-w-0 xl:sticky xl:top-0">
           <div className="max-h-[calc(100vh-150px)] overflow-y-auto bg-[#EEF1F5] p-3">
             {liveBill ? (
-              <InvoicePDF bill={liveBill} organization={organization} copies={liveCopies} format={format} />
+              <InvoicePDF bill={liveBill} organization={organization} copies={copies.length ? copies.slice(0, 1) : undefined} format={format} />
             ) : (
               <p className="py-10 text-center text-[13px] text-[#64748B]">Add an item to see the {isQuotation ? 'quotation' : 'invoice'} here.</p>
             )}

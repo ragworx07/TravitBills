@@ -1,5 +1,7 @@
 param(
-  [switch]$SkipPreflight
+  [switch]$SkipPreflight,
+  # Builds an installer without the signed in-app update feed.
+  [switch]$NoUpdater
 )
 
 $ErrorActionPreference = "Stop"
@@ -20,7 +22,8 @@ function Invoke-Native {
 
 Write-Host "== Business ERP: Windows release build =="
 
-$root = Get-Location
+$root = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
+Set-Location $root
 $backendDir = Join-Path $root "backend"
 $frontendDir = Join-Path $root "frontend"
 $backendBundleSrc = Join-Path $backendDir "dist/kkr-backend"
@@ -37,12 +40,30 @@ if (-not (Test-Path $rootEnv)) {
   Write-Error "Missing root .env. Copy .env.example to .env and fill in the required values."
 }
 
+# Check everything up front so a long build does not fail at the end.
+$signingKey = Join-Path $frontendDir "src-tauri/.tauri/kkr-erp.key"
+$problems = @()
+if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { $problems += "uv is missing. Install it with: py -m pip install uv" }
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) { $problems += "Node.js 20 or newer is missing. Install it from https://nodejs.org" }
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { $problems += "Rust is missing. Install it from https://rustup.rs" }
+if (-not $NoUpdater) {
+  if (-not $env:TAURI_SIGNING_PRIVATE_KEY -and -not $env:TAURI_SIGNING_PRIVATE_KEY_PATH -and -not (Test-Path $signingKey)) {
+    $problems += "Updater signing key is missing at $signingKey. Set TAURI_SIGNING_PRIVATE_KEY_PATH, or build with -NoUpdater."
+  }
+  if (-not $env:UPDATE_GITHUB_REPO -and -not (Select-String -Path $rootEnv -Pattern '^\s*UPDATE_GITHUB_REPO\s*=\s*\S' -Quiet)) {
+    $problems += "UPDATE_GITHUB_REPO is not set in .env. Set it to owner/name, or build with -NoUpdater."
+  }
+}
+if ($problems.Count -gt 0) {
+  throw "Cannot build yet:`n- $($problems -join "`n- ")"
+}
+if (Select-String -Path $rootEnv -Pattern '^\s*DATABASE_URL\s*=.*(@|//)(localhost|127\.0\.0\.1)[:/]' -Quiet) {
+  Write-Warning "DATABASE_URL points to this computer. The installed app will not find that database on another PC."
+}
+
 Write-Host "Installing locked backend dependencies..."
 Push-Location $backendDir
 try {
-  if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
-    Write-Error "uv is required. Install it with: py -m pip install uv"
-  }
   Invoke-Native uv sync --extra build --frozen
   Invoke-Native ./.venv/Scripts/alembic.exe -c alembic.ini upgrade head
 } finally {
@@ -87,19 +108,22 @@ Copy-Item -LiteralPath $backendBundleSrc -Destination $backendBundleDest -Recurs
 Copy-Item -LiteralPath $rootEnv -Destination (Join-Path $backendBundleDest ".env") -Force
 
 Write-Host "Building Tauri installer..."
-$signingKey = Join-Path $frontendDir "src-tauri/.tauri/kkr-erp.key"
-if (-not $env:TAURI_SIGNING_PRIVATE_KEY -and -not $env:TAURI_SIGNING_PRIVATE_KEY_PATH) {
-  if (-not (Test-Path $signingKey)) {
-    Write-Error "Updater signing key is missing at $signingKey. Set TAURI_SIGNING_PRIVATE_KEY_PATH before building a release."
-  }
+$tauriBuildArgs = @((Join-Path $root "scripts/tauri_build.mjs"))
+if ($NoUpdater) {
+  $tauriBuildArgs += "--no-updater"
+} elseif (-not $env:TAURI_SIGNING_PRIVATE_KEY -and -not $env:TAURI_SIGNING_PRIVATE_KEY_PATH) {
   $env:TAURI_SIGNING_PRIVATE_KEY_PATH = $signingKey
+}
+# Remove old installers so only this build is published.
+foreach ($bundleDir in @($tauriMsiDir, $tauriNsisDir)) {
+  if (Test-Path $bundleDir) { Remove-Item -LiteralPath $bundleDir -Recurse -Force }
 }
 Push-Location $frontendDir
 try {
   if (-not (Test-Path (Join-Path $frontendDir "node_modules"))) {
     Invoke-Native npm.cmd install
   }
-  Invoke-Native node (Join-Path $root "scripts/tauri_build.mjs")
+  Invoke-Native node @tauriBuildArgs
 } finally {
   Pop-Location
 }
@@ -147,7 +171,7 @@ foreach ($installer in $installerFiles) {
 }
 
 $nsisUpdater = $installerFiles | Where-Object { $_.Extension -eq ".exe" -and $_.Name -like "*-setup.exe" } | Select-Object -First 1
-if ($nsisUpdater) {
+if ($nsisUpdater -and -not $NoUpdater) {
   $updaterSig = "$($nsisUpdater.FullName).sig"
   if (Test-Path $updaterSig) {
     Copy-Item -Path $updaterSig -Destination (Join-Path $releaseDir (Split-Path $updaterSig -Leaf)) -Force
