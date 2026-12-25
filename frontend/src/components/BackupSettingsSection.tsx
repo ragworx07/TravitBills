@@ -48,6 +48,44 @@ interface BackupConfig {
   include_manifest: boolean;
 }
 
+interface BackupScope {
+  include_database: boolean;
+  include_financials: boolean;
+  include_manifest: boolean;
+}
+
+const ALL_BACKUP_SCOPES: BackupScope = {
+  include_database: true,
+  include_financials: true,
+  include_manifest: true,
+};
+
+const BACKUP_SCOPE_OPTIONS: Array<{
+  key: keyof BackupScope;
+  title: string;
+  description: string;
+  icon: typeof Database;
+}> = [
+  {
+    key: 'include_database',
+    title: 'Database Dump',
+    description: 'Full PostgreSQL SQL dump and JSON export of all 30+ tables.',
+    icon: Database,
+  },
+  {
+    key: 'include_financials',
+    title: 'Financial CSVs',
+    description: 'Export ledgers for expenses, vendor invoices, petty cash & payments.',
+    icon: FileSpreadsheet,
+  },
+  {
+    key: 'include_manifest',
+    title: 'Files Catalog',
+    description: 'Index of all 280+ project drawings, PDFs, and Google Drive links.',
+    icon: FileText,
+  },
+];
+
 export function BackupSettingsSection() {
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
@@ -85,6 +123,9 @@ export function BackupSettingsSection() {
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [scopePrompt, setScopePrompt] = useState<'local' | 'gdrive' | null>(null);
+  const [scopeChoice, setScopeChoice] = useState<BackupScope>(ALL_BACKUP_SCOPES);
+  const [scopeError, setScopeError] = useState<string | null>(null);
   const connectPollRef = useRef<number | null>(null);
 
   const loadData = async () => {
@@ -92,7 +133,12 @@ export function BackupSettingsSection() {
       setLoading(true);
       const res = await api.getBackupConfig();
       if (res.config) {
-        setConfig(res.config);
+        setConfig({
+          ...res.config,
+          include_database: true,
+          include_financials: true,
+          include_manifest: true,
+        });
       }
       setIsGdriveConnected(res.is_gdrive_connected);
       setGoogleEmail(res.google_email || '');
@@ -239,7 +285,12 @@ export function BackupSettingsSection() {
     try {
       setSavingConfig(true);
       setActionErrorMessage(null);
-      await api.updateBackupConfig(config);
+      await api.updateBackupConfig({
+        ...config,
+        include_database: true,
+        include_financials: true,
+        include_manifest: true,
+      });
       setConfigSaved(true);
       setTimeout(() => setConfigSaved(false), 3000);
       await loadHistory(config.gdrive_folder_id);
@@ -250,17 +301,31 @@ export function BackupSettingsSection() {
     }
   };
 
-  const handleDownloadLocal = async () => {
+  const openScopePrompt = (destination: 'local' | 'gdrive') => {
+    setScopeChoice(ALL_BACKUP_SCOPES);
+    setScopeError(null);
+    setScopePrompt(destination);
+  };
+
+  const confirmScopePrompt = () => {
+    if (!scopeChoice.include_database && !scopeChoice.include_financials && !scopeChoice.include_manifest) {
+      setScopeError('Select at least one part to include in the backup.');
+      return;
+    }
+    const destination = scopePrompt;
+    const chosen = scopeChoice;
+    setScopePrompt(null);
+    if (destination === 'local') void handleDownloadLocal(chosen);
+    if (destination === 'gdrive') void handleBackupToGdrive(chosen);
+  };
+
+  const handleDownloadLocal = async (scope: BackupScope) => {
     try {
       setDownloadingLocal(true);
       setActionErrorMessage(null);
       setActionSuccessMessage(null);
 
-      const response = await api.exportLocalBackup({
-        include_database: config.include_database,
-        include_financials: config.include_financials,
-        include_manifest: config.include_manifest,
-      });
+      const response = await api.exportLocalBackup(scope);
 
       const blob = new Blob([response.data], { type: 'application/zip' });
       const url = window.URL.createObjectURL(blob);
@@ -281,16 +346,14 @@ export function BackupSettingsSection() {
     }
   };
 
-  const handleBackupToGdrive = async () => {
+  const handleBackupToGdrive = async (scope: BackupScope) => {
     try {
       setUploadingGdrive(true);
       setActionErrorMessage(null);
       setActionSuccessMessage(null);
 
       const res = await api.exportGdriveBackup({
-        include_database: config.include_database,
-        include_financials: config.include_financials,
-        include_manifest: config.include_manifest,
+        ...scope,
         custom_folder_id: config.gdrive_folder_id || undefined,
       });
 
@@ -477,7 +540,7 @@ export function BackupSettingsSection() {
               <button
                 type="button"
                 disabled={downloadingLocal}
-                onClick={handleDownloadLocal}
+                onClick={() => openScopePrompt('local')}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-clay px-4 py-2.5 font-bold text-white shadow-sm transition hover:bg-clay/90 disabled:opacity-50"
               >
                 {downloadingLocal ? (
@@ -488,7 +551,7 @@ export function BackupSettingsSection() {
                 ) : (
                   <>
                     <Download className="h-4 w-4" />
-                    Download Backup Archive
+                    Download to PC
                   </>
                 )}
               </button>
@@ -515,7 +578,7 @@ export function BackupSettingsSection() {
               <button
                 type="button"
                 disabled={uploadingGdrive || !isGdriveConnected}
-                onClick={handleBackupToGdrive}
+                onClick={() => openScopePrompt('gdrive')}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-clay bg-clay/10 px-4 py-2.5 font-bold text-clay shadow-sm transition hover:bg-clay/20 disabled:opacity-50"
               >
                 {uploadingGdrive ? (
@@ -532,80 +595,6 @@ export function BackupSettingsSection() {
               </button>
             </div>
           </div>
-        </div>
-      </SectionCard>
-
-      {/* Modular Backup Selection (Feature B) */}
-      <SectionCard
-        title="Modular Backup Scope"
-        description="Select which application modules and datasets to include in backup archives"
-      >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {/* Include Database */}
-          <button
-            type="button"
-            onClick={() => setConfig({ ...config, include_database: !config.include_database })}
-            className={`flex items-start gap-3 rounded-2xl border p-4 text-left transition ${
-              config.include_database
-                ? 'border-clay bg-clay/10 ring-2 ring-clay/30'
-                : 'border-steel/60 bg-[var(--panel-bg)] opacity-70'
-            }`}
-          >
-            <Database className="h-5 w-5 shrink-0 text-clay mt-0.5" />
-            <div className="min-w-0">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-graphite">Database Dump</span>
-                {config.include_database && <Check className="h-4 w-4 text-clay" />}
-              </div>
-              <span className="text-xs font-semibold text-slate">
-                Full PostgreSQL SQL dump and JSON export of all 30+ tables.
-              </span>
-            </div>
-          </button>
-
-          {/* Include Financials */}
-          <button
-            type="button"
-            onClick={() => setConfig({ ...config, include_financials: !config.include_financials })}
-            className={`flex items-start gap-3 rounded-2xl border p-4 text-left transition ${
-              config.include_financials
-                ? 'border-clay bg-clay/10 ring-2 ring-clay/30'
-                : 'border-steel/60 bg-[var(--panel-bg)] opacity-70'
-            }`}
-          >
-            <FileSpreadsheet className="h-5 w-5 shrink-0 text-clay mt-0.5" />
-            <div className="min-w-0">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-graphite">Financial CSVs</span>
-                {config.include_financials && <Check className="h-4 w-4 text-clay" />}
-              </div>
-              <span className="text-xs font-semibold text-slate">
-                Export ledgers for expenses, vendor invoices, petty cash & payments.
-              </span>
-            </div>
-          </button>
-
-          {/* Include Storage Manifest */}
-          <button
-            type="button"
-            onClick={() => setConfig({ ...config, include_manifest: !config.include_manifest })}
-            className={`flex items-start gap-3 rounded-2xl border p-4 text-left transition ${
-              config.include_manifest
-                ? 'border-clay bg-clay/10 ring-2 ring-clay/30'
-                : 'border-steel/60 bg-[var(--panel-bg)] opacity-70'
-            }`}
-          >
-            <FileText className="h-5 w-5 shrink-0 text-clay mt-0.5" />
-            <div className="min-w-0">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-graphite">Files Catalog</span>
-                {config.include_manifest && <Check className="h-4 w-4 text-clay" />}
-              </div>
-              <span className="text-xs font-semibold text-slate">
-                Index of all 280+ project drawings, PDFs, and Google Drive links.
-              </span>
-            </div>
-          </button>
         </div>
       </SectionCard>
 
@@ -855,6 +844,74 @@ export function BackupSettingsSection() {
           )}
         </div>
       </SectionCard>
+
+      {scopePrompt && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="backup-scope-title"
+        >
+          <div className="w-full max-w-2xl rounded-2xl border border-steel/60 bg-[var(--panel-bg)] p-5 shadow-2xl">
+            <h2 id="backup-scope-title" className="font-display text-xl font-bold text-graphite">
+              Choose what to include
+            </h2>
+            <p className="mt-1 text-sm font-semibold text-slate">
+              All parts start selected. Turn off anything you want to leave out of this backup.
+            </p>
+            <div className="mt-4 grid grid-cols-1 gap-3">
+              {BACKUP_SCOPE_OPTIONS.map((option) => {
+                const selected = scopeChoice[option.key];
+                const Icon = option.icon;
+                return (
+                  <button
+                    key={option.key}
+                    type="button"
+                    onClick={() => {
+                      setScopeChoice({ ...scopeChoice, [option.key]: !selected });
+                      setScopeError(null);
+                    }}
+                    className={`flex items-start gap-3 rounded-2xl border p-4 text-left transition ${
+                      selected
+                        ? 'border-clay bg-clay/10 ring-2 ring-clay/30'
+                        : 'border-steel/60 bg-[var(--panel-bg)] opacity-70'
+                    }`}
+                  >
+                    <Icon className="mt-0.5 h-5 w-5 shrink-0 text-clay" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="font-bold text-graphite">{option.title}</span>
+                        {selected && <Check className="h-4 w-4 text-clay" />}
+                      </div>
+                      <span className="text-xs font-semibold text-slate">{option.description}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            {scopeError && (
+              <p className="mt-3 text-sm font-semibold text-rose-600">{scopeError}</p>
+            )}
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setScopePrompt(null)}
+                className="inline-flex items-center justify-center rounded-xl border border-steel px-4 py-2.5 text-sm font-bold text-graphite"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmScopePrompt}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-clay px-4 py-2.5 text-sm font-bold text-white"
+              >
+                {scopePrompt === 'local' ? <Download className="h-4 w-4" /> : <Cloud className="h-4 w-4" />}
+                {scopePrompt === 'local' ? 'Download to PC' : 'Back Up to Cloud Now'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
