@@ -19,9 +19,10 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { isAdminRole } from '../utils/access';
+import { isDesktopApp, openExternalUrl } from '../utils/openExternalUrl';
 import { SectionCard } from './SectionCard';
 import { api } from '../services/api';
 
@@ -84,6 +85,7 @@ export function BackupSettingsSection() {
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const connectPollRef = useRef<number | null>(null);
 
   const loadData = async () => {
     try {
@@ -124,9 +126,61 @@ export function BackupSettingsSection() {
     loadData();
   }, []);
 
+  const stopConnectPoll = () => {
+    if (connectPollRef.current !== null) {
+      window.clearInterval(connectPollRef.current);
+      connectPollRef.current = null;
+    }
+  };
+
+  const watchForDriveConnection = (popup?: Window | null) => {
+    stopConnectPoll();
+    const started = Date.now();
+    let checking = false;
+    connectPollRef.current = window.setInterval(() => {
+      if (checking) return;
+      checking = true;
+      void (async () => {
+        try {
+          const res = await api.getBackupConfig();
+          if (res.is_gdrive_connected) {
+            stopConnectPoll();
+            setConnectingDrive(false);
+            setIsGdriveConnected(true);
+            setGoogleEmail(res.google_email || '');
+            setActionErrorMessage(null);
+            setActionSuccessMessage({
+              text: `Google Drive is connected${res.google_email ? ` as ${res.google_email}` : ''}.`,
+            });
+            await loadHistory(res.config?.gdrive_folder_id);
+            return;
+          }
+        } catch {
+          // Keep waiting while the browser sign-in finishes.
+        } finally {
+          checking = false;
+        }
+        if (popup?.closed) {
+          stopConnectPoll();
+          setConnectingDrive(false);
+          void loadData();
+          return;
+        }
+        if (Date.now() - started > 180000) {
+          stopConnectPoll();
+          setConnectingDrive(false);
+          setActionErrorMessage(
+            'Google Drive is still not connected. Finish signing in, then click Connect Google Drive again.',
+          );
+        }
+      })();
+    }, 1000);
+  };
+
   useEffect(() => {
     function onDriveMessage(event: MessageEvent) {
       if (event.data?.type !== 'business-erp-gdrive') return;
+      stopConnectPoll();
       setConnectingDrive(false);
       if (event.data.ok) {
         void loadData();
@@ -135,27 +189,33 @@ export function BackupSettingsSection() {
       }
     }
     window.addEventListener('message', onDriveMessage);
-    return () => window.removeEventListener('message', onDriveMessage);
+    return () => {
+      window.removeEventListener('message', onDriveMessage);
+      stopConnectPoll();
+    };
   }, []);
 
   const handleConnectDrive = async () => {
     try {
       setConnectingDrive(true);
       setActionErrorMessage(null);
+      setActionSuccessMessage(null);
       const res = await api.connectGoogleDrive();
+      if (isDesktopApp()) {
+        await openExternalUrl(res.url);
+        setActionSuccessMessage({
+          text: 'Finish signing in to Google in your browser, then return to this window.',
+        });
+        watchForDriveConnection();
+        return;
+      }
       const popup = window.open(res.url, 'business-erp-gdrive', 'width=520,height=720');
       if (!popup) {
         setConnectingDrive(false);
         setActionErrorMessage('Allow pop-ups to connect Google Drive.');
         return;
       }
-      const timer = window.setInterval(() => {
-        if (popup.closed) {
-          window.clearInterval(timer);
-          setConnectingDrive(false);
-          void loadData();
-        }
-      }, 500);
+      watchForDriveConnection(popup);
     } catch (err: any) {
       setConnectingDrive(false);
       setActionErrorMessage(err?.response?.data?.detail || 'Could not start the Google connection.');
