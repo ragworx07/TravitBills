@@ -4,6 +4,7 @@ import csv
 import hashlib
 import json
 import logging
+import uuid
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from io import BytesIO, StringIO
@@ -23,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 BACKUP_CONFIG_KEY = "backup_config"
 BACKUP_LAST_STATUS_KEY = "backup_last_status"
+BACKUP_LOCAL_HISTORY_KEY = "backup_local_history"
+LOCAL_HISTORY_LIMIT = 50
 SCHEMA_VERSION_TABLE = "alembic_version"
 DRIVE_UPLOAD_CHUNK_BYTES = 5 * 1024 * 1024
 
@@ -527,6 +530,69 @@ class BackupService:
                         logger.warning(f"Failed to delete expired backup {f.get('id')}: {e}")
         except Exception as e:
             logger.error(f"Error enforcing retention on Google Drive backups: {e}")
+
+    @staticmethod
+    def _format_size(size_bytes: int) -> str:
+        return f"{size_bytes / (1024 * 1024):.2f} MB" if size_bytes else "N/A"
+
+    def record_local_backup(self, db: Session, filename: str, size_bytes: int) -> dict[str, Any]:
+        entry = {
+            "id": f"local-{uuid.uuid4().hex}",
+            "name": filename,
+            "size_bytes": size_bytes,
+            "size_formatted": self._format_size(size_bytes),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "view_url": "",
+            "destination": "Downloaded to PC",
+        }
+        setting = db.query(SystemSetting).filter(SystemSetting.key == BACKUP_LOCAL_HISTORY_KEY).first()
+        current = list(setting.value) if setting and isinstance(setting.value, list) else []
+        current.insert(0, entry)
+        current = current[:LOCAL_HISTORY_LIMIT]
+        if not setting:
+            db.add(SystemSetting(key=BACKUP_LOCAL_HISTORY_KEY, value=current))
+        else:
+            setting.value = current
+        db.commit()
+        return entry
+
+    def list_local_backups(self, db: Session) -> list[dict[str, Any]]:
+        setting = db.query(SystemSetting).filter(SystemSetting.key == BACKUP_LOCAL_HISTORY_KEY).first()
+        if not setting or not isinstance(setting.value, list):
+            return []
+        backups = []
+        for item in setting.value:
+            if not isinstance(item, dict) or not item.get("id") or not item.get("name"):
+                continue
+            size_bytes = int(item.get("size_bytes") or 0)
+            backups.append({
+                "id": item["id"],
+                "name": item["name"],
+                "size_bytes": size_bytes,
+                "size_formatted": item.get("size_formatted") or self._format_size(size_bytes),
+                "created_at": item.get("created_at"),
+                "view_url": "",
+                "destination": "Downloaded to PC",
+            })
+        return backups
+
+    def delete_local_backup(self, db: Session, backup_id: str) -> bool:
+        setting = db.query(SystemSetting).filter(SystemSetting.key == BACKUP_LOCAL_HISTORY_KEY).first()
+        if not setting or not isinstance(setting.value, list):
+            return False
+        remaining = [item for item in setting.value if not (isinstance(item, dict) and item.get("id") == backup_id)]
+        if len(remaining) == len(setting.value):
+            return False
+        setting.value = remaining
+        db.commit()
+        return True
+
+    def list_backup_history(self, db: Session, custom_folder_id: str | None = None) -> list[dict[str, Any]]:
+        backups = self.list_local_backups(db)
+        if organization_drive.backup_drive_available(db):
+            backups.extend(self.list_gdrive_backups(db, custom_folder_id=custom_folder_id))
+        backups.sort(key=lambda item: item.get("created_at") or "", reverse=True)
+        return backups
 
     def list_gdrive_backups(self, db: Session, custom_folder_id: str | None = None) -> list[dict[str, Any]]:
         try:

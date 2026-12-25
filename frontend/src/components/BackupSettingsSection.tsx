@@ -341,6 +341,7 @@ export function BackupSettingsSection() {
       window.URL.revokeObjectURL(url);
 
       setActionSuccessMessage({ text: 'Backup archive downloaded successfully to your computer!' });
+      void loadHistory(config.gdrive_folder_id);
     } catch (err: any) {
       setActionErrorMessage(err?.response?.data?.detail || 'Failed to generate local backup archive.');
     } finally {
@@ -379,12 +380,16 @@ export function BackupSettingsSection() {
     }
   };
 
-  const handleDeleteBackup = async (fileId: string) => {
-    if (!window.confirm('Are you sure you want to delete this backup from Google Drive?')) return;
+  const handleDeleteBackup = async (backup: BackupItem) => {
+    const local = backup.destination === 'Downloaded to PC';
+    const prompt = local
+      ? 'Remove this PC backup from the archive list? The file already saved on your computer stays there.'
+      : 'Are you sure you want to delete this backup from Google Drive?';
+    if (!window.confirm(prompt)) return;
     try {
-      setDeletingId(fileId);
-      await api.deleteBackup(fileId);
-      setBackupsList((prev) => prev.filter((b) => b.id !== fileId));
+      setDeletingId(backup.id);
+      await api.deleteBackup(backup.id);
+      setBackupsList((prev) => prev.filter((b) => b.id !== backup.id));
     } catch (err: any) {
       alert(err?.response?.data?.detail || 'Failed to delete backup.');
     } finally {
@@ -442,15 +447,15 @@ export function BackupSettingsSection() {
         </div>
       )}
 
-      {/* Cloud Backup History Table */}
+      {/* Backup History Table */}
       <SectionCard
-        title="Google Drive Backup Archives"
-        description="Historical snapshots stored in your Google Drive cloud vault"
+        title="Backup Archives"
+        description="Snapshots downloaded to this computer and stored in Google Drive"
       >
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate">
-              {backupsList.length} Cloud Backup{backupsList.length === 1 ? '' : 's'} Found
+              {backupsList.length} Backup{backupsList.length === 1 ? '' : 's'} Found
             </span>
             <button
               type="button"
@@ -466,9 +471,9 @@ export function BackupSettingsSection() {
           {backupsList.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-steel/60 p-8 text-center">
               <Database className="mx-auto h-8 w-8 text-slate/50" />
-              <p className="mt-2 text-sm font-bold text-graphite">No Cloud Backups Found</p>
+              <p className="mt-2 text-sm font-bold text-graphite">No Backups Found</p>
               <p className="text-xs font-semibold text-slate">
-                Click "Back up to Google Drive" below to create your first cloud snapshot.
+                Download to PC or back up to Google Drive to add an archive here.
               </p>
             </div>
           ) : (
@@ -499,27 +504,36 @@ export function BackupSettingsSection() {
                         {backup.size_formatted}
                       </td>
                       <td className="px-4 py-3.5 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                          <Cloud className="h-3 w-3" />
-                          Google Drive
-                        </span>
+                        {backup.destination === 'Downloaded to PC' ? (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-steel/30 px-2 py-0.5 text-xs font-bold text-graphite">
+                            <HardDrive className="h-3 w-3" />
+                            Downloaded to PC
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                            <Cloud className="h-3 w-3" />
+                            Google Drive
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">
-                          <button
-                            type="button"
-                            title="Download from Google Drive"
-                            disabled={downloadingId === backup.id}
-                            onClick={() => handleDownloadCloudBackup(backup)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-steel/60 px-2.5 py-1 text-xs font-bold text-graphite transition hover:border-clay hover:text-clay disabled:opacity-50"
-                          >
-                            {downloadingId === backup.id ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Download className="h-3.5 w-3.5" />
-                            )}
-                            Download
-                          </button>
+                          {backup.destination !== 'Downloaded to PC' && (
+                            <button
+                              type="button"
+                              title="Download from Google Drive"
+                              disabled={downloadingId === backup.id}
+                              onClick={() => handleDownloadCloudBackup(backup)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-steel/60 px-2.5 py-1 text-xs font-bold text-graphite transition hover:border-clay hover:text-clay disabled:opacity-50"
+                            >
+                              {downloadingId === backup.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Download className="h-3.5 w-3.5" />
+                              )}
+                              Download
+                            </button>
+                          )}
 
                           {backup.view_url && (
                             <a
@@ -535,9 +549,9 @@ export function BackupSettingsSection() {
 
                           <button
                             type="button"
-                            title="Delete Backup"
+                            title={backup.destination === 'Downloaded to PC' ? 'Remove from archive list' : 'Delete Backup'}
                             disabled={deletingId === backup.id}
-                            onClick={() => handleDeleteBackup(backup.id)}
+                            onClick={() => handleDeleteBackup(backup)}
                             className="inline-flex items-center rounded-lg border border-steel/60 p-1.5 text-rose-500 transition hover:border-rose-500 hover:bg-rose-500/10 disabled:opacity-50"
                           >
                             {deletingId === backup.id ? (
