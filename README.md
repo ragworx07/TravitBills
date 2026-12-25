@@ -101,6 +101,20 @@ Run PowerShell from the repository root:
 
 The script installs locked dependencies, migrates and validates Supabase, bundles FastAPI into `kkr-backend.exe` with PyInstaller, copies the root `.env` into the backend resource, builds Tauri MSI and NSIS installers, and writes installers plus SHA-256 checksums to `dist/windows/latest/`.
 
+## GitHub update workflow
+
+A push to `main` runs `.github/workflows/desktop-release.yml`. That workflow builds a signed Windows updater, publishes a GitHub release, and lets **Settings → Updates** recommend the new version.
+
+Add these repository secrets before the first `main` release:
+
+- `APP_ENV_FILE`: the full contents of the root `.env` file.
+- `TAURI_SIGNING_PRIVATE_KEY`: the updater private key that matches the public key in `frontend/src-tauri/tauri.conf.json`.
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: only if that private key has a password.
+
+If the version already on `main` is published, the workflow raises the patch version, builds that version, and commits the bump with `[skip release]`. The Updates page checks GitHub when it opens and recommends the newer release.
+
+The published installer contains the backend `.env`. Keep release downloads limited to trusted users.
+
 ## Manual verification
 
 ```powershell

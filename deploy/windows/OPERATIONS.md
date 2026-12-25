@@ -21,7 +21,10 @@ Output:
 
 - `dist/windows/latest/*.msi`
 - `dist/windows/latest/*.exe`
+- `dist/windows/latest/latest.json`
 - `dist/windows/latest/SHA256SUMS.txt`
+
+Pushing to GitHub `main` also runs the Desktop release workflow. That workflow publishes the GitHub release that Settings → Updates recommends.
 
 ## Health and logs
 
