@@ -94,7 +94,6 @@ export function BackupSettingsSection() {
   const [canConnectDrive, setCanConnectDrive] = useState(isAdminRole(user?.role));
   const [oauthConfigured, setOauthConfigured] = useState(false);
   const [connectingDrive, setConnectingDrive] = useState(false);
-  const [defaultFolderId, setDefaultFolderId] = useState('');
   const [lastStatus, setLastStatus] = useState<any>(null);
 
   // Config State
@@ -144,7 +143,6 @@ export function BackupSettingsSection() {
       setGoogleEmail(res.google_email || '');
       setCanConnectDrive(Boolean(res.can_connect_drive));
       setOauthConfigured(Boolean(res.oauth_configured));
-      setDefaultFolderId(res.default_gdrive_root_id || '');
       setLastStatus(res.last_status);
 
       await loadHistory(res.config?.gdrive_folder_id);
@@ -454,10 +452,125 @@ export function BackupSettingsSection() {
           <span className="font-semibold text-sm">
             The last automatic backup failed
             {lastStatus.last_failed_at ? ` on ${new Date(lastStatus.last_failed_at).toLocaleString('en-IN')}` : ''}. It is
-            retried every hour. Download a backup below to check that your data can be exported.
+            retried every hour. Download a backup to check that your data can be exported.
           </span>
         </div>
       )}
+
+      {/* Cloud Backup History Table */}
+      <SectionCard
+        title="Google Drive Backup Archives"
+        description="Historical snapshots stored in your Google Drive cloud vault"
+      >
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate">
+              {backupsList.length} Cloud Backup{backupsList.length === 1 ? '' : 's'} Found
+            </span>
+            <button
+              type="button"
+              disabled={loadingHistory}
+              onClick={() => loadHistory(config.gdrive_folder_id)}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-clay hover:underline disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loadingHistory ? 'animate-spin' : ''}`} />
+              Refresh List
+            </button>
+          </div>
+
+          {backupsList.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-steel/60 p-8 text-center">
+              <Database className="mx-auto h-8 w-8 text-slate/50" />
+              <p className="mt-2 text-sm font-bold text-graphite">No Cloud Backups Found</p>
+              <p className="text-xs font-semibold text-slate">
+                Click "Back up to Google Drive" below to create your first cloud snapshot.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-steel/60 bg-[var(--panel-bg)]">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-steel/60 bg-steel/20 text-xs font-bold uppercase tracking-wider text-slate">
+                    <th className="px-4 py-3">Archive Name</th>
+                    <th className="px-4 py-3">Created Date</th>
+                    <th className="px-4 py-3">Size</th>
+                    <th className="px-4 py-3">Location</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-steel/40">
+                  {backupsList.map((backup) => (
+                    <tr key={backup.id} className="hover:bg-steel/10 transition">
+                      <td className="px-4 py-3.5 font-bold text-graphite">
+                        <div className="flex items-center gap-2">
+                          <Layers className="h-4 w-4 text-clay shrink-0" />
+                          <span className="truncate max-w-[240px] sm:max-w-none">{backup.name}</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 font-semibold text-slate whitespace-nowrap">
+                        {backup.created_at ? new Date(backup.created_at).toLocaleString() : 'N/A'}
+                      </td>
+                      <td className="px-4 py-3.5 font-bold text-graphite whitespace-nowrap">
+                        {backup.size_formatted}
+                      </td>
+                      <td className="px-4 py-3.5 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                          <Cloud className="h-3 w-3" />
+                          Google Drive
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            title="Download from Google Drive"
+                            disabled={downloadingId === backup.id}
+                            onClick={() => handleDownloadCloudBackup(backup)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-steel/60 px-2.5 py-1 text-xs font-bold text-graphite transition hover:border-clay hover:text-clay disabled:opacity-50"
+                          >
+                            {downloadingId === backup.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Download className="h-3.5 w-3.5" />
+                            )}
+                            Download
+                          </button>
+
+                          {backup.view_url && (
+                            <a
+                              href={backup.view_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Open in Google Drive"
+                              className="inline-flex items-center rounded-lg border border-steel/60 p-1.5 text-slate transition hover:border-clay hover:text-clay"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          )}
+
+                          <button
+                            type="button"
+                            title="Delete Backup"
+                            disabled={deletingId === backup.id}
+                            onClick={() => handleDeleteBackup(backup.id)}
+                            className="inline-flex items-center rounded-lg border border-steel/60 p-1.5 text-rose-500 transition hover:border-rose-500 hover:bg-rose-500/10 disabled:opacity-50"
+                          >
+                            {deletingId === backup.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </SectionCard>
 
       {/* Cloud Connection Card */}
       <SectionCard
@@ -680,14 +793,9 @@ export function BackupSettingsSection() {
 
           {/* Custom Google Drive Folder ID Option (Option 2) */}
           <div className="space-y-1.5 pt-2">
-            <div className="flex items-center justify-between">
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate">
-                Google Drive Destination Folder ID (Optional)
-              </label>
-              <span className="text-xs font-semibold text-slate">
-                Default: <code className="bg-steel/30 px-1.5 py-0.5 rounded text-[11px]">{defaultFolderId || 'Business ERP Files/Backups'}</code>
-              </span>
-            </div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate">
+              Google Drive Destination Folder ID (Optional)
+            </label>
             <div className="relative">
               <Folder className="absolute left-3.5 top-3 h-4 w-4 text-slate" />
               <input
@@ -727,121 +835,6 @@ export function BackupSettingsSection() {
               )}
             </button>
           </div>
-        </div>
-      </SectionCard>
-
-      {/* Cloud Backup History Table */}
-      <SectionCard
-        title="Google Drive Backup Archives"
-        description="Historical snapshots stored in your Google Drive cloud vault"
-      >
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate">
-              {backupsList.length} Cloud Backup{backupsList.length === 1 ? '' : 's'} Found
-            </span>
-            <button
-              type="button"
-              disabled={loadingHistory}
-              onClick={() => loadHistory(config.gdrive_folder_id)}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-clay hover:underline disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loadingHistory ? 'animate-spin' : ''}`} />
-              Refresh List
-            </button>
-          </div>
-
-          {backupsList.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-steel/60 p-8 text-center">
-              <Database className="mx-auto h-8 w-8 text-slate/50" />
-              <p className="mt-2 text-sm font-bold text-graphite">No Cloud Backups Found</p>
-              <p className="text-xs font-semibold text-slate">
-                Click "Back up to Google Drive" above to create your first cloud snapshot.
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto rounded-2xl border border-steel/60 bg-[var(--panel-bg)]">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-steel/60 bg-steel/20 text-xs font-bold uppercase tracking-wider text-slate">
-                    <th className="px-4 py-3">Archive Name</th>
-                    <th className="px-4 py-3">Created Date</th>
-                    <th className="px-4 py-3">Size</th>
-                    <th className="px-4 py-3">Location</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-steel/40">
-                  {backupsList.map((backup) => (
-                    <tr key={backup.id} className="hover:bg-steel/10 transition">
-                      <td className="px-4 py-3.5 font-bold text-graphite">
-                        <div className="flex items-center gap-2">
-                          <Layers className="h-4 w-4 text-clay shrink-0" />
-                          <span className="truncate max-w-[240px] sm:max-w-none">{backup.name}</span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5 font-semibold text-slate whitespace-nowrap">
-                        {backup.created_at ? new Date(backup.created_at).toLocaleString() : 'N/A'}
-                      </td>
-                      <td className="px-4 py-3.5 font-bold text-graphite whitespace-nowrap">
-                        {backup.size_formatted}
-                      </td>
-                      <td className="px-4 py-3.5 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                          <Cloud className="h-3 w-3" />
-                          Google Drive
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-2">
-                          <button
-                            type="button"
-                            title="Download from Google Drive"
-                            disabled={downloadingId === backup.id}
-                            onClick={() => handleDownloadCloudBackup(backup)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-steel/60 px-2.5 py-1 text-xs font-bold text-graphite transition hover:border-clay hover:text-clay disabled:opacity-50"
-                          >
-                            {downloadingId === backup.id ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Download className="h-3.5 w-3.5" />
-                            )}
-                            Download
-                          </button>
-
-                          {backup.view_url && (
-                            <a
-                              href={backup.view_url}
-                              target="_blank"
-                              rel="noreferrer"
-                              title="Open in Google Drive"
-                              className="inline-flex items-center rounded-lg border border-steel/60 p-1.5 text-slate transition hover:border-clay hover:text-clay"
-                            >
-                              <ExternalLink className="h-3.5 w-3.5" />
-                            </a>
-                          )}
-
-                          <button
-                            type="button"
-                            title="Delete Backup"
-                            disabled={deletingId === backup.id}
-                            onClick={() => handleDeleteBackup(backup.id)}
-                            className="inline-flex items-center rounded-lg border border-steel/60 p-1.5 text-rose-500 transition hover:border-rose-500 hover:bg-rose-500/10 disabled:opacity-50"
-                          >
-                            {deletingId === backup.id ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Trash2 className="h-3.5 w-3.5" />
-                            )}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
         </div>
       </SectionCard>
 
