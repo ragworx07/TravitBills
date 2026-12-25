@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 
-import { githubReleaseConfig } from './github_release_config.mjs';
+import { githubAssetName, githubReleaseConfig } from './github_release_config.mjs';
 
 const { repo, tagPrefix, manifestName } = githubReleaseConfig();
 
@@ -42,7 +42,7 @@ manifest.notes = `Business ERP ${version}`;
 manifest.pub_date = new Date().toISOString();
 manifest.platforms[platform] = {
   signature: readFileSync(signaturePath, 'utf8').trim(),
-  url: `https://github.com/${repo}/releases/download/${tagPrefix}${version}/${encodeURIComponent(basename(bundle))}`,
+  url: `https://github.com/${repo}/releases/download/${tagPrefix}${version}/${githubAssetName(basename(bundle))}`,
 };
 
 mkdirSync(dirname(out), { recursive: true });
