@@ -329,8 +329,12 @@ export function BackupSettingsSection() {
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      const dateStr = new Date().toISOString().slice(0, 10);
-      link.download = `Business_ERP_Full_Backup_${dateStr}.zip`;
+      const headerName = response.headers?.['x-backup-filename'];
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '_');
+      link.download =
+        typeof headerName === 'string' && headerName.endsWith('.zip')
+          ? headerName
+          : `Business_ERP_Backup_${stamp}.zip`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -360,7 +364,7 @@ export function BackupSettingsSection() {
         link: res.view_url,
       });
 
-      await loadHistory(config.gdrive_folder_id);
+      void loadHistory(config.gdrive_folder_id);
     } catch (err: any) {
       const detail = err?.response?.data?.detail;
       if (typeof detail === 'string' && detail.trim()) {
@@ -420,25 +424,6 @@ export function BackupSettingsSection() {
   return (
     <div className="space-y-8">
       {/* Alert Notices */}
-      {actionSuccessMessage && (
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-emerald-800 dark:text-emerald-300">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-500" />
-            <span className="font-semibold text-sm">{actionSuccessMessage.text}</span>
-          </div>
-          {actionSuccessMessage.link && (
-            <a
-              href={actionSuccessMessage.link}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 font-bold text-xs underline hover:text-emerald-600"
-            >
-              Open in Drive <ExternalLink className="h-3 w-3" />
-            </a>
-          )}
-        </div>
-      )}
-
       {actionErrorMessage && (
         <div className="flex items-center gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-rose-800 dark:text-rose-300">
           <AlertCircle className="h-5 w-5 shrink-0 text-rose-500" />
@@ -571,6 +556,25 @@ export function BackupSettingsSection() {
           )}
         </div>
       </SectionCard>
+
+      {actionSuccessMessage && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-emerald-800 dark:text-emerald-300">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-500" />
+            <span className="font-semibold text-sm">{actionSuccessMessage.text}</span>
+          </div>
+          {actionSuccessMessage.link && (
+            <a
+              href={actionSuccessMessage.link}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 font-bold text-xs underline hover:text-emerald-600"
+            >
+              Open in Drive <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
+        </div>
+      )}
 
       {/* Cloud Connection Card */}
       <SectionCard

@@ -107,6 +107,130 @@ class BackupService:
                 raise RuntimeError(f"Cannot order tables for a restorable backup; circular references in: {names}")
         return ordered
 
+    def _require_tables(self, conn, tables: list[str]) -> None:
+        if not tables:
+            return
+        rows = conn.execute(
+            text(
+                """
+                SELECT table_name
+                FROM information_schema.tables
+                WHERE table_schema = current_schema()
+                  AND table_type = 'BASE TABLE'
+                  AND table_name = ANY(:tables)
+                """
+            ),
+            {"tables": tables},
+        ).all()
+        present = {row[0] for row in rows}
+        missing = [name for name in tables if name not in present]
+        if missing:
+            raise RuntimeError("Backup cannot read table: " + ", ".join(missing))
+
+    def _writable_columns(self, conn, tables: list[str]) -> dict[str, list[str]]:
+        if not tables:
+            return {}
+        rows = conn.execute(
+            text(
+                """
+                SELECT table_name, column_name
+                FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND table_name = ANY(:tables)
+                  AND is_generated = 'NEVER'
+                ORDER BY table_name, ordinal_position
+                """
+            ),
+            {"tables": tables},
+        ).all()
+        columns: dict[str, list[str]] = {table: [] for table in tables}
+        for table_name, column_name in rows:
+            columns.setdefault(table_name, []).append(column_name)
+        return columns
+
+    def _serial_sequences(self, conn, tables: list[str]) -> dict[str, list[tuple[str, str]]]:
+        if not tables:
+            return {}
+        rows = conn.execute(
+            text(
+                """
+                SELECT cls.relname, attr.attname,
+                       pg_get_serial_sequence(
+                           quote_ident(ns.nspname) || '.' || quote_ident(cls.relname),
+                           attr.attname
+                       )
+                FROM pg_class cls
+                JOIN pg_namespace ns ON ns.oid = cls.relnamespace
+                JOIN pg_attribute attr ON attr.attrelid = cls.oid
+                WHERE ns.nspname = current_schema()
+                  AND cls.relname = ANY(:tables)
+                  AND cls.relkind = 'r'
+                  AND attr.attnum > 0
+                  AND NOT attr.attisdropped
+                """
+            ),
+            {"tables": tables},
+        ).all()
+        sequences: dict[str, list[tuple[str, str]]] = {}
+        for table_name, column_name, sequence in rows:
+            if sequence:
+                sequences.setdefault(table_name, []).append((column_name, sequence))
+        return sequences
+
+    def _self_referencing_tables(self, conn) -> set[str]:
+        rows = conn.execute(
+            text(
+                """
+                SELECT DISTINCT src.relname
+                FROM pg_constraint con
+                JOIN pg_class src ON src.oid = con.conrelid
+                JOIN pg_namespace ns ON ns.oid = src.relnamespace
+                WHERE con.contype = 'f'
+                  AND ns.nspname = current_schema()
+                  AND con.conrelid = con.confrelid
+                """
+            )
+        ).all()
+        return {row[0] for row in rows}
+
+    def _read_table_rows(
+        self, conn, table: str, writable: list[str]
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        if not writable:
+            return [], []
+        quoted = [_quote_identifier(name) for name in writable]
+        # PostgreSQL writes each value as a literal itself, so JSON, booleans, exact amounts
+        # and dates come back exactly as they were. One scan returns both the row and those literals.
+        literals = ", ".join(f"quote_nullable({name}::text)" for name in quoted)
+        statement = (
+            f"SELECT {', '.join(quoted)}, concat_ws(', ', {literals}) "
+            f"FROM {_quote_identifier(table)}"
+        )
+        exported: list[dict[str, Any]] = []
+        sql_values: list[str] = []
+        for raw in conn.exec_driver_sql(statement):
+            values = list(raw)
+            sql_values.append(values[-1])
+            exported.append(
+                {
+                    name: _json_serial(value) if value is not None else None
+                    for name, value in zip(writable, values[:-1])
+                }
+            )
+        return exported, sql_values
+
+    def _export_table_rows(self, db: Session, table_names: list[str]) -> dict[str, list[dict[str, Any]]]:
+        engine = db.get_bind()
+        exported: dict[str, list[dict[str, Any]]] = {}
+        with engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
+            inspector = inspect(conn)
+            existing = [name for name in table_names if inspector.has_table(name)]
+            columns = self._writable_columns(conn, existing)
+            for table in existing:
+                rows, _sql_values = self._read_table_rows(conn, table, columns.get(table, []))
+                exported[table] = rows
+        return exported
+
     def _export_database(self, db: Session) -> tuple[dict[str, list[dict[str, Any]]], str]:
         """All rows as plain data, plus a SQL script that puts them back into an empty database.
 
@@ -120,9 +244,13 @@ class BackupService:
         with engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
             inspector = inspect(conn)
             tables = [name for name in self._tables_parents_first(inspector) if name != SCHEMA_VERSION_TABLE]
+            self._require_tables(conn, tables)
             schema_version = None
             if inspector.has_table(SCHEMA_VERSION_TABLE):
                 schema_version = conn.execute(text(f"SELECT version_num FROM {SCHEMA_VERSION_TABLE}")).scalar()
+            columns_by_table = self._writable_columns(conn, tables)
+            sequences = self._serial_sequences(conn, tables)
+            self_referencing = self._self_referencing_tables(conn)
 
             sql_buffer.write("-- ========================================================\n")
             sql_buffer.write("-- BUSINESS ERP DATABASE DUMP (data only)\n")
@@ -133,40 +261,27 @@ class BackupService:
             sql_buffer.write("BEGIN;\nSET LOCAL standard_conforming_strings = on;\n\n")
 
             for table in tables:
-                columns = inspector.get_columns(table)
-                writable = [c["name"] for c in columns if not c.get("computed")]
+                writable = columns_by_table.get(table, [])
                 quoted = [_quote_identifier(name) for name in writable]
-                rows = conn.execute(text(f"SELECT * FROM {_quote_identifier(table)}")).mappings().all()
-                db_export[table] = [
-                    {k: _json_serial(v) if v is not None else None for k, v in row.items()} for row in rows
-                ]
+                rows, values = self._read_table_rows(conn, table, writable)
+                db_export[table] = rows
                 if not rows:
                     continue
 
-                # PostgreSQL writes each value as a literal itself, so JSON, booleans, exact amounts
-                # and dates come back exactly as they were.
-                literals = ", ".join(f"quote_nullable({name}::text)" for name in quoted)
                 sql_buffer.write(f"-- Table: {table} ({len(rows)} rows)\n")
-                statement = f"SELECT concat_ws(', ', {literals}) FROM {_quote_identifier(table)}"
                 insert = f"INSERT INTO {_quote_identifier(table)} ({', '.join(quoted)}) OVERRIDING SYSTEM VALUE VALUES"
-                values = [row[0] for row in conn.exec_driver_sql(statement)]
-                if any(fk["referred_table"] == table for fk in inspector.get_foreign_keys(table)):
+                if table in self_referencing:
                     # Rows that point at each other (folders in folders) are only valid together.
                     sql_buffer.write(insert + "\n(" + "),\n(".join(values) + ");\n")
                 else:
                     sql_buffer.writelines(f"{insert} ({row});\n" for row in values)
-                for column in writable:
-                    sequence = conn.execute(
-                        text("SELECT pg_get_serial_sequence(:table, :column)"),
-                        {"table": _quote_identifier(table), "column": column},
-                    ).scalar()
-                    if sequence:
-                        # Continue numbering after the restored rows.
-                        name = _quote_identifier(column)
-                        sql_buffer.write(
-                            f"SELECT setval('{sequence.replace("'", "''")}', "
-                            f"(SELECT max({name}) FROM {_quote_identifier(table)}));\n"
-                        )
+                for column, sequence in sequences.get(table, []):
+                    # Continue numbering after the restored rows.
+                    name = _quote_identifier(column)
+                    sql_buffer.write(
+                        f"SELECT setval('{sequence.replace("'", "''")}', "
+                        f"(SELECT max({name}) FROM {_quote_identifier(table)}));\n"
+                    )
                 sql_buffer.write("\n")
 
         sql_buffer.write("COMMIT;\n")
@@ -289,7 +404,25 @@ class BackupService:
 
             if include_financials:
                 if not db_export:
-                    db_export, _ = self._export_database(db)
+                    db_export = self._export_table_rows(
+                        db,
+                        [
+                            "bills",
+                            "bill_items",
+                            "bill_payments",
+                            "quotations",
+                            "delivery_challans",
+                            "letters",
+                            "purchase_bills",
+                            "purchase_bill_items",
+                            "purchase_bill_payments",
+                            "stock_movements",
+                            "office_expenses",
+                            "clients",
+                            "vendor_master",
+                            "material_master",
+                        ],
+                    )
                 csvs = self._export_financials_csv(db_export)
                 for file_path, content in csvs.items():
                     zip_out.writestr(file_path, content)
