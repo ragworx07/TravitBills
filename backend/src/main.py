@@ -62,6 +62,7 @@ app.add_middleware(
     allow_credentials=config.CORS_ALLOW_CREDENTIALS,
     allow_methods=config.CORS_ALLOW_METHODS_LIST,
     allow_headers=config.CORS_ALLOW_HEADERS_LIST,
+    expose_headers=["Content-Disposition", "X-Backup-Filename", "X-Backup-Size"],
 )
 
 app.add_exception_handler(AppException, app_exception_handler)

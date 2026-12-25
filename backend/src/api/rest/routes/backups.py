@@ -160,6 +160,7 @@ def export_local_backup(
             include_manifest=payload.include_manifest,
             creator_name=user.name or user.email,
         )
+        backup_service.record_local_backup(db, filename, len(zip_bytes))
         log_action(db, user, "export", "backup_local", 0, details=f"Downloaded local backup archive: {filename}")
         
         quoted_name = quote(filename)
@@ -216,10 +217,7 @@ def get_backup_history(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("backup_manage")),
 ):
-    if not organization_drive.backup_drive_available(db):
-        return {"backups": []}
-    
-    backups = backup_service.list_gdrive_backups(db, custom_folder_id=custom_folder_id)
+    backups = backup_service.list_backup_history(db, custom_folder_id=custom_folder_id)
     return {"backups": backups}
 
 
@@ -229,6 +227,13 @@ def delete_backup(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("backup_manage")),
 ):
+    if file_id.startswith("local-"):
+        success = backup_service.delete_local_backup(db, file_id)
+        if not success:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="That PC backup is no longer in the archive list.")
+        log_action(db, user, "delete", "backup_local", 0, details=f"Removed local backup {file_id} from the archive list")
+        return {"message": "Backup removed from the archive list"}
+
     if not organization_drive.backup_drive_available(db):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Google Drive is not connected.")
     

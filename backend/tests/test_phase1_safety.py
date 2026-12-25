@@ -443,6 +443,66 @@ def test_backup_restores_every_row_exactly(erp_ctx, empty_database, tmp_path):  
         db.commit()
 
 
+def test_local_backup_appears_in_archive_history(erp_ctx):  # noqa: F811
+    client = erp_ctx["client"]
+    headers = erp_ctx["admin_hdrs"]
+    created = client.post(
+        f"{API}/backups/export-local",
+        json={"include_database": True, "include_financials": False, "include_manifest": False},
+        headers=headers,
+    )
+    assert created.status_code == 200
+    filename = created.headers["x-backup-filename"]
+    history = client.get(f"{API}/backups/history", headers=headers)
+    assert history.status_code == 200
+    match = next((item for item in history.json()["backups"] if item["name"] == filename), None)
+    assert match is not None
+    assert match["destination"] == "Downloaded to PC"
+    assert match["id"].startswith("local-")
+    removed = client.delete(f"{API}/backups/history/{match['id']}", headers=headers)
+    assert removed.status_code == 200
+    after = client.get(f"{API}/backups/history", headers=headers)
+    assert all(item["id"] != match["id"] for item in after.json()["backups"])
+
+
+def test_archive_history_includes_pc_and_cloud_backups(erp_ctx, monkeypatch):  # noqa: F811
+    client = erp_ctx["client"]
+    headers = erp_ctx["admin_hdrs"]
+    created = client.post(
+        f"{API}/backups/export-local",
+        json={"include_database": False, "include_financials": False, "include_manifest": True},
+        headers=headers,
+    )
+    assert created.status_code == 200
+    filename = created.headers["x-backup-filename"]
+    monkeypatch.setattr(
+        "src.core.services.organization_drive.backup_drive_available",
+        lambda _db: True,
+    )
+    monkeypatch.setattr(
+        backup_service,
+        "list_gdrive_backups",
+        lambda _db, custom_folder_id=None: [{
+            "id": "drive-1",
+            "name": "Business_ERP_Backup_20261225_191729.zip",
+            "size_bytes": 30000,
+            "size_formatted": "0.03 MB",
+            "created_at": "2026-12-25T19:17:29+00:00",
+            "view_url": "https://drive.google.com/file/d/drive-1/view",
+            "destination": "Google Drive",
+        }],
+    )
+    history = client.get(f"{API}/backups/history", headers=headers)
+    assert history.status_code == 200
+    destinations = {item["destination"] for item in history.json()["backups"]}
+    names = {item["name"] for item in history.json()["backups"]}
+    assert "Downloaded to PC" in destinations
+    assert "Google Drive" in destinations
+    assert filename in names
+    local = next(item for item in history.json()["backups"] if item["name"] == filename)
+    client.delete(f"{API}/backups/history/{local['id']}", headers=headers)
+
+
 def test_backup_fails_instead_of_skipping_a_table(erp_ctx, monkeypatch):  # noqa: F811
     monkeypatch.setattr(backup_service, "_tables_parents_first", lambda _: ["users", "no_such_table"])
     res = erp_ctx["client"].post(f"{API}/backups/export-local", json={}, headers=erp_ctx["admin_hdrs"])
