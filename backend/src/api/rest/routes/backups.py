@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from urllib.parse import quote
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -70,11 +70,12 @@ def _require_drive_manager(user: User) -> None:
 
 @router.post("/google/connect")
 def connect_google_drive(
+    request: Request,
     user: User = Depends(require_permission("backup_manage")),
 ):
     _require_drive_manager(user)
     try:
-        url = organization_drive.authorization_url(user)
+        url = organization_drive.authorization_url(user, request.url.hostname)
     except RuntimeError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return {"url": url}
@@ -82,6 +83,7 @@ def connect_google_drive(
 
 @router.get("/google/callback", response_class=HTMLResponse)
 def google_drive_callback(
+    request: Request,
     code: str = "",
     state: str = "",
     error: str = "",
@@ -92,7 +94,7 @@ def google_drive_callback(
         ok = False
     else:
         try:
-            email = organization_drive.save_callback(db, code, state)
+            email = organization_drive.save_callback(db, code, state, request.url.hostname)
             message = (
                 f"Google Drive is connected{f' as {email}' if email else ''}. "
                 "You can close this window and return to Business ERP."

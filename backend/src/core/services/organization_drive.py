@@ -68,11 +68,27 @@ def oauth_configured() -> bool:
     return bool(client_id and client_secret)
 
 
-def redirect_uri() -> str:
+LOCAL_DRIVE_REDIRECT_URI = "http://127.0.0.1:8000/api/v1/backups/google/callback"
+
+
+def _request_is_loopback(request_host: str | None) -> bool:
+    host = (request_host or "").strip().lower()
+    if host.startswith("[") and "]" in host:
+        host = host[1 : host.index("]")]
+    elif host.count(":") == 1:
+        host = host.split(":", 1)[0]
+    return host in {"127.0.0.1", "localhost", "::1"}
+
+
+def redirect_uri(request_host: str | None = None) -> str:
+    # The desktop app serves the API on this computer. A hosted redirect URI in
+    # the shared .env would send Google back to the website instead of this app.
+    if _request_is_loopback(request_host):
+        return LOCAL_DRIVE_REDIRECT_URI
     configured = (getattr(config, "GOOGLE_OAUTH_REDIRECT_URI", "") or "").strip()
     if configured:
         return configured
-    return "http://127.0.0.1:8000/api/v1/backups/google/callback"
+    return LOCAL_DRIVE_REDIRECT_URI
 
 
 def _fernet():
@@ -102,7 +118,7 @@ def public_status(db: Session) -> dict[str, Any]:
     }
 
 
-def authorization_url(user: User) -> str:
+def authorization_url(user: User, request_host: str | None = None) -> str:
     client_id, client_secret = oauth_settings()
     if not client_id or not client_secret:
         raise RuntimeError(
@@ -114,7 +130,7 @@ def authorization_url(user: User) -> str:
         config.SECRET_KEY,
         algorithm=config.ALGORITHM,
     )
-    flow = _flow(client_id, client_secret)
+    flow = _flow(client_id, client_secret, request_host)
     url, _ = flow.authorization_url(
         access_type="offline",
         prompt="select_account consent",
@@ -123,8 +139,8 @@ def authorization_url(user: User) -> str:
     return url
 
 
-def _flow(client_id: str, client_secret: str) -> Flow:
-    redirect = redirect_uri()
+def _flow(client_id: str, client_secret: str, request_host: str | None = None) -> Flow:
+    redirect = redirect_uri(request_host)
     return Flow.from_client_config(
         {
             "web": {
@@ -141,7 +157,7 @@ def _flow(client_id: str, client_secret: str) -> Flow:
     )
 
 
-def save_callback(db: Session, code: str, state: str) -> str:
+def save_callback(db: Session, code: str, state: str, request_host: str | None = None) -> str:
     try:
         payload = jwt.decode(state, config.SECRET_KEY, algorithms=[config.ALGORITHM])
     except jwt.PyJWTError as exc:
@@ -158,7 +174,7 @@ def save_callback(db: Session, code: str, state: str) -> str:
         raise RuntimeError("Only the owner or an administrator can connect Google Drive for the organization.")
 
     client_id, client_secret = oauth_settings()
-    flow = _flow(client_id, client_secret)
+    flow = _flow(client_id, client_secret, request_host)
     flow.fetch_token(code=code)
     credentials = flow.credentials
     if not credentials.refresh_token:
