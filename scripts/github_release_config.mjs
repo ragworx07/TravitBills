@@ -38,6 +38,11 @@ function pick(name, fileEnv, fallback = '') {
   return fallback;
 }
 
+// GitHub Releases replaces spaces and other unsafe characters with dots in asset names.
+export function githubAssetName(fileName) {
+  return String(fileName || '').replace(/[^A-Za-z0-9._-]/g, '.');
+}
+
 export function githubReleaseConfig() {
   const fileEnv = readEnvFile(resolve(repoRoot, '.env'));
   const repo = pick('UPDATE_GITHUB_REPO', fileEnv);
