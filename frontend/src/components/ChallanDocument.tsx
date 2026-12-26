@@ -1,15 +1,14 @@
-import { forwardRef, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { forwardRef, memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { DOCUMENT_FONT, loadDocumentFonts } from '../brand/documentFonts';
 import { companyLogoUri, SNB_NAME } from '../brand/SnbLogo';
 import type { ChallanDocumentData, ChallanStatus, OrganizationSettings } from '../types/api';
-import { CHALLAN_REASONS, rupees } from '../utils/challans';
+import { challanReasonLabel } from '../utils/challans';
 import { findGstState } from '../utils/gstStates';
-import { amountToIndianRupeesWords } from '../utils/numberToWords';
 import { isSafeRasterImageUri } from '../utils/sanitize';
 
 /**
- * The SNB delivery challan (Rule 55), drawn to the company's A4 template. Pages carry
+ * The SNB delivery challan (Rule 55) on A4. Only what was filled in is printed. Pages carry
  * data-letter-page, so printLetterhead and downloadLetterheadPdf print and save them.
  */
 
@@ -31,18 +30,20 @@ const PAD_TOP = 32;
 const FOOTNOTE_TOP = 1077;
 const HEAD_H = 34;
 const TOTAL_H = 29;
-const ROW_H = 28;
-const TEMPLATE_ROWS = 9;
 const CONTINUED_H = 24;
-const SAFETY = 4;
+const SAFETY = 12;
 
 const INK = '#000000';
 const MUTED = '#666666';
 const LINE = '#bdbdbd';
 const BOX = `1.5px solid ${INK}`;
 const CELL = '1px solid #6f6f6f';
-const COLUMNS = [41, 251, 68, 55, 48, 72, 87, 66];
+/** Products and quantities only, never prices. The HSN code column appears when a line has one. */
+const HSN_W = 95;
+const REMARKS_W = 130;
+const FIXED_COLUMNS_W = 41 + 80 + 70 + REMARKS_W;
 
+/** Also used by the invoice. */
 export const TICK = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 10 10"><path d="M1.6 5.3 4 7.8 8.5 2.3" fill="none" stroke="#000" stroke-width="1.7"/></svg>',
 )}`;
@@ -65,53 +66,72 @@ function stateWithCode(state?: string | null, gstin?: string | null) {
   return [state, code].filter(Boolean).join(' – ');
 }
 
-function Tick({ on }: { on: boolean }) {
+type Detail = readonly [label: string, value: string | null | undefined];
+
+/** Label and value rows. Empty ones are left out, so nothing prints as a blank line. */
+function Details({ rows }: { rows: readonly Detail[] }) {
   return (
-    <span style={{ display: 'inline-block', width: '10px', height: '10px', border: `1px solid ${INK}`, marginRight: '5px', flexShrink: 0 }}>
-      {on && <img src={TICK} alt="Yes" style={{ width: '8px', height: '8px', display: 'block' }} />}
-    </span>
+    <>
+      {rows.map(([label, value], i) =>
+        value ? (
+          <div key={label} style={{ display: 'flex', padding: '2px 0' }}>
+            <span style={{ width: '98px', flexShrink: 0, fontWeight: 600 }}>{label}</span>
+            <span style={{ width: '12px', flexShrink: 0 }}>:</span>
+            <span style={{ flex: '1 1 0', minWidth: 0, overflowWrap: 'anywhere', fontWeight: i ? undefined : 700 }}>{value}</span>
+          </div>
+        ) : null,
+      )}
+    </>
   );
 }
 
-function Line({ label, value, labelWidth, height = 21 }: { label: string; value?: ReactNode; labelWidth: number; height?: number }) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'flex-end', minHeight: `${height}px` }}>
-      <span style={{ width: `${labelWidth}px`, flexShrink: 0, fontWeight: 600 }}>{label}</span>
-      <span style={{ width: '12px', flexShrink: 0 }}>{label && ':'}</span>
-      <span style={{ flex: '1 1 0', minWidth: 0, borderBottom: `1px solid ${LINE}`, minHeight: '17px', overflowWrap: 'anywhere' }}>{value}</span>
-    </div>
-  );
-}
-
-const boxTitle: CSSProperties = { fontWeight: 800, fontSize: '12px', marginBottom: '3px' };
+const boxTitle: CSSProperties = { fontWeight: 800, fontSize: '12px', marginBottom: '4px' };
+const detailBox: CSSProperties = { flex: '1 1 0', minWidth: 0, padding: '9px 12px' };
 const spaced: CSSProperties = { display: 'flex', justifyContent: 'space-between' };
+
+interface Party {
+  name?: string | null;
+  address?: string | null;
+  city?: string | null;
+  pincode?: string | null;
+  state?: string | null;
+  gstin?: string | null;
+  phone?: string | null;
+}
+
+const partyDetails = (p: Party): Detail[] => [
+  ['Name', p.name],
+  ['Address', [p.address, [p.city, p.pincode].filter(Boolean).join(' – ')].filter(Boolean).join(', ')],
+  ['State & code', stateWithCode(p.state, p.gstin)],
+  ['Phone', p.phone],
+  ['GSTIN', p.gstin],
+];
 
 export interface ChallanDocumentProps {
   challan: ChallanDocumentData;
   status?: ChallanStatus;
   organization?: OrganizationSettings | null;
-  /** One full set of pages is drawn for each copy, with its box ticked. */
+  /** One full set of pages is drawn for each copy, with its name under the title. */
   copies: ChallanCopy[];
 }
 
 interface PagePlan {
   from: number;
   to: number;
-  blanks: number;
+  /** Empty height under the last row, so the table reaches down to the foot of the A4 page. */
+  fill: number;
 }
 
-/** Splits the item rows into pages. The last page also has to hold the totals and signatures. */
-function planPages(rows: number[], top: number, nextTop: number, foot: number): PagePlan[] {
+/** Splits the item rows into full A4 pages. The last page also has to hold the total, if any, and the signatures. */
+function planPages(rows: number[], top: number, nextTop: number, foot: number, totalH: number): PagePlan[] {
   const pages: PagePlan[] = [];
   let from = 0;
   for (;;) {
     const room = FOOTNOTE_TOP - SAFETY - (pages.length ? nextTop : top) - HEAD_H;
-    const lastRoom = room - TOTAL_H - foot;
+    const lastRoom = room - totalH - foot;
     const left = rows.slice(from).reduce((a, h) => a + h, 0);
     if (left <= lastRoom || from >= rows.length - 1) {
-      const wanted = pages.length ? 0 : TEMPLATE_ROWS - rows.length;
-      const blanks = Math.max(0, Math.min(wanted, Math.floor((lastRoom - left) / ROW_H)));
-      return [...pages, { from, to: rows.length, blanks }];
+      return [...pages, { from, to: rows.length, fill: Math.max(0, Math.floor(lastRoom - left)) }];
     }
     let to = from;
     let used = 0;
@@ -120,19 +140,26 @@ function planPages(rows: number[], top: number, nextTop: number, foot: number): 
       used += rows[to];
       to += 1;
     }
-    pages.push({ from, to, blanks: 0 });
+    pages.push({ from, to, fill: Math.max(0, Math.floor(room - CONTINUED_H - used)) });
     from = to;
   }
 }
 
-export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(function ChallanDocument(
+/** Kept as drawn while the viewer around it changes, such as when a PDF is being made. */
+export const ChallanDocument = memo(forwardRef<HTMLDivElement, ChallanDocumentProps>(function ChallanDocument(
   { challan: c, status, organization: org, copies },
   ref,
 ) {
   const company = (org?.company_name || SNB_NAME).trim();
   const signature = isSafeRasterImageUri(org?.signature_image) ? org?.signature_image : null;
   const measurerRef = useRef<HTMLDivElement>(null);
-  const [plan, setPlan] = useState<PagePlan[]>(() => [{ from: 0, to: c.items.length, blanks: 0 }]);
+  // Nothing is drawn until it is measured, so a long challan is not drawn for every copy only to be split again.
+  const [plan, setPlan] = useState<PagePlan[]>([]);
+
+  const units = useMemo(() => new Set(c.items.map((i) => i.unit.toLowerCase())), [c.items]);
+  // Adding metres to pieces means nothing, so a quantity total needs one shared unit.
+  const totalQty = units.size === 1 ? Number(c.items.reduce((a, i) => a + i.quantity, 0).toFixed(3)) : null;
+  const totalH = totalQty === null ? 0 : TOTAL_H;
 
   useLayoutEffect(() => {
     let live = true;
@@ -141,7 +168,8 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
       if (!live || !box) return;
       const height = (part: string) => box.querySelector<HTMLElement>(`[data-part="${part}"]`)?.getBoundingClientRect().height ?? 0;
       const rows = Array.from(box.querySelectorAll('[data-row]'), (row) => row.getBoundingClientRect().height);
-      setPlan(planPages(rows, PAD_TOP + height('top'), PAD_TOP + height('next-top'), height('foot')));
+      const next = planPages(rows, PAD_TOP + height('top'), PAD_TOP + height('next-top'), height('foot'), totalH);
+      setPlan((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
     };
     measure();
     // Line breaks change once the document font is in.
@@ -149,11 +177,16 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
     return () => {
       live = false;
     };
-  }, [c, org]);
+  }, [c, org, totalH]);
 
-  const units = useMemo(() => new Set(c.items.map((i) => i.unit.toLowerCase())), [c.items]);
-  // Adding metres to pieces means nothing, so a quantity total needs one shared unit.
-  const totalQty = units.size === 1 ? Number(c.items.reduce((a, i) => a + i.quantity, 0).toFixed(3)) : null;
+  const customer: Party = {
+    name: c.consignee_name, address: c.consignee_address, city: c.consignee_city, pincode: c.consignee_pincode,
+    state: c.consignee_state, gstin: c.consignee_gstin, phone: c.consignee_phone,
+  };
+  const buyer: Party | null = c.buyer_same === false
+    ? { name: c.buyer_name, address: c.buyer_address, city: c.buyer_city, pincode: c.buyer_pincode, state: c.buyer_state, gstin: c.buyer_gstin, phone: c.buyer_phone }
+    : null;
+  const hasHsn = c.items.some((i) => i.hsn_code);
 
   const header = (compact: boolean) => (
     <div style={{ ...spaced, alignItems: 'center', borderBottom: BOX, paddingBottom: compact ? '10px' : '12px' }}>
@@ -190,61 +223,35 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
         DELIVERY CHALLAN
         {status === 'cancelled' && <span style={{ fontSize: '12px', letterSpacing: '0.05em' }}> (CANCELLED)</span>}
       </div>
-      <div style={{ ...spaced, paddingRight: '60px', fontWeight: 500, fontSize: '11.5px', marginBottom: '11px' }}>
-        {CHALLAN_COPIES.map(([key, label]) => (
-          <span key={key} style={{ display: 'flex', alignItems: 'center' }}>
-            <Tick on={key === copy} />
-            {label}
-          </span>
-        ))}
-      </div>
+      <div style={{ textAlign: 'center', color: MUTED, fontWeight: 500, marginBottom: '12px' }}>{CHALLAN_COPIES.find(([key]) => key === copy)?.[1]}</div>
 
-      <div style={{ display: 'flex', border: BOX }}>
-        <div style={{ flex: '1 1 0', minWidth: 0, padding: '10px 16px 6px 11px', borderRight: BOX }}>
+      <div style={{ display: 'flex', border: BOX, marginBottom: '12px' }}>
+        <div style={{ ...detailBox, borderRight: BOX }}>
           <div style={boxTitle}>CHALLAN DETAILS</div>
-          <Line label="Challan No." labelWidth={108} value={<b>{c.challan_number}</b>} />
-          <Line label="Challan Date" labelWidth={108} value={dmy(c.challan_date)} />
-          <Line label="Order / Ref. No." labelWidth={108} value={c.order_ref_no} />
-          <Line label="Order Date" labelWidth={108} value={dmy(c.order_date)} />
-          <Line label="State & Code" labelWidth={108} value={stateWithCode(org?.state, org?.gstin)} />
+          <Details
+            rows={[
+              ['Challan no.', c.challan_number],
+              ['Challan date', dmy(c.challan_date)],
+              ['Reason', (c.reason === 'others' && c.reason_other) || challanReasonLabel(c.reason)],
+              ['Order / ref. no.', c.order_ref_no],
+              ['Order date', dmy(c.order_date)],
+              ['Transport', [c.transport_mode, c.vehicle_number].filter(Boolean).join(' · ')],
+              ['Transporter', c.transporter_name],
+              ['LR / docket no.', c.lr_number],
+              ['E-way bill no.', c.eway_bill_no],
+              ['Removed on', dmyTime(c.removal_at)],
+            ]}
+          />
         </div>
-        <div style={{ flex: '1 1 0', minWidth: 0, padding: '10px 14px 6px 10px' }}>
-          <div style={boxTitle}>CONSIGNEE (SHIP TO)</div>
-          <Line label="Name" labelWidth={83} value={<b>{c.consignee_name}</b>} />
-          <Line label="Address" labelWidth={83} value={c.consignee_address} />
-          <Line label="" labelWidth={83} value={[c.consignee_city, c.consignee_pincode].filter(Boolean).join(' – ')} />
-          <Line label="GSTIN" labelWidth={83} value={c.consignee_gstin} />
-          <Line label="State & Code" labelWidth={83} value={stateWithCode(c.consignee_state, c.consignee_gstin)} />
-        </div>
-      </div>
-
-      <div style={{ border: BOX, marginTop: '16px', padding: '10px 11px 9px' }}>
-        <div style={boxTitle}>REASON FOR TRANSPORT</div>
-        <div style={{ ...spaced, alignItems: 'flex-end', paddingRight: '18px', marginTop: '6px' }}>
-          {CHALLAN_REASONS.map(([key, label]) => (
-            <span key={key} style={{ display: 'flex', alignItems: 'center' }}>
-              <Tick on={key === c.reason} />
-              {label}
-              {key === 'others' && (
-                <span style={{ minWidth: '78px', maxWidth: '150px', minHeight: '15px', marginLeft: '6px', borderBottom: `1px solid ${MUTED}` }}>
-                  {c.reason_other}
-                </span>
-              )}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      <div style={{ display: 'flex', border: BOX, margin: '16px 0' }}>
-        <div style={{ flex: '1 1 0', minWidth: 0, padding: '5px 16px 9px 11px', borderRight: BOX }}>
-          <Line height={22} label="Mode of Transport" labelWidth={120} value={c.transport_mode} />
-          <Line height={22} label="Vehicle No." labelWidth={120} value={c.vehicle_number} />
-          <Line height={22} label="Transporter Name" labelWidth={120} value={c.transporter_name} />
-        </div>
-        <div style={{ flex: '1 1 0', minWidth: 0, padding: '5px 14px 9px 10px' }}>
-          <Line height={22} label="LR / Docket No." labelWidth={150} value={c.lr_number} />
-          <Line height={22} label="E-Way Bill No." labelWidth={150} value={c.eway_bill_no} />
-          <Line height={22} label="Date & Time of Removal" labelWidth={150} value={dmyTime(c.removal_at)} />
+        <div style={detailBox}>
+          <div style={boxTitle}>CUSTOMER</div>
+          <Details rows={partyDetails(customer)} />
+          {buyer && (
+            <>
+              <div style={{ ...boxTitle, marginTop: '9px' }}>BUYER</div>
+              <Details rows={partyDetails(buyer)} />
+            </>
+          )}
         </div>
       </div>
     </>
@@ -253,20 +260,22 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
   const nextTop = <div style={{ paddingBottom: '14px' }}>{header(true)}</div>;
 
   const cell: CSSProperties = { borderLeft: CELL, borderBottom: `1px solid ${LINE}`, padding: '5px 5px', lineHeight: '17px', overflowWrap: 'anywhere' };
-  const right: CSSProperties = { ...cell, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
   const centre: CSSProperties = { ...cell, textAlign: 'center' };
   const totalCell: CSSProperties = { height: `${TOTAL_H}px`, padding: '0 5px', background: '#eeeeee', borderTop: BOX, borderBottom: BOX, fontWeight: 700 };
 
   const table = (page: PagePlan, last: boolean) => (
-    <table style={{ width: `${BODY_W}px`, borderCollapse: 'separate', borderSpacing: 0, tableLayout: 'fixed', borderRight: BOX, borderTop: BOX, borderBottom: last ? undefined : BOX, fontSize: '10.5px' }}>
+    <table style={{ width: `${BODY_W}px`, borderCollapse: 'separate', borderSpacing: 0, tableLayout: 'fixed', borderRight: BOX, borderTop: BOX, borderBottom: last && totalQty !== null ? undefined : BOX, fontSize: '10.5px' }}>
       <colgroup>
-        {COLUMNS.map((w, i) => (
-          <col key={i} style={{ width: `${w}px` }} />
-        ))}
+        <col style={{ width: '41px' }} />
+        <col style={{ width: `${BODY_W - FIXED_COLUMNS_W - (hasHsn ? HSN_W : 0)}px` }} />
+        {hasHsn && <col style={{ width: `${HSN_W}px` }} />}
+        <col style={{ width: '80px' }} />
+        <col style={{ width: '70px' }} />
+        <col style={{ width: `${REMARKS_W}px` }} />
       </colgroup>
       <thead>
         <tr>
-          {['S.NO', 'DESCRIPTION OF GOODS', 'HSN CODE', 'QTY', 'UNIT', 'RATE (₹)', 'VALUE (₹)', 'REMARKS'].map((label, i) => (
+          {['S.NO', 'DESCRIPTION OF GOODS', ...(hasHsn ? ['HSN CODE'] : []), 'QTY', 'UNIT', 'REMARKS'].map((label, i) => (
             <th
               key={label}
               style={{ height: `${HEAD_H}px`, padding: 0, background: '#e3e3e3', borderLeft: i ? CELL : BOX, borderBottom: BOX, fontWeight: 600, fontSize: '9.5px', letterSpacing: '0.04em', textAlign: 'center' }}
@@ -281,30 +290,27 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
           <tr key={page.from + i} data-row="">
             <td style={{ ...centre, borderLeft: BOX }}>{page.from + i + 1}</td>
             <td style={{ ...cell, fontWeight: 500, paddingLeft: '8px' }}>{item.description}</td>
-            <td style={centre}>{item.hsn_code}</td>
-            <td style={right}>{item.quantity}</td>
+            {hasHsn && <td style={centre}>{item.hsn_code}</td>}
+            <td style={centre}>{item.quantity}</td>
             <td style={centre}>{item.unit}</td>
-            <td style={right}>{rupees(item.rate)}</td>
-            <td style={right}>{rupees(item.amount)}</td>
-            <td style={{ ...cell, fontSize: '9.5px' }}>{item.remarks}</td>
+            <td style={cell}>{item.remarks}</td>
           </tr>
         ))}
-        {Array.from({ length: page.blanks }, (_, r) => (
-          <tr key={`blank-${r}`}>
-            {COLUMNS.map((_w, i) => (
-              <td key={i} style={{ ...cell, height: `${ROW_H}px`, padding: 0, borderLeft: i ? CELL : BOX }} />
+        {page.fill > 0 && (
+          <tr>
+            {Array.from({ length: hasHsn ? 6 : 5 }, (_, i) => (
+              <td key={i} style={{ height: `${page.fill}px`, padding: 0, borderLeft: i ? CELL : BOX }} />
             ))}
           </tr>
-        ))}
-        {last && (
+        )}
+        {last && totalQty !== null && (
           <tr>
             <td style={{ ...totalCell, borderLeft: BOX }} />
-            <td colSpan={2} style={{ ...totalCell, textAlign: 'right', paddingRight: '60px' }}>
-              TOTAL
+            <td colSpan={hasHsn ? 2 : 1} style={{ ...totalCell, textAlign: 'right', paddingRight: '14px' }}>
+              TOTAL QUANTITY
             </td>
-            <td style={{ ...totalCell, textAlign: 'right' }}>{totalQty}</td>
-            <td style={totalCell} />
-            <td colSpan={2} style={{ ...totalCell, textAlign: 'right' }}>{rupees(c.taxable_amount)}</td>
+            <td style={{ ...totalCell, textAlign: 'center' }}>{totalQty}</td>
+            <td style={{ ...totalCell, textAlign: 'center' }}>{c.items[0]?.unit}</td>
             <td style={totalCell} />
           </tr>
         )}
@@ -312,62 +318,40 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
     </table>
   );
 
-  const taxLine = (label: string, value: number | null) => (
-    <div key={label} style={{ ...spaced, alignItems: 'flex-end', height: '18px' }}>
-      <span style={{ fontWeight: 600 }}>{label}</span>
-      <span style={{ width: '136px', height: '17px', borderBottom: `1px solid ${LINE}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-        {value === null ? '' : rupees(value)}
-      </span>
+  const signBox: CSSProperties = { width: '220px', border: `1px solid ${INK}`, padding: '7px 10px 4px', display: 'flex', flexDirection: 'column' };
+  const signSpace: CSSProperties = { textAlign: 'center', color: MUTED, marginTop: 'auto', borderTop: `1px solid ${INK}`, paddingTop: '1px' };
+  const signLine = (label: string, value?: string | null) => (
+    <div style={{ display: 'flex', alignItems: 'flex-end', minHeight: '19px', color: MUTED }}>
+      <span style={{ width: '39px', flexShrink: 0 }}>{label}</span>
+      <span style={{ flex: '1 1 0', minWidth: 0, minHeight: '17px', color: INK, borderBottom: `1px solid ${MUTED}`, overflowWrap: 'anywhere' }}>{value}</span>
     </div>
   );
-  // Tax that does not apply stays blank, as on the printed template.
-  const taxOrBlank = (value: number) => (c.charge_gst && value > 0 ? value : null);
 
   const foot = (
     <div style={{ paddingTop: '8px' }}>
-      <div style={{ ...spaced, gap: '30px' }}>
-        <div style={{ width: '393px' }}>
-          <div style={{ fontWeight: 600 }}>Total Value in Words:</div>
-          <div style={{ minHeight: '18px', borderBottom: `1px solid ${MUTED}`, fontSize: '10.5px' }}>
-            Rupees {amountToIndianRupeesWords(c.total_amount)}
-          </div>
-          <div style={{ display: 'flex', alignItems: 'flex-end', marginTop: '10px' }}>
-            <span style={{ fontWeight: 600, marginRight: '5px', alignSelf: 'flex-start' }}>Remarks:</span>
-            <span style={{ flex: '1 1 0', minWidth: 0, minHeight: '18px', borderBottom: `1px solid ${MUTED}`, fontSize: '10.5px', overflowWrap: 'anywhere' }}>{c.remarks}</span>
-          </div>
-          <div style={{ height: '22px', borderBottom: `1px solid ${LINE}` }} />
+      {c.remarks && (
+        <div style={{ overflowWrap: 'anywhere' }}>
+          <b>Remarks:</b> {c.remarks}
         </div>
-        <div style={{ width: '257px' }}>
-          <div style={{ color: MUTED, fontSize: '10.5px', letterSpacing: '0.08em', marginBottom: '2px' }}>TAX DETAILS (IF APPLICABLE)</div>
-          {taxLine('Taxable Value', c.charge_gst ? c.taxable_amount : null)}
-          {taxLine('CGST', taxOrBlank(c.cgst_amount))}
-          {taxLine('SGST', taxOrBlank(c.sgst_amount))}
-          {taxLine('IGST', taxOrBlank(c.igst_amount))}
-          <div style={{ borderTop: BOX, margin: '4px 0 0 -7px' }} />
-          <div style={{ ...spaced, alignItems: 'flex-end', height: '21px', fontWeight: 800 }}>
-            <span>TOTAL VALUE</span>
-            <span style={{ width: '136px', borderBottom: `1px solid ${LINE}`, textAlign: 'right' }}>₹ {rupees(c.total_amount)}</span>
-          </div>
-        </div>
-      </div>
+      )}
 
-      <div style={{ ...spaced, marginTop: '8px', alignItems: 'stretch' }}>
-        <div style={{ width: '332px', border: `1px solid ${INK}`, padding: '8px 10px 5px' }}>
-          <div style={{ fontWeight: 600 }}>Received the above goods in good condition</div>
-          {(['Name', 'Date'] as const).map((label, i) => (
-            <div key={label} style={{ display: 'flex', alignItems: 'flex-end', height: '19px', color: MUTED }}>
-              <span style={{ width: '39px' }}>{label}</span>
-              <span style={{ width: i ? '113px' : '264px', borderBottom: `1px solid ${MUTED}` }} />
-            </div>
-          ))}
-          <div style={{ textAlign: 'right', color: MUTED, marginTop: '2px' }}>Receiver&apos;s Signature &amp; Seal</div>
+      <div style={{ ...spaced, marginTop: '16px', minHeight: '112px', alignItems: 'stretch' }}>
+        <div style={signBox}>
+          <div style={{ fontWeight: 600 }}>Goods received in good condition</div>
+          {signLine('Name')}
+          {signLine('Date')}
+          <div style={signSpace}>Receiver&apos;s Signature &amp; Seal</div>
         </div>
-        <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', paddingTop: '6px' }}>
-          <div style={{ fontWeight: 600, fontSize: '12px' }}>For {company.toUpperCase()}</div>
-          <div style={{ flex: '1 1 0', display: 'flex', alignItems: 'flex-end' }}>
-            {signature && <img src={signature} alt="" style={{ maxHeight: '34px', maxWidth: '165px', objectFit: 'contain', display: 'block' }} />}
-          </div>
-          <div style={{ width: '174px', borderTop: `1px solid ${INK}`, color: MUTED, paddingTop: '2px' }}>Authorised Signatory</div>
+        <div style={signBox}>
+          <div style={{ fontWeight: 600 }}>Goods given by (staff)</div>
+          {signLine('Name', c.staff_name)}
+          {signLine('Phone', c.staff_phone)}
+          <div style={signSpace}>Staff Signature</div>
+        </div>
+        <div style={signBox}>
+          <div style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>For {company.toUpperCase()}</div>
+          {signature && <img src={signature} alt="" style={{ maxHeight: '44px', maxWidth: '165px', objectFit: 'contain', display: 'block', margin: 'auto auto 2px' }} />}
+          <div style={{ ...signSpace, marginTop: signature ? 0 : 'auto' }}>Authorised Signatory</div>
         </div>
       </div>
     </div>
@@ -381,7 +365,7 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
       <div ref={measurerRef} aria-hidden="true" style={{ ...base, position: 'fixed', left: '-10000px', top: 0, width: `${BODY_W}px`, visibility: 'hidden' }}>
         <div data-part="top" style={{ display: 'flow-root' }}>{top('original')}</div>
         <div data-part="next-top">{nextTop}</div>
-        {table({ from: 0, to: c.items.length, blanks: 0 }, true)}
+        {table({ from: 0, to: c.items.length, fill: 0 }, true)}
         <div data-part="foot">{foot}</div>
       </div>
 
@@ -429,4 +413,4 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
       </div>
     </>
   );
-});
+}));

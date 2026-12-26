@@ -22,7 +22,6 @@ from src.core.services.bill_editing import (
     move_payments_to_customer,
 )
 from src.core.services.calculation_service import calculate_document_totals, q2, to_decimal
-from src.core.services.challan_billing import mark_challan_invoiced, reopen_challans_for_bill
 from src.core.services.inventory_service import (
     allow_negative_stock,
     apply_stock_movement,
@@ -33,7 +32,6 @@ from src.data.clients.session import get_db
 from src.data.models.postgres.bill import Bill, BillItem
 from src.data.models.postgres.bill_payment import BillPayment
 from src.data.models.postgres.client import Client
-from src.data.models.postgres.delivery_challan import DeliveryChallan
 from src.data.models.postgres.material_master import MaterialMaster
 from src.data.models.postgres.quotation import Quotation
 from src.data.models.postgres.system_setting import SystemSetting
@@ -628,8 +626,6 @@ def create_bill(
         source_quotation.status = "converted"
         source_quotation.converted_bill_id = bill.id
         db.add(source_quotation)
-    if payload.source_challan_id:
-        mark_challan_invoiced(db, payload.source_challan_id, bill)
 
     db.commit()
     db.refresh(bill)
@@ -655,16 +651,6 @@ def get_bill(
         raise HTTPException(status_code=404, detail="Invoice not found")
     res = _build_bill_response(bill)
     res.revision = bill_revision(bill)
-    res.linked_challans = [
-        number
-        for (number,) in db.query(DeliveryChallan.challan_number)
-        .filter(
-            DeliveryChallan.converted_bill_id == bill.id,
-            DeliveryChallan.status != "cancelled",
-            DeliveryChallan.deleted_at.is_(None),
-        )
-        .order_by(DeliveryChallan.id)
-    ]
     return res
 
 
@@ -791,7 +777,6 @@ def cancel_bill(
             created_by_id=user.id,
         )
 
-    reopen_challans_for_bill(db, bill.id)
     bill.cancelled_at = datetime.utcnow()
     bill.cancel_reason = payload.reason
     bill.status = "cancelled"

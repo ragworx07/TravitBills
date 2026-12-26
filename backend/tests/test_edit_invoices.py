@@ -8,7 +8,6 @@ from src.data.models.postgres.audit_log import AuditLog
 from src.data.models.postgres.bill import Bill
 from src.data.models.postgres.bill_payment import BillPayment
 from src.data.models.postgres.client import Client
-from src.data.models.postgres.delivery_challan import DeliveryChallan
 from src.data.models.postgres.material_master import MaterialMaster
 from src.data.models.postgres.stock_movement import StockMovement
 from tests.test_general_erp import erp_ctx  # noqa: F401  (shared fixture)
@@ -192,20 +191,3 @@ def test_history_says_what_changed(ctx):
     assert len(rows) == 1, "an edit that changes nothing is not logged"
     for part in ("Phase One → New Name", "₹100.00 → ₹185.00", "Loose item qty 1 → 2", "rate ₹100.00 → ₹90.00", "added Extra × 1", "Due date"):
         assert part in rows[0].details
-
-
-def test_opened_invoice_names_its_challans(ctx):
-    bill = _bill(ctx).json()
-    assert _get(ctx, bill["id"])["linked_challans"] == []
-    challan = DeliveryChallan(
-        challan_number="PYT/EDIT", challan_date=date(2026, 12, 22), consignee_name="X", reason="sale",
-        status="with_invoice", converted_bill_id=bill["id"], document={},
-    )
-    ctx["db"].add(challan)
-    ctx["db"].commit()
-    try:
-        assert _get(ctx, bill["id"])["linked_challans"] == ["PYT/EDIT"]
-        assert ctx["edit"](bill["id"], items=[_line(quantity=2)]).status_code == 200
-    finally:
-        ctx["db"].delete(challan)
-        ctx["db"].commit()

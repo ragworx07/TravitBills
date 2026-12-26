@@ -1,6 +1,5 @@
 /*
  * An invoice keeps the mode of transport and the transporter in one field, "Road · Transporter".
- * The server reads it the same way in challan_billing.py.
  */
 
 export const TRANSPORT_MODES = ['Road', 'Rail', 'Air', 'Ship', 'Courier', 'Hand delivery'];

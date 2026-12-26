@@ -6,7 +6,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from src.core.services.challan_billing import split_transport
 from src.data.models.postgres.bill import Bill
 from src.data.models.postgres.material_master import MaterialMaster
 from src.data.models.postgres.stock_movement import StockMovement
@@ -74,20 +73,6 @@ def test_customer_address_uses_both_lines(erp_ctx):  # noqa: F811
     customer = _customer(erp_ctx, "Two Line Traders", address_line2="Behind the Mill")
     bill = _bill(erp_ctx, client_id=customer.id, client_name="Two Line Traders").json()
     assert bill["billing_address"] == "1 Mill Road, Behind the Mill"
-
-
-@pytest.mark.parametrize(
-    ("saved", "parts"),
-    [
-        ("Road · KPN Roadways", ("Road", "KPN Roadways")),
-        ("KPN Roadways", ("", "KPN Roadways")),
-        ("road", ("road", "")),
-        ("By bullock cart ·", ("By bullock cart", "")),
-        (None, ("", "")),
-    ],
-)
-def test_transport_is_read_as_mode_and_transporter(saved, parts):
-    assert split_transport(saved) == parts
 
 
 def test_invoice_header_has_no_picture(erp_ctx):  # noqa: F811

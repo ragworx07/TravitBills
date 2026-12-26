@@ -7,6 +7,17 @@ from src.schemas.common import ORMModel
 
 ChallanReason = Literal["job_work", "supply_on_approval", "sale", "sales_return", "repair_service", "others"]
 
+BUYER_FIELDS = (
+    "buyer_client_id",
+    "buyer_name",
+    "buyer_address",
+    "buyer_city",
+    "buyer_pincode",
+    "buyer_state",
+    "buyer_gstin",
+    "buyer_phone",
+)
+
 
 class ChallanItemInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
@@ -34,6 +45,20 @@ class ChallanInput(BaseModel):
     consignee_pincode: str | None = Field(default=None, max_length=12)
     consignee_state: str | None = Field(default=None, max_length=80)
     consignee_gstin: str | None = Field(default=None, max_length=30)
+    consignee_phone: str | None = Field(default=None, max_length=30)
+    # The buyer, when the goods go to someone else.
+    buyer_same: bool = True
+    buyer_client_id: int | None = None
+    buyer_name: str | None = Field(default=None, max_length=150)
+    buyer_address: str | None = Field(default=None, max_length=255)
+    buyer_city: str | None = Field(default=None, max_length=120)
+    buyer_pincode: str | None = Field(default=None, max_length=12)
+    buyer_state: str | None = Field(default=None, max_length=80)
+    buyer_gstin: str | None = Field(default=None, max_length=30)
+    buyer_phone: str | None = Field(default=None, max_length=30)
+    # Who handed the goods over and signs the challan. Left blank, it is the person saving it.
+    staff_name: str | None = Field(default=None, max_length=120)
+    staff_phone: str | None = Field(default=None, max_length=30)
     reason: ChallanReason = "sale"
     reason_other: str | None = Field(default=None, max_length=60)
     transport_mode: str | None = Field(default=None, max_length=40)
@@ -58,7 +83,12 @@ class ChallanInput(BaseModel):
 
     @model_validator(mode="after")
     def tidy(self):
-        for field in ("consignee_gstin", "vehicle_number"):
+        if self.buyer_same:
+            for field in BUYER_FIELDS:
+                setattr(self, field, None)
+        elif not self.buyer_name:
+            raise ValueError("Enter the buyer's name")
+        for field in ("consignee_gstin", "buyer_gstin", "vehicle_number"):
             value = getattr(self, field)
             if value:
                 setattr(self, field, value.upper())
@@ -68,8 +98,9 @@ class ChallanInput(BaseModel):
 
 
 class ChallanCreate(ChallanInput):
-    # Set when the challan is made from a saved invoice, which already bills these goods.
-    source_bill_id: int | None = None
+    # Only sent by app versions from before challans were separate from invoices. Refused, because the
+    # invoice has already reduced this stock.
+    source_bill_id: None = None
 
 
 class ChallanItem(ChallanItemInput):
@@ -77,7 +108,7 @@ class ChallanItem(ChallanItemInput):
 
 
 class ChallanDocument(ChallanInput):
-    """The saved challan with its calculated tax."""
+    """The saved challan. Prices and tax are only set on challans from before they were left out."""
 
     items: list[ChallanItem]
     taxable_amount: float
@@ -96,8 +127,7 @@ class ChallanListItem(ORMModel):
     reason: ChallanReason
     total_amount: float
     status: str
-    converted_bill_id: int | None = None
-    converted_bill_number: str | None = None
+    stock_posted: bool = False
 
 
 class ChallanResponse(ChallanListItem):
@@ -112,19 +142,6 @@ class PagedChallansResponse(BaseModel):
     page_size: int
     # Across all challans, whatever the filters.
     open_count: int
-    open_value: float
-
-
-class ChallanDraftResponse(BaseModel):
-    """An invoice turned into a challan entry, not saved yet."""
-
-    bill_id: int
-    bill_number: str
-    draft: ChallanInput
-    # Challans that already cover this invoice.
-    existing_challans: list[str]
-    # Services on the invoice; they are not goods, so the draft leaves them out.
-    services_left_out: list[str]
 
 
 class NextChallanNumberResponse(BaseModel):

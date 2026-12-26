@@ -444,8 +444,6 @@ export interface BillInput extends BillDispatchDetails {
   initial_paid_amount?: number;
   /** Set when this invoice is made from a quotation; the quotation is then marked converted. */
   source_quotation_id?: number | null;
-  /** Set when this invoice bills a delivery challan; the challan is then marked invoiced. */
-  source_challan_id?: number | null;
   /** Edits only: the copy being changed, so a newer one is never overwritten. */
   revision?: string | null;
   items: BillItemInput[];
@@ -472,7 +470,7 @@ export interface Quotation {
 }
 
 export type ChallanReason = 'job_work' | 'supply_on_approval' | 'sale' | 'sales_return' | 'repair_service' | 'others';
-/** `with_invoice`: made from an invoice, so its goods are already billed. */
+/** `invoiced` and `with_invoice` are only on challans from before challans were separate from invoices. */
 export type ChallanStatus = 'open' | 'invoiced' | 'with_invoice' | 'cancelled';
 
 export interface ChallanItemInput {
@@ -481,8 +479,9 @@ export interface ChallanItemInput {
   hsn_code: string;
   unit: string;
   quantity: number;
-  rate: number;
-  tax_rate: number;
+  /** Only on older challans, never shown. */
+  rate?: number;
+  tax_rate?: number;
   remarks: string;
 }
 
@@ -499,6 +498,20 @@ export interface ChallanInput {
   consignee_pincode?: string | null;
   consignee_state?: string | null;
   consignee_gstin?: string | null;
+  consignee_phone?: string | null;
+  /** Challans saved before buyers were added have no value here: the buyer is the consignee. */
+  buyer_same?: boolean;
+  buyer_client_id?: number | null;
+  buyer_name?: string | null;
+  buyer_address?: string | null;
+  buyer_city?: string | null;
+  buyer_pincode?: string | null;
+  buyer_state?: string | null;
+  buyer_gstin?: string | null;
+  buyer_phone?: string | null;
+  /** Who hands the goods over and signs. */
+  staff_name?: string | null;
+  staff_phone?: string | null;
   reason: ChallanReason;
   reason_other?: string | null;
   transport_mode?: string | null;
@@ -508,30 +521,15 @@ export interface ChallanInput {
   eway_bill_no?: string | null;
   /** Local date and time, e.g. 2026-12-22T14:30. */
   removal_at?: string | null;
-  charge_gst: boolean;
-  supply_type: SupplyType;
+  /** Only on older challans, never shown. */
+  charge_gst?: boolean;
+  supply_type?: SupplyType;
   remarks?: string | null;
   items: ChallanItemInput[];
 }
 
-/** An invoice turned into a challan entry, not saved yet. */
-export interface ChallanDraft {
-  bill_id: number;
-  bill_number: string;
-  draft: ChallanInput;
-  existing_challans: string[];
-  services_left_out: string[];
-}
-
-/** The saved challan with the amounts calculated by the server. */
 export interface ChallanDocumentData extends ChallanInput {
   challan_number: string;
-  items: Array<ChallanItemInput & { amount: number }>;
-  taxable_amount: number;
-  cgst_amount: number;
-  sgst_amount: number;
-  igst_amount: number;
-  total_amount: number;
 }
 
 export interface ChallanListItem {
@@ -541,10 +539,9 @@ export interface ChallanListItem {
   order_ref_no?: string | null;
   consignee_name: string;
   reason: ChallanReason;
-  total_amount: number;
   status: ChallanStatus;
-  converted_bill_id?: number | null;
-  converted_bill_number?: string | null;
+  /** False on an open challan saved before challans reduced stock. */
+  stock_posted: boolean;
 }
 
 export interface Challan extends ChallanListItem {
@@ -558,7 +555,6 @@ export interface PagedChallansResponse {
   page: number;
   page_size: number;
   open_count: number;
-  open_value: number;
 }
 
 export interface Bill extends BillDispatchDetails {
@@ -601,7 +597,6 @@ export interface Bill extends BillDispatchDetails {
   created_at: string;
   /** Sent only when one invoice is opened or saved. `revision` changes with every edit. */
   revision?: string | null;
-  linked_challans?: string[];
   items: BillItem[];
 }
 
