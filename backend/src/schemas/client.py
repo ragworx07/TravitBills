@@ -7,7 +7,7 @@ from src.schemas.common import ORMModel
 
 
 class ClientBase(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
+    name: str = Field(default="", max_length=120)
     company_name: str = Field(default="", max_length=150)
     phone: str = Field(min_length=1, max_length=20)
     alternate_phone: str | None = None

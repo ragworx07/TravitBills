@@ -229,13 +229,41 @@ def test_new_customer_needs_a_business_name(shop):
         res = http.post(f"{API}/clients/", json={**body, **blank}, headers=hdrs)
         assert res.status_code == 400, res.text
         assert res.json()["detail"] == "Business / trade name is required"
-    res = http.post(f"{API}/clients/", json={**body, "company_name": "Ravi Stores", "name": "  "}, headers=hdrs)
-    assert (res.status_code, res.json()["detail"]) == (400, "Customer name is required")
-
     res = http.post(f"{API}/clients/", json={**body, "company_name": " Ravi Stores "}, headers=hdrs)
     assert res.status_code == 201, res.text
     shop.ctx["created_clients"].append(res.json()["id"])
     assert (res.json()["company_name"], res.json()["name"]) == ("Ravi Stores", "Ravi")
+
+
+def test_customer_name_is_optional(shop):
+    http, hdrs = shop.ctx["client"], shop.ctx["admin_hdrs"]
+    business = f"Only Business {uuid.uuid4().hex[:8]}"
+    ids = []
+    for extra in ({}, {"name": ""}, {"name": "  "}):
+        res = http.post(f"{API}/clients/", json={"company_name": business, "phone": "9", **extra}, headers=hdrs)
+        assert res.status_code == 201, res.text
+        ids.append(res.json()["id"])
+        shop.ctx["created_clients"].append(ids[-1])
+        assert (res.json()["company_name"], res.json()["name"]) == (business, business)
+
+    bill = _bill(shop.ctx, client_id=ids[0], client_name="")
+    assert bill.status_code == 201, bill.text
+    assert (bill.json()["company_name"], bill.json()["client_name"]) == (business, business)
+
+    def change(**fields):
+        res = http.put(f"{API}/clients/{ids[0]}", json={"phone": "9", **fields}, headers=hdrs)
+        assert res.status_code == 200, res.text
+        return res.json()["company_name"], res.json()["name"]
+
+    assert change(company_name="Renamed") == ("Renamed", "Renamed")
+    assert change() == ("Renamed", "Renamed")
+    assert change(company_name="Renamed", name="Ravi") == ("Renamed", "Ravi")
+    assert change(company_name="Again") == ("Again", "Ravi")
+    assert change(company_name="Again", name="") == ("Again", "Again")
+
+    res = http.post(f"{API}/clients/", json={"company_name": "L" * 150, "phone": "9"}, headers=hdrs)
+    assert res.status_code == 201, res.text
+    shop.ctx["created_clients"].append(res.json()["id"])
 
 
 @pytest.mark.parametrize("stored", ["", "same as the name"])

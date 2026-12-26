@@ -59,7 +59,7 @@ export function NewCustomerModal({
       const state = GST_STATES.find((s) => s.name === form.state);
       return api.createCustomer({
         company_name: form.company_name.trim(),
-        name: form.name.trim(),
+        name: form.name.trim() || undefined,
         phone: form.phone.trim(),
         email: form.email.trim() || undefined,
         gst_number: form.gst_number.trim().toUpperCase() || undefined,
@@ -92,7 +92,7 @@ export function NewCustomerModal({
           <button
             type="button"
             className={btnPrimary}
-            disabled={mutation.isPending || !form.company_name.trim() || !form.name.trim() || !form.phone.trim()}
+            disabled={mutation.isPending || !form.company_name.trim() || !form.phone.trim()}
             onClick={() => mutation.mutate()}
           >
             {mutation.isPending ? 'Saving...' : 'Create & select'}
@@ -105,14 +105,14 @@ export function NewCustomerModal({
           id="nc-company"
           autoFocus
           required
-          maxLength={150}
+          maxLength={120}
           className={inputCls}
           value={form.company_name}
           onChange={(e) => set({ company_name: e.target.value })}
         />
       </Field>
-      <Field label="Customer name" htmlFor="nc-name" required>
-        <input id="nc-name" required maxLength={120} className={inputCls} value={form.name} onChange={(e) => set({ name: e.target.value })} />
+      <Field label="Customer name" htmlFor="nc-name">
+        <input id="nc-name" maxLength={120} className={inputCls} value={form.name} onChange={(e) => set({ name: e.target.value })} />
       </Field>
       <Field label="Mobile" htmlFor="nc-phone" required>
         <input id="nc-phone" className={inputCls} value={form.phone} onChange={(e) => set({ phone: e.target.value })} />

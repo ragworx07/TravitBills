@@ -244,9 +244,12 @@ def _tidy_names(payload: ClientBase) -> dict:
     data = payload.model_dump()
     data["name"] = data["name"].strip()
     data["company_name"] = data["company_name"].strip()
-    if not data["name"]:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Customer name is required")
     return data
+
+
+def _name_from_business(business_name: str) -> str:
+    """Without a person's name, the business name is kept in its place, as bills and reports expect a name."""
+    return business_name[: Client.name.type.length].strip()
 
 
 @router.post("/", response_model=ClientResponse, status_code=status.HTTP_201_CREATED)
@@ -258,6 +261,7 @@ def create_client(
     data = _tidy_names(payload)
     if not data["company_name"]:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Business / trade name is required")
+    data["name"] = data["name"] or _name_from_business(data["company_name"])
     client = Client(**data)
     db.add(client)
     db.commit()
@@ -279,7 +283,12 @@ def update_client(
         # Customers saved before the business name was required carry the person's name in its place.
         # They can still be changed without one, and a real business name is never lost.
         has_business_name = client.company_name and client.company_name != client.name
-        data["company_name"] = client.company_name if has_business_name else data["name"]
+        data["company_name"] = client.company_name if has_business_name else data["name"] or client.display_name
+    if not data["name"]:
+        # Left out keeps the person's name; sent empty clears it.
+        has_person = client.name != _name_from_business(client.company_name)
+        keep = has_person and "name" not in payload.model_fields_set
+        data["name"] = client.name if keep else _name_from_business(data["company_name"])
     for key, value in data.items():
         setattr(client, key, value)
     db.add(client)
