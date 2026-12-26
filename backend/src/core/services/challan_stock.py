@@ -28,7 +28,8 @@ def _set_stock(
     # This session does not flush by itself, and locking a product reads it again from the database. So stock
     # changed earlier in the same save is written first here, and what changes here is written before returning.
     db.flush()
-    posted = {
+    # A new challan has taken nothing yet, so there is nothing to look up.
+    posted = {} if movement_type == "challan" else {
         product_id: to_decimal(total)
         for product_id, total in db.query(StockMovement.product_id, func.sum(StockMovement.quantity_change))
         .filter(StockMovement.reference_type == REFERENCE, StockMovement.reference_id == challan.id)

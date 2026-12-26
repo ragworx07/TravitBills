@@ -202,6 +202,7 @@ def create_challan(
         number = payload.challan_number or _next_number(db)
         challan = DeliveryChallan(
             status="open",
+            stock_posted=True,
             created_by_id=user.id,
         )
         _apply(challan, payload, _document(db, payload, number))
@@ -212,7 +213,7 @@ def create_challan(
     else:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Could not get a challan number. Save again.")
     take_challan_stock(db, challan, user.id)
-    db.commit()
+    # log_action commits, so the challan, its stock and the log are saved together in one go.
     log_action(
         db,
         user,
@@ -239,7 +240,6 @@ def update_challan(
         raise _number_taken()
     if challan.stock_posted:
         take_challan_stock(db, challan, user.id, movement_type="challan_edit")
-    db.commit()
     log_action(
         db, user, "update", "delivery_challans", challan.id, details=f"Updated delivery challan {challan.challan_number}"
     )
@@ -261,7 +261,6 @@ def cancel_challan(
         notes=f"Cancelled delivery challan {challan.challan_number}: {payload.reason}",
     )
     challan.status = "cancelled"
-    db.commit()
     log_action(
         db,
         user,
