@@ -13,6 +13,7 @@ import {
   Printer,
   Search,
   Trash2,
+  Truck,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -112,6 +113,9 @@ interface EditingBill {
   /** Quantity per product this invoice already took out of stock. */
   taken: Record<number, number>;
 }
+
+/** Fetched when the pointer reaches the button, so the challan form opens at once. */
+const loadChallanForm = () => void import('./ChallanEditorPage').catch(() => undefined);
 
 /** A quotation linked to the form: being edited, or being turned into an invoice. */
 interface LinkedQuotation {
@@ -1604,6 +1608,17 @@ export function GeneralBillingPage({
                   </button>
                 );
               })}
+              {/* Not a kind of invoice: it opens its own form, which only reduces stock. */}
+              <button
+                type="button"
+                onClick={() => navigate('/billing/challans/new')}
+                onPointerEnter={loadChallanForm}
+                onFocus={loadChallanForm}
+                title="Give goods without an invoice (only reduces stock)"
+                className="inline-flex items-center gap-1 rounded-[3px] px-2.5 py-1 text-[#475569] hover:text-[#0F172A]"
+              >
+                <Truck className="h-3.5 w-3.5" /> Delivery challan
+              </button>
             </div>
             {isQuotation && (
               <label className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#475569]">
