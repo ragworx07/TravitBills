@@ -27,6 +27,8 @@ const TOTALS_GAP = 13;
 const TOTALS_MIN_WIDTH = 235;
 /** Kept free on each page for rounding differences between screen and printer. */
 const PAGE_SLACK = 3;
+/** Room left and right of a shrunk page before it is cut off, in pixels. */
+const CLIP_ROOM = 4;
 const ITEM_FONT = 12.7;
 const TAX_FONT = 11.5;
 /** The tax table is drawn this much smaller, if needed, to stay beside the totals. */
@@ -533,8 +535,15 @@ export const SheetInvoice = memo(function SheetInvoice({ model, paper, copies }:
                   ...(zoom < 1 ? { transform: `scale(${zoom})`, transformOrigin: 'top left' } : null),
                 }}
               >
-                {/* Shrunk content still counts at full height when printing, so the box keeps it from starting another sheet. */}
-                <div style={{ flex: '1 1 0', minHeight: 0, ...(density < 1 ? { overflow: 'hidden', contain: 'size' } : null) }}>
+                {/* Shrunk content still counts at full height when printing, so the box keeps it from starting another sheet.
+                    It reaches a little into the blank edges, or rounding would cut off the frame at the right. */}
+                <div
+                  style={{
+                    flex: '1 1 0',
+                    minHeight: 0,
+                    ...(density < 1 ? { overflow: 'hidden', contain: 'size', margin: `0 -${CLIP_ROOM}px`, padding: `0 ${CLIP_ROOM}px` } : null),
+                  }}
+                >
                   <div style={{ width: `${width}px`, ...(density < 1 ? { transform: `scale(${density})`, transformOrigin: 'top left' } : null) }}>
                     {index === 0 ? <Heading m={m} copy={copy} wide={fullWidth} /> : <ShortHeading m={m} copy={copy} />}
                     {draw(ids, seen)}
