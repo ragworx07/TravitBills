@@ -1713,7 +1713,7 @@ dependencies = [
 
 [[package]]
 name = "kkr_erp_desktop"
-version = "1.0.9"
+version = "1.0.10"
 dependencies = [
  "serde",
  "serde_json",
