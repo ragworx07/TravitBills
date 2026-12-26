@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Ban,
   ChevronLeft,
@@ -125,6 +125,8 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
         page,
         page_size: pageSize,
       }),
+    // The rows on screen stay until the next page or filter result arrives.
+    placeholderData: keepPreviousData,
   });
 
   useEffect(() => {

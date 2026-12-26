@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from sqlalchemy import Boolean, DateTime, ForeignKey, Numeric, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.data.clients.base_class import Base, TimestampMixin
@@ -10,6 +10,8 @@ class Bill(TimestampMixin, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     bill_number: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
+    # Numbers this invoice had before it was renumbered. Automatic numbering never hands them out again.
+    previous_numbers: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     doc_type: Mapped[str] = mapped_column(String(30), default="gst_tax_invoice", nullable=False, index=True)
     is_gst: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True)

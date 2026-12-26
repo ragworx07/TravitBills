@@ -13,9 +13,21 @@ from src.core.services.calculation_service import q2, q3, to_decimal
 from src.core.services.inventory_service import allow_negative_stock, apply_stock_movement, lock_products
 from src.data.models.postgres.bill import Bill, BillItem
 from src.data.models.postgres.bill_payment import BillPayment
+from src.data.models.postgres.stock_movement import StockMovement
 
 # These change without anyone editing the invoice (a payment, stock posting), so they are not part of its revision.
-_NOT_EDITED = {"id", "paid_amount", "status", "stock_posted", "cancelled_at", "cancel_reason", "deleted_at", "created_at"}
+# previous_numbers only ever changes together with bill_number, which is.
+_NOT_EDITED = {
+    "id",
+    "previous_numbers",
+    "paid_amount",
+    "status",
+    "stock_posted",
+    "cancelled_at",
+    "cancel_reason",
+    "deleted_at",
+    "created_at",
+}
 
 _PARTICULARS = {
     "bill_number": "Number",
@@ -185,6 +197,21 @@ def adjust_stock_for_edit(db: Session, bill: Bill, old_items: list[BillItem], us
             allow_neg=allow_neg or delta > 0,
             locked=locked,
         )
+
+
+def renumber_bill(db: Session, bill: Bill, new_number: str) -> None:
+    """Gives the invoice another number. The old one stays on record, so it is never handed out again."""
+    old_number = bill.bill_number
+    bill.previous_numbers = [*(bill.previous_numbers or []), old_number]
+    bill.bill_number = new_number
+    # Stock history and the notes the app wrote itself name the invoice, so they follow it.
+    db.query(StockMovement).filter(
+        StockMovement.reference_type == "bill", StockMovement.reference_id == bill.id
+    ).update({"reference_no": new_number}, synchronize_session=False)
+    for text in ("Initial payment on {}", "Payment for {}"):
+        db.query(BillPayment).filter(
+            BillPayment.bill_id == bill.id, BillPayment.notes == text.format(old_number)
+        ).update({"notes": text.format(new_number)}, synchronize_session=False)
 
 
 def move_payments_to_customer(db: Session, bill: Bill) -> None:

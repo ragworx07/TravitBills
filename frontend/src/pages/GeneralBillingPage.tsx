@@ -99,10 +99,15 @@ interface HeldInvoice {
   editingBill?: EditingBill | null;
 }
 
+/** Loaded data that saving an edited invoice can never change. */
+const UNTOUCHED_BY_EDIT = new Set<unknown>(['org-settings', 'general-settings']);
+
 /** The saved invoice being edited, as it was when it was opened. */
 interface EditingBill {
   id: number;
   number: string;
+  /** What is typed in the number box. Missing until it is touched. */
+  newNumber?: string;
   isGst: boolean;
   billDate: string;
   total: number;
@@ -505,10 +510,13 @@ export function GeneralBillingPage({
 
   const customerInputRef = useRef<HTMLInputElement>(null);
   const itemInputRef = useRef<HTMLInputElement>(null);
+  const numberInputRef = useRef<HTMLInputElement>(null);
   const printRef = useRef<HTMLDivElement>(null);
   const settingsAppliedRef = useRef(false);
 
   const isGst = editingBill ? editingBill.isGst : isQuotation ? quoteGst : docType === 'gst_tax_invoice';
+  // Kept apart from billNumber: a late "next number" answer could still land in that one.
+  const shownNumber = editingBill ? (editingBill.newNumber ?? editingBill.number) : billNumber;
   const canSave = editingBill ? canEditBill : canCreateBill;
   // A discount already on a saved invoice stays, even when this role cannot give new ones.
   const keepDiscounts = canApplyDiscount || editingBill !== null;
@@ -1200,11 +1208,11 @@ export function GeneralBillingPage({
       lines: lines.length,
       kind: summaryKind,
       dirty: isDirty,
-      number: billNumber,
+      number: shownNumber,
       editingBillId: editingBill?.id,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [summaryCustomer, totals.total, lines.length, summaryKind, isDirty, billNumber, editingBill?.id]);
+  }, [summaryCustomer, totals.total, lines.length, summaryKind, isDirty, shownNumber, editingBill?.id]);
 
   /* Another tab may have put an invoice on hold. */
   useEffect(() => {
@@ -1238,7 +1246,7 @@ export function GeneralBillingPage({
     const c = selectedCustomer;
     return {
       id: 0,
-      bill_number: editingBill?.number || billNumber || 'Preview',
+      bill_number: shownNumber.trim() || 'Preview',
       doc_type: isQuotation ? 'quotation' : docType,
       is_gst: isGst,
       client_id: c?.id,
@@ -1300,8 +1308,7 @@ export function GeneralBillingPage({
   /** Fields shared by invoices and quotations, as the API expects them. */
   function buildPayload(): BillInput {
     return {
-      // Never the box itself for an edit: a late "next number" answer could still land in it.
-      bill_number: editingBill ? editingBill.number : billNumber.trim() || undefined,
+      bill_number: shownNumber.trim() || undefined,
       is_gst: isGst,
         client_id: selectedCustomer?.id || undefined,
         bill_date: billDate,
@@ -1373,13 +1380,18 @@ export function GeneralBillingPage({
     mutationFn: (_vars: { andPrint: boolean }) =>
       api.updateBill(editingBill!.id, { ...buildPayload(), doc_type: docType, revision: editingBill!.revision }),
     onSuccess: (updated, { andPrint }) => {
-      notify.success(`Updated ${updated.bill_number}. Stock, tax and balance now match the changes.`);
+      const renumbered = editingBill && editingBill.number !== updated.bill_number;
+      notify.success(
+        `${renumbered ? `Invoice ${editingBill.number} is now ${updated.bill_number}` : `Updated ${updated.bill_number}`}. Stock, tax and balance now match the changes.`,
+      );
       setViewer({ bill: updated, preview: false });
       if (andPrint) setPendingPrint(updated.bill_number);
       resetForm();
       // Sales, stock, GST and customer balances may all have moved, so nothing already loaded is kept.
-      queryClient.removeQueries({ type: 'inactive' });
-      void queryClient.invalidateQueries();
+      // Company details (with the logo) and settings cannot have changed, so they are not downloaded again.
+      const moved = (query: { queryKey: readonly unknown[] }) => !UNTOUCHED_BY_EDIT.has(query.queryKey[0]);
+      queryClient.removeQueries({ type: 'inactive', predicate: moved });
+      void queryClient.invalidateQueries({ predicate: moved });
       onSaved?.();
     },
     onError: (err) => {
@@ -1414,6 +1426,11 @@ export function GeneralBillingPage({
   const saving = saveBill.isPending || saveQuote.isPending || saveEdit.isPending;
 
   function validate() {
+    if (editingBill && !shownNumber.trim()) {
+      notify.warning(`Enter an invoice number. It was ${editingBill.number}.`);
+      numberInputRef.current?.focus();
+      return false;
+    }
     if (!selectedCustomer) {
       notify.warning('Select or add a customer first (F2).');
       customerInputRef.current?.focus();
@@ -1568,11 +1585,25 @@ export function GeneralBillingPage({
             </span>
             <input
               aria-label={isQuotation ? 'Quotation number' : 'Invoice number'}
-              value={editingBill ? editingBill.number : billNumber}
-              readOnly={editingBill !== null}
-              title={editingBill ? 'The number stays the same when you edit' : undefined}
-              onChange={(e) => setBillNumber(e.target.value)}
-              className="h-7 w-[170px] rounded-[3px] border border-transparent bg-transparent px-1.5 text-[12.5px] text-[#475569] hover:border-[#CBD3DF] focus:border-[#0F2147] focus:bg-white focus:outline-none"
+              ref={numberInputRef}
+              value={shownNumber}
+              maxLength={50}
+              readOnly={Boolean(editingBill?.irn)}
+              title={
+                editingBill
+                  ? editingBill.irn
+                    ? 'An invoice with an e-invoice number (IRN) must keep its number'
+                    : 'Type here to change the invoice number'
+                  : undefined
+              }
+              onChange={(e) => {
+                const typed = e.target.value;
+                if (editingBill) setEditingBill({ ...editingBill, newNumber: typed });
+                else setBillNumber(typed);
+              }}
+              className={`h-7 w-[170px] rounded-[3px] border px-1.5 text-[12.5px] text-[#475569] hover:border-[#CBD3DF] focus:border-[#0F2147] focus:bg-white focus:outline-none ${
+                editingBill && !editingBill.irn ? 'border-[#CBD3DF] bg-white' : 'border-transparent bg-transparent'
+              }`}
             />
             <div
               role="group"
@@ -2347,7 +2378,13 @@ function EditingBanner({ bill, total, isGst, onStop }: { bill: EditingBill; tota
   const notes: string[] = [];
   if (bill.irn) {
     notes.push(
-      'It has an e-invoice number (IRN), so the customer, date, items and amounts are locked. You can still change transport, due date and notes.',
+      'It has an e-invoice number (IRN), so the number, customer, date, items and amounts are locked. You can still change transport, due date and notes.',
+    );
+  }
+  const newNumber = bill.newNumber?.trim();
+  if (newNumber && newNumber !== bill.number) {
+    notes.push(
+      `The number will change from ${bill.number} to ${newNumber}. Give the customer a new copy${isGst ? ', and correct the e-way bill if one was made' : ''}.`,
     );
   }
   if (isGst && bill.billDate.slice(0, 7) < localDateKey().slice(0, 7)) {

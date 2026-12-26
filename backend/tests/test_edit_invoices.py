@@ -182,6 +182,75 @@ def test_old_bill_without_stock_is_not_deducted_now(ctx):
     assert ctx["stock"](a) == 4
 
 
+def test_number_can_be_changed_and_everything_follows(ctx):
+    a = _product(ctx, opening_stock=5)
+    line = _line(product_id=a, quantity=2)
+    bill = _bill(ctx, items=[line], initial_paid_amount=10).json()
+    old, new = bill["bill_number"], f"PYT-{bill['id']}/A"
+    pay = {"payment_date": DAY, "amount": 5, "payment_mode": "Cash", "notes": f"Cheque for {old}"}
+    assert ctx["client"].post(f"{BILLS}/{bill['id']}/record-payment", json=pay, headers=ctx["admin_hdrs"]).status_code == 200
+
+    res = ctx["edit"](bill["id"], items=[line], bill_number=f"  {new} ")
+    assert res.status_code == 200, res.text
+    assert (res.json()["id"], res.json()["bill_number"], res.json()["paid_amount"]) == (bill["id"], new, 15)
+    assert ctx["stock"](a) == 3 and len(ctx["moves"](bill["id"])) == 1
+
+    db = ctx["db"]
+    db.expire_all()
+    assert db.get(Bill, bill["id"]).previous_numbers == [old]
+    assert [m.reference_no for m in db.query(StockMovement).filter(StockMovement.reference_id == bill["id"], StockMovement.reference_type == "bill")] == [new]
+    # A note someone typed is theirs and stays; the one the app wrote follows the number.
+    assert {p.notes for p in db.query(BillPayment).filter(BillPayment.bill_id == bill["id"])} == {f"Initial payment on {new}", f"Cheque for {old}"}
+    log = db.query(AuditLog).filter(AuditLog.table_name == "bills", AuditLog.record_id == bill["id"], AuditLog.action == "update")
+    assert any(f"Number: {old} → {new}" in row.details for row in log)
+
+    # Left out or blank keeps the number, and saving the same one again is not a change.
+    for same in ({}, {"bill_number": " "}, {"bill_number": new}):
+        assert ctx["edit"](bill["id"], items=[line], **same).json()["bill_number"] == new
+    db.expire_all()
+    assert db.get(Bill, bill["id"]).previous_numbers == [old]
+
+
+def test_number_must_be_free_whatever_the_capitals(ctx):
+    first, second = _bill(ctx).json(), _bill(ctx).json()
+    number = f"PYT-{first['id']}-X"
+    assert ctx["edit"](first["id"], bill_number=number).status_code == 200
+    for taken in (number, number.lower()):
+        res = ctx["edit"](second["id"], bill_number=taken, notes="Not saved")
+        assert res.status_code == 400 and "Phase One" in res.json()["detail"], res.text
+        assert _bill(ctx, bill_number=taken).status_code == 400
+    after = _get(ctx, second["id"])
+    assert (after["bill_number"], after["notes"]) == (second["bill_number"], second["notes"])
+    # Only the capitals of its own number may change.
+    assert ctx["edit"](first["id"], bill_number=number.lower()).json()["bill_number"] == number.lower()
+
+
+def test_automatic_number_skips_given_up_numbers(ctx):
+    def upcoming():
+        return ctx["client"].get(f"{BILLS}/next-number", headers=ctx["admin_hdrs"]).json()["bill_number"]
+
+    # Taking the upcoming number by hand makes the next automatic one run ahead of the invoice count.
+    ahead = upcoming()
+    stem, count = ahead.rsplit("-", 1)
+    skipped = f"{stem}-{int(count) + 1:04d}"
+    _bill(ctx, bill_number=skipped)
+    last = _bill(ctx).json()
+    assert last["bill_number"] not in (ahead, skipped)
+    assert ctx["edit"](last["id"], bill_number=f"PYT-{last['id']}-Z").status_code == 200
+    assert upcoming() != last["bill_number"]
+    assert _bill(ctx).json()["bill_number"] != last["bill_number"]
+    # Someone may still choose it on purpose, for example to swap two numbers.
+    assert _bill(ctx, bill_number=last["bill_number"]).status_code == 201
+
+
+def test_einvoice_keeps_its_number(ctx):
+    bill = _bill(ctx, irn="b" * 64).json()
+    res = ctx["edit"](bill["id"], irn="b" * 64, bill_number=f"PYT-{bill['id']}-E")
+    assert res.status_code == 400 and "Number" in res.json()["detail"]
+    ctx["db"].expire_all()
+    assert ctx["db"].get(Bill, bill["id"]).previous_numbers is None
+
+
 def test_history_says_what_changed(ctx):
     bill = _bill(ctx).json()
     ctx["edit"](bill["id"], client_name="New Name", due_date=str(date(2027, 1, 1)), items=[_line(quantity=2, rate=90), _line(description="Extra", rate=5)])

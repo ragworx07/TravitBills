@@ -20,6 +20,7 @@ from src.core.services.bill_editing import (
     check_einvoice_unchanged,
     describe_changes,
     move_payments_to_customer,
+    renumber_bill,
 )
 from src.core.services.calculation_service import calculate_document_totals, q2, to_decimal
 from src.core.services.inventory_service import (
@@ -78,22 +79,18 @@ def _get_prefix(db: Session, doc_type: str) -> str:
     return str(cfg.get("invoice_prefix") or "INV").strip().upper()
 
 
-def _bill_number_exists(db: Session, bill_number: str, exclude_id: int | None = None) -> bool:
-    query = db.query(Bill.id).filter(Bill.bill_number == bill_number)
-    if exclude_id is not None:
-        query = query.filter(Bill.id != exclude_id)
-    return query.first() is not None
-
-
 def _generate_bill_number(db: Session, doc_type: str = "gst_tax_invoice") -> str:
     year = datetime.now().year
     prefix = _get_prefix(db, doc_type)
     count = int(db.query(func.count(Bill.id)).filter(Bill.doc_type == doc_type).scalar() or 0) + 1
-    while True:
-        candidate = f"{prefix}-{year}-{count:04d}"
-        if not _bill_number_exists(db, candidate):
-            return candidate
+    # Read once, not once per number tried. Capital and small letters count as the same number.
+    number = func.upper(Bill.bill_number)
+    taken = set(db.scalars(select(number).where(number.startswith(f"{prefix}-{year}-", autoescape=True))))
+    for earlier in db.scalars(select(Bill.previous_numbers).where(Bill.previous_numbers.isnot(None))):
+        taken.update(old.upper() for old in earlier)
+    while (candidate := f"{prefix}-{year}-{count:04d}") in taken:
         count += 1
+    return candidate
 
 
 def _resolve_bill_number(db: Session, requested: str | None, doc_type: str, exclude_id: int | None = None) -> str:
@@ -102,15 +99,24 @@ def _resolve_bill_number(db: Session, requested: str | None, doc_type: str, excl
     custom = (requested or "").strip()
     if not custom:
         return _generate_bill_number(db, doc_type)
-    if _bill_number_exists(db, custom, exclude_id=exclude_id):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                f"Invoice number {custom} is already in use. If you just pressed Save, look for it under All Bills "
-                "before saving again. Otherwise choose another number."
-            ),
+    same_number = db.query(Bill).filter(func.upper(Bill.bill_number) == custom.upper())
+    if exclude_id is not None:
+        same_number = same_number.filter(Bill.id != exclude_id)
+    used_by = same_number.first()
+    if used_by is None:
+        return custom
+    if exclude_id is not None:
+        state = "cancelled invoice" if used_by.cancelled_at is not None else "invoice"
+        detail = (
+            f"Number {custom} is already used on the {state} for {used_by.client_name} dated "
+            f"{used_by.bill_date:%d-%m-%Y}. Choose another number."
         )
-    return custom
+    else:
+        detail = (
+            f"Invoice number {custom} is already in use. If you just pressed Save, look for it under All Bills "
+            "before saving again. Otherwise choose another number."
+        )
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
 
 
 def _hydrate_customer_details(db: Session, payload: BillCreate | BillUpdate) -> dict:
@@ -704,8 +710,9 @@ def update_bill(
     before = bill_snapshot(bill)
     saved_irn = bill.irn
     customer_changed = payload.client_id != bill.client_id
-    if payload.bill_number is not None and payload.bill_number.strip():
-        bill.bill_number = _resolve_bill_number(db, payload.bill_number, bill.doc_type, exclude_id=bill.id)
+    new_number = (payload.bill_number or "").strip()
+    if new_number and new_number != bill.bill_number:
+        renumber_bill(db, bill, _resolve_bill_number(db, new_number, bill.doc_type, exclude_id=bill.id))
     bill.client_id = payload.client_id
     bill.bill_date = payload.bill_date
     bill.due_date = payload.due_date or payload.bill_date

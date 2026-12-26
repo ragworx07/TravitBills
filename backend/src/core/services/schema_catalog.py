@@ -53,6 +53,7 @@ HIDDEN_COLUMNS = frozenset(
         ("bills", "shareholder_id"),
         ("bills", "custom_project_name"),
         ("bills", "gst_only"),
+        ("bills", "previous_numbers"),
         ("delivery_challans", "document"),
         ("material_master", "default_unit_cost"),
         ("material_master", "has_bundle_conversion"),
