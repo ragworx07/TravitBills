@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Save, Upload } from 'lucide-react';
-import { useEffect, useState, type ChangeEvent } from 'react';
+import { useMemo, type ChangeEvent } from 'react';
 
 import { SnbLogoPicture } from '../brand/SnbLogo';
 import { SectionCard } from '../components/SectionCard';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
+import { useServerForm } from '../hooks/useServerForm';
 import { api } from '../services/api';
 import type { OrganizationSettings } from '../types/api';
 import { hasPermission } from '../utils/access';
@@ -84,11 +85,8 @@ export function OrganizationDetailsPage() {
     queryFn: api.getOrganizationSettings,
   });
 
-  const [form, setForm] = useState<OrganizationSettings>(EMPTY_ORG);
-
-  useEffect(() => {
-    if (data) setForm({ ...EMPTY_ORG, ...data });
-  }, [data]);
+  const loaded = useMemo(() => data && { ...EMPTY_ORG, ...data }, [data]);
+  const [form, setForm] = useServerForm<OrganizationSettings>(EMPTY_ORG, loaded);
 
   const saveMutation = useMutation({
     mutationFn: () => api.updateOrganizationSettings(form),

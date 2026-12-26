@@ -1,6 +1,6 @@
 from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
 
 from src.api.rest.dependencies import get_current_user, require_any_permission, require_permission
@@ -60,28 +60,29 @@ def get_inventory_dashboard(
     db: Session = Depends(get_db),
     _: User = Depends(require_any_permission("tab_inventory", "tab_products", "tab_stock", "tab_billing")),
 ):
-    all_products = db.query(MaterialMaster).order_by(MaterialMaster.name.asc()).all()
-    active_products = [p for p in all_products if p.active]
-    inactive_products = [p for p in all_products if not p.active]
-    goods = [p for p in active_products if (p.item_type or "goods") == "goods"]
-    services = [p for p in active_products if p.item_type == "service"]
+    # The stock alerts in the top bar ask for this on every page, so the database adds it up
+    # and only the products that are shown are loaded.
+    p = MaterialMaster
+    is_goods = and_(p.active, func.coalesce(func.nullif(p.item_type, ""), "goods") == "goods")
+    is_out = and_(is_goods, p.current_stock <= 0)
+    is_low = and_(is_goods, p.current_stock > 0, p.current_stock <= p.reorder_level)
+    in_stock = and_(is_goods, p.current_stock > 0)
+    cost = case((p.purchase_price > 0, p.purchase_price), else_=p.default_unit_cost)
+    counts = db.execute(
+        select(
+            func.count().filter(p.active).label("active"),
+            func.count().filter(~p.active).label("inactive"),
+            func.count().filter(is_goods).label("goods"),
+            func.count().filter(p.active, p.item_type == "service").label("services"),
+            func.count().filter(is_low).label("low"),
+            func.count().filter(is_out).label("out"),
+            func.coalesce(func.sum(p.current_stock).filter(in_stock), 0).label("quantity"),
+            func.coalesce(func.sum(p.current_stock * cost).filter(in_stock), 0).label("value"),
+        ).select_from(p)
+    ).one()
 
-    total_qty = to_decimal("0")
-    valuation = to_decimal("0")
-    low_stock: list[ProductResponse] = []
-    out_of_stock: list[ProductResponse] = []
-
-    for p in goods:
-        qty = to_decimal(p.current_stock)
-        reorder = to_decimal(p.reorder_level)
-        cost = to_decimal(p.purchase_price if to_decimal(p.purchase_price) > 0 else p.default_unit_cost)
-        if qty > 0:
-            total_qty += qty
-            valuation += qty * cost
-        if qty <= 0:
-            out_of_stock.append(ProductResponse.model_validate(p))
-        elif qty <= reorder:
-            low_stock.append(ProductResponse.model_validate(p))
+    def first(condition, count: int) -> list[MaterialMaster]:
+        return db.query(p).filter(condition).order_by(p.name.asc(), p.id.asc()).limit(20).all() if count else []
 
     mov_rows = (
         db.query(StockMovement, MaterialMaster)
@@ -92,16 +93,16 @@ def get_inventory_dashboard(
     )
 
     return InventoryDashboardResponse(
-        total_active_products=len(active_products),
-        total_inactive_products=len(inactive_products),
-        goods_count=len(goods),
-        services_count=len(services),
-        total_stock_quantity=float(q3(total_qty)),
-        inventory_valuation=float(q2(valuation)),
-        low_stock_count=len(low_stock),
-        out_of_stock_count=len(out_of_stock),
-        low_stock_products=low_stock[:20],
-        out_of_stock_products=out_of_stock[:20],
+        total_active_products=counts.active,
+        total_inactive_products=counts.inactive,
+        goods_count=counts.goods,
+        services_count=counts.services,
+        total_stock_quantity=float(q3(to_decimal(counts.quantity))),
+        inventory_valuation=float(q2(to_decimal(counts.value))),
+        low_stock_count=counts.low,
+        out_of_stock_count=counts.out,
+        low_stock_products=[ProductResponse.model_validate(row) for row in first(is_low, counts.low)],
+        out_of_stock_products=[ProductResponse.model_validate(row) for row in first(is_out, counts.out)],
         recent_movements=[_movement_to_response(m, p) for m, p in mov_rows],
     )
 
