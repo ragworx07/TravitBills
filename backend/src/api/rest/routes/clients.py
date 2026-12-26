@@ -8,6 +8,7 @@ from src.api.rest.dependencies import get_current_user, require_any_permission, 
 from src.core.services import customer_ledger
 from src.core.services.audit_service import log_action
 from src.core.services.calculation_service import q2, to_decimal
+from src.core.services.master_deletion import check_customer_unused
 from src.data.clients.session import get_db
 from src.data.models.postgres.bill import Bill
 from src.data.models.postgres.bill_payment import BillPayment
@@ -304,9 +305,27 @@ def delete_client(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("customer_delete")),
 ):
-    client = get_or_404(db, Client, client_id)
+    """Take a customer without any history off every list. The row stays in the database."""
+    client = db.query(Client).filter(Client.id == client_id).with_for_update().first()
+    if not client or client.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found")
+    check_customer_unused(db, client)
     client.deleted_at = datetime.utcnow()
     client.active = False
-    db.add(client)
-    db.commit()
-    log_action(db, user, "delete", "clients", client_id, details=f"Archived customer {client.display_name}")
+    # log_action commits, so the customer is never deleted without its history entry.
+    log_action(db, user, "delete", "clients", client_id, details=f"Deleted customer {client.display_name} · {client.phone}")
+
+
+@router.patch("/{client_id}/toggle-active", response_model=ClientResponse)
+def toggle_client_active(
+    client_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("customer_delete")),
+):
+    """An inactive customer keeps its records and balance but is not offered on new documents."""
+    client = get_or_404(db, Client, client_id)
+    client.active = not client.active
+    state_label = "Activated" if client.active else "Deactivated"
+    log_action(db, user, "update", "clients", client.id, details=f"{state_label} customer {client.display_name}")
+    db.refresh(client)
+    return client

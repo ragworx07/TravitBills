@@ -118,6 +118,8 @@ export const api = {
     (await http.post<Customer>('/clients/', payload)).data,
   updateCustomer: async (customerId: number, payload: Partial<Customer>) =>
     (await http.put<Customer>(`/clients/${customerId}`, payload)).data,
+  toggleCustomerActive: async (customerId: number) =>
+    (await http.patch<Customer>(`/clients/${customerId}/toggle-active`)).data,
   deleteCustomer: async (customerId: number) =>
     (await http.delete(`/clients/${customerId}`)).data,
 

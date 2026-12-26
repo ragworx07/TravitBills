@@ -1,4 +1,6 @@
-from sqlalchemy import Boolean, Numeric, String, Text
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.data.clients.base_class import Base
@@ -29,6 +31,8 @@ class MaterialMaster(Base):
     opening_stock: Mapped[float] = mapped_column(Numeric(12, 3), default=0, nullable=False)
     current_stock: Mapped[float] = mapped_column(Numeric(12, 3), default=0, nullable=False)
     reorder_level: Mapped[float] = mapped_column(Numeric(12, 3), default=5, nullable=False)
+    # A deleted product is always inactive too, so lists of active products leave it out by themselves.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
 
 
 Product = MaterialMaster

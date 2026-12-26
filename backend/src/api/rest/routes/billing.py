@@ -348,6 +348,11 @@ def enforce_item_permissions(
                         "'bill_price_override' permission to bill one-off items."
                     ),
                 )
+        elif product.deleted_at is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Product '{product.name}' was deleted. Remove it and choose another product.",
+            )
         else:
             catalog_price = q2(to_decimal(product.selling_price))
             entered_price = q2(to_decimal(item.rate))

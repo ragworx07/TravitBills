@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
@@ -7,6 +7,7 @@ from src.api.rest.dependencies import get_current_user, require_any_permission, 
 from src.core.services.audit_service import log_action
 from src.core.services.calculation_service import q2, q3, to_decimal
 from src.core.services.inventory_service import apply_stock_movement
+from src.core.services.master_deletion import check_product_unused
 from src.data.clients.session import get_db
 from src.data.models.postgres.material_master import MaterialMaster
 from src.data.models.postgres.stock_movement import StockMovement
@@ -71,7 +72,7 @@ def get_inventory_dashboard(
     counts = db.execute(
         select(
             func.count().filter(p.active).label("active"),
-            func.count().filter(~p.active).label("inactive"),
+            func.count().filter(~p.active, p.deleted_at.is_(None)).label("inactive"),
             func.count().filter(is_goods).label("goods"),
             func.count().filter(p.active, p.item_type == "service").label("services"),
             func.count().filter(is_low).label("low"),
@@ -87,6 +88,7 @@ def get_inventory_dashboard(
     mov_rows = (
         db.query(StockMovement, MaterialMaster)
         .join(MaterialMaster, MaterialMaster.id == StockMovement.product_id)
+        .filter(MaterialMaster.deleted_at.is_(None))
         .order_by(StockMovement.movement_date.desc(), StockMovement.id.desc())
         .limit(20)
         .all()
@@ -125,7 +127,7 @@ def list_products(
         )
     ),
 ):
-    query = db.query(MaterialMaster)
+    query = db.query(MaterialMaster).filter(MaterialMaster.deleted_at.is_(None))
     if not include_inactive:
         query = query.filter(MaterialMaster.active == True)  # noqa: E712
     if category:
@@ -149,7 +151,11 @@ def list_stock_movements(
     db: Session = Depends(get_db),
     _: User = Depends(require_any_permission("tab_inventory", "tab_stock", "stock_adjust")),
 ):
-    query = db.query(StockMovement, MaterialMaster).join(MaterialMaster, MaterialMaster.id == StockMovement.product_id)
+    query = (
+        db.query(StockMovement, MaterialMaster)
+        .join(MaterialMaster, MaterialMaster.id == StockMovement.product_id)
+        .filter(MaterialMaster.deleted_at.is_(None))
+    )
     if product_id is not None:
         query = query.filter(StockMovement.product_id == product_id)
     if movement_type and movement_type != "all":
@@ -166,7 +172,9 @@ def create_product(
 ):
     data = payload.model_dump()
     data["name"] = data["name"].strip()
-    existing_name = db.query(MaterialMaster).filter(MaterialMaster.name == data["name"]).first()
+    existing_name = (
+        db.query(MaterialMaster).filter(MaterialMaster.name == data["name"], MaterialMaster.deleted_at.is_(None)).first()
+    )
     if existing_name:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Product '{data['name']}' already exists")
     purchase_price = float(q2(to_decimal(data.get("purchase_price") if data.get("purchase_price") is not None else data.get("default_unit_cost"))))
@@ -228,7 +236,11 @@ def update_product(
     data["name"] = data["name"].strip()
     existing_name = (
         db.query(MaterialMaster)
-        .filter(MaterialMaster.name == data["name"], MaterialMaster.id != product_id)
+        .filter(
+            MaterialMaster.name == data["name"],
+            MaterialMaster.id != product_id,
+            MaterialMaster.deleted_at.is_(None),
+        )
         .first()
     )
     if existing_name:
@@ -311,13 +323,21 @@ def adjust_product_stock(
 
 
 @router.delete("/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
-def deactivate_product(
+def delete_product(
     product_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(require_permission("product_toggle_active")),
+    user: User = Depends(require_permission("product_delete")),
 ):
-    product = get_or_404(db, MaterialMaster, product_id)
+    """Take a product that was never used off every list. The row stays in the database."""
+    # Locked first, so a bill being saved with it at this moment is either counted or refused.
+    product = db.query(MaterialMaster).filter(MaterialMaster.id == product_id).with_for_update().first()
+    if not product or product.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    check_product_unused(db, product)
     product.active = False
-    db.add(product)
-    db.commit()
-    log_action(db, user, "delete", "material_master", product.id, details=f"Deactivated product {product.name}")
+    product.deleted_at = datetime.utcnow()
+    details = f"Deleted product {product.name} ({product.sku or 'no SKU'})"
+    if product.item_type != "service" and product.current_stock:
+        details += f" · stock was {float(product.current_stock):g} {product.unit}"
+    # log_action commits, so the product is never deleted without its history entry.
+    log_action(db, user, "delete", "material_master", product.id, details=details)

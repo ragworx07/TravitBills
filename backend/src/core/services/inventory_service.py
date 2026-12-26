@@ -35,6 +35,11 @@ def lock_products(db: Session, product_ids: Iterable[int]) -> dict[int, Material
         .populate_existing()
         .all()
     )
+    if deleted := next((product for product in rows if product.deleted_at is not None), None):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Product '{deleted.name}' was deleted. Remove it and choose another product.",
+        )
     return {product.id: product for product in rows}
 
 

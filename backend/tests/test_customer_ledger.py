@@ -186,8 +186,10 @@ def test_archived_customer_stays_only_while_it_has_sales(shop):
     sold, empty = shop.customer(), shop.customer()
     shop.bill(sold, 70)
     http, hdrs = shop.ctx["client"], shop.ctx["admin_hdrs"]
-    for c in (sold, empty):
-        assert http.delete(f"{API}/clients/{c.id}", headers=hdrs).status_code == 204
+    assert http.delete(f"{API}/clients/{empty.id}", headers=hdrs).status_code == 204
+    # Customers with sales cannot be archived any more, but some were before.
+    sold.deleted_at, sold.active = sold.created_at, False
+    shop.ctx["db"].commit()
     assert shop.row(sold)["archived"] is True
     assert shop.get("overview", search=empty.name).json()["total"] == 0
     assert shop.get(f"{sold.id}/transactions").status_code == 200

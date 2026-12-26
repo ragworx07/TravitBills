@@ -17,6 +17,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
+import { DeleteDialog } from '../components/DeleteDialog';
 import { InvoiceCopyPicker, InvoiceFormatPicker, NoCopyChosen } from '../components/InvoiceCopyPicker';
 import { downloadInvoicePdf, InvoicePDF, printInvoiceElement } from '../components/InvoicePDF';
 import { PaymentsToReverse } from '../components/PaymentsToReverse';
@@ -136,7 +137,6 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
       if (e.key === 'Escape') {
         setPaymentModalBill(null);
         setCancelTarget(null);
-        setDeleteTarget(null);
         setSelectedBill(null);
       }
     };
@@ -825,50 +825,20 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
 
       {/* Delete Cancelled Invoice Modal */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="delete-invoice-title"
-            className="w-full max-w-md rounded-2xl border border-line bg-white p-5 shadow-2xl space-y-4"
-          >
-            <h3 id="delete-invoice-title" className="text-lg font-bold text-rose-700">
-              Delete Invoice {deleteTarget.bill_number}?
-            </h3>
-            <p className="text-sm text-graphite">
-              {partyName(deleteTarget.company_name, deleteTarget.client_name)} · {formatDate(deleteTarget.bill_date)} ·{' '}
-              {money(deleteTarget.total_amount)}
-            </p>
-            <p className="text-xs text-muted">
-              It will disappear from All Bills, reports and the customer's account, and cannot be brought back from the
-              app. The audit log keeps a record, and the number will not be used again.
-            </p>
-            {deleteTarget.is_gst && (
-              <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
-                This is a GST document. Cancelled numbers are still counted in GSTR-1 (documents issued), so save its PDF
-                and tell your accountant before deleting.
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                autoFocus
-                onClick={() => setDeleteTarget(null)}
-                className="rounded-xl border border-line px-4 py-2 text-xs font-bold"
-              >
-                Keep Invoice
-              </button>
-              <button
-                type="button"
-                disabled={deleteMutation.isPending}
-                onClick={() => deleteMutation.mutate(deleteTarget)}
-                className="rounded-xl bg-rose-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
-              >
-                {deleteMutation.isPending ? 'Deleting...' : 'Delete Invoice'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <DeleteDialog
+          title={`Delete Invoice ${deleteTarget.bill_number}?`}
+          subject={`${partyName(deleteTarget.company_name, deleteTarget.client_name)} · ${formatDate(deleteTarget.bill_date)} · ${money(deleteTarget.total_amount)}`}
+          note="It will disappear from All Bills, reports and the customer's account, and cannot be brought back from the app. The audit log keeps a record, and the number will not be used again."
+          warning={
+            deleteTarget.is_gst
+              ? 'This is a GST document. Cancelled numbers are still counted in GSTR-1 (documents issued), so save its PDF and tell your accountant before deleting.'
+              : undefined
+          }
+          noun="Invoice"
+          pending={deleteMutation.isPending}
+          onDelete={() => deleteMutation.mutate(deleteTarget)}
+          onClose={() => setDeleteTarget(null)}
+        />
       )}
 
       {/* Cancel Invoice Modal */}
