@@ -213,7 +213,8 @@ def create_challan(
     else:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Could not get a challan number. Save again.")
     take_challan_stock(db, challan, user.id)
-    # log_action commits, so the challan, its stock and the log are saved together in one go.
+    # Read before log_action commits (which saves the challan, its stock and the log together), so it is not loaded again.
+    saved = ChallanResponse.model_validate(challan)
     log_action(
         db,
         user,
@@ -222,7 +223,7 @@ def create_challan(
         challan.id,
         details=f"Created delivery challan {challan.challan_number} for {challan.consignee_name}",
     )
-    return challan
+    return saved
 
 
 @router.put("/{challan_id}", response_model=ChallanResponse)
@@ -240,10 +241,11 @@ def update_challan(
         raise _number_taken()
     if challan.stock_posted:
         take_challan_stock(db, challan, user.id, movement_type="challan_edit")
+    saved = ChallanResponse.model_validate(challan)
     log_action(
         db, user, "update", "delivery_challans", challan.id, details=f"Updated delivery challan {challan.challan_number}"
     )
-    return challan
+    return saved
 
 
 @router.post("/{challan_id}/cancel", response_model=ChallanResponse)
@@ -261,6 +263,7 @@ def cancel_challan(
         notes=f"Cancelled delivery challan {challan.challan_number}: {payload.reason}",
     )
     challan.status = "cancelled"
+    saved = ChallanResponse.model_validate(challan)
     log_action(
         db,
         user,
@@ -269,4 +272,4 @@ def cancel_challan(
         challan.id,
         details=f"Cancelled delivery challan {challan.challan_number} ({payload.reason})",
     )
-    return challan
+    return saved

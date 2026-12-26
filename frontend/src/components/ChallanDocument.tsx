@@ -1,4 +1,4 @@
-import { forwardRef, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { forwardRef, memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { DOCUMENT_FONT, loadDocumentFonts } from '../brand/documentFonts';
 import { companyLogoUri, SNB_NAME } from '../brand/SnbLogo';
@@ -38,10 +38,10 @@ const MUTED = '#666666';
 const LINE = '#bdbdbd';
 const BOX = `1.5px solid ${INK}`;
 const CELL = '1px solid #6f6f6f';
-/** Products and quantities only, never prices. HSN code and remarks appear when a line has one. */
-type Column = 'hsn_code' | 'remarks';
-const FIXED_COLUMNS_W = 41 + 80 + 70;
-const COLUMN_W: Record<Column, number> = { hsn_code: 95, remarks: 130 };
+/** Products and quantities only, never prices. The HSN code column appears when a line has one. */
+const HSN_W = 95;
+const REMARKS_W = 130;
+const FIXED_COLUMNS_W = 41 + 80 + 70 + REMARKS_W;
 
 /** Also used by the invoice. */
 export const TICK = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
@@ -143,7 +143,8 @@ function planPages(rows: number[], top: number, nextTop: number, foot: number): 
   }
 }
 
-export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(function ChallanDocument(
+/** Kept as drawn while the viewer around it changes, such as when a PDF is being made. */
+export const ChallanDocument = memo(forwardRef<HTMLDivElement, ChallanDocumentProps>(function ChallanDocument(
   { challan: c, status, organization: org, copies },
   ref,
 ) {
@@ -180,7 +181,7 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
   const buyer: Party | null = c.buyer_same === false
     ? { name: c.buyer_name, address: c.buyer_address, city: c.buyer_city, pincode: c.buyer_pincode, state: c.buyer_state, gstin: c.buyer_gstin, phone: c.buyer_phone }
     : null;
-  const columns = (['hsn_code', 'remarks'] as const).filter((key) => c.items.some((i) => i[key]));
+  const hasHsn = c.items.some((i) => i.hsn_code);
 
   const header = (compact: boolean) => (
     <div style={{ ...spaced, alignItems: 'center', borderBottom: BOX, paddingBottom: compact ? '10px' : '12px' }}>
@@ -261,15 +262,15 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
     <table style={{ width: `${BODY_W}px`, borderCollapse: 'separate', borderSpacing: 0, tableLayout: 'fixed', borderRight: BOX, borderTop: BOX, borderBottom: last && totalQty !== null ? undefined : BOX, fontSize: '10.5px' }}>
       <colgroup>
         <col style={{ width: '41px' }} />
-        <col style={{ width: `${BODY_W - FIXED_COLUMNS_W - columns.reduce((a, key) => a + COLUMN_W[key], 0)}px` }} />
-        {columns.includes('hsn_code') && <col style={{ width: `${COLUMN_W.hsn_code}px` }} />}
+        <col style={{ width: `${BODY_W - FIXED_COLUMNS_W - (hasHsn ? HSN_W : 0)}px` }} />
+        {hasHsn && <col style={{ width: `${HSN_W}px` }} />}
         <col style={{ width: '80px' }} />
         <col style={{ width: '70px' }} />
-        {columns.includes('remarks') && <col style={{ width: `${COLUMN_W.remarks}px` }} />}
+        <col style={{ width: `${REMARKS_W}px` }} />
       </colgroup>
       <thead>
         <tr>
-          {['S.NO', 'DESCRIPTION OF GOODS', ...(columns.includes('hsn_code') ? ['HSN CODE'] : []), 'QTY', 'UNIT', ...(columns.includes('remarks') ? ['REMARKS'] : [])].map((label, i) => (
+          {['S.NO', 'DESCRIPTION OF GOODS', ...(hasHsn ? ['HSN CODE'] : []), 'QTY', 'UNIT', 'REMARKS'].map((label, i) => (
             <th
               key={label}
               style={{ height: `${HEAD_H}px`, padding: 0, background: '#e3e3e3', borderLeft: i ? CELL : BOX, borderBottom: BOX, fontWeight: 600, fontSize: '9.5px', letterSpacing: '0.04em', textAlign: 'center' }}
@@ -284,21 +285,21 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
           <tr key={page.from + i} data-row="">
             <td style={{ ...centre, borderLeft: BOX }}>{page.from + i + 1}</td>
             <td style={{ ...cell, fontWeight: 500, paddingLeft: '8px' }}>{item.description}</td>
-            {columns.includes('hsn_code') && <td style={centre}>{item.hsn_code}</td>}
+            {hasHsn && <td style={centre}>{item.hsn_code}</td>}
             <td style={centre}>{item.quantity}</td>
             <td style={centre}>{item.unit}</td>
-            {columns.includes('remarks') && <td style={{ ...cell, fontSize: '9.5px' }}>{item.remarks}</td>}
+            <td style={cell}>{item.remarks}</td>
           </tr>
         ))}
         {last && totalQty !== null && (
           <tr>
             <td style={{ ...totalCell, borderLeft: BOX }} />
-            <td colSpan={columns.includes('hsn_code') ? 2 : 1} style={{ ...totalCell, textAlign: 'right', paddingRight: '14px' }}>
+            <td colSpan={hasHsn ? 2 : 1} style={{ ...totalCell, textAlign: 'right', paddingRight: '14px' }}>
               TOTAL QUANTITY
             </td>
             <td style={{ ...totalCell, textAlign: 'center' }}>{totalQty}</td>
             <td style={{ ...totalCell, textAlign: 'center' }}>{c.items[0]?.unit}</td>
-            {columns.includes('remarks') && <td style={totalCell} />}
+            <td style={totalCell} />
           </tr>
         )}
       </tbody>
@@ -400,4 +401,4 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
       </div>
     </>
   );
-});
+}));

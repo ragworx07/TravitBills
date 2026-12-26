@@ -43,7 +43,7 @@ def _set_stock(
     if not deltas:
         return
     locked = lock_products(db, deltas)
-    allow_neg = allow_negative_stock(db)
+    allow_neg = any(delta < 0 for delta in deltas.values()) and allow_negative_stock(db)
     for product_id, delta in deltas.items():
         apply_stock_movement(
             db,
