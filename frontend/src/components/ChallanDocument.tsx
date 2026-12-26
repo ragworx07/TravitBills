@@ -31,7 +31,7 @@ const FOOTNOTE_TOP = 1077;
 const HEAD_H = 34;
 const TOTAL_H = 29;
 const CONTINUED_H = 24;
-const SAFETY = 4;
+const SAFETY = 12;
 
 const INK = '#000000';
 const MUTED = '#666666';
@@ -118,18 +118,20 @@ export interface ChallanDocumentProps {
 interface PagePlan {
   from: number;
   to: number;
+  /** Empty height under the last row, so the table reaches down to the foot of the A4 page. */
+  fill: number;
 }
 
-/** Splits the item rows into pages. The last page also has to hold the totals and signatures. */
-function planPages(rows: number[], top: number, nextTop: number, foot: number): PagePlan[] {
+/** Splits the item rows into full A4 pages. The last page also has to hold the total, if any, and the signatures. */
+function planPages(rows: number[], top: number, nextTop: number, foot: number, totalH: number): PagePlan[] {
   const pages: PagePlan[] = [];
   let from = 0;
   for (;;) {
     const room = FOOTNOTE_TOP - SAFETY - (pages.length ? nextTop : top) - HEAD_H;
-    const lastRoom = room - TOTAL_H - foot;
+    const lastRoom = room - totalH - foot;
     const left = rows.slice(from).reduce((a, h) => a + h, 0);
     if (left <= lastRoom || from >= rows.length - 1) {
-      return [...pages, { from, to: rows.length }];
+      return [...pages, { from, to: rows.length, fill: Math.max(0, Math.floor(lastRoom - left)) }];
     }
     let to = from;
     let used = 0;
@@ -138,7 +140,7 @@ function planPages(rows: number[], top: number, nextTop: number, foot: number): 
       used += rows[to];
       to += 1;
     }
-    pages.push({ from, to });
+    pages.push({ from, to, fill: Math.max(0, Math.floor(room - CONTINUED_H - used)) });
     from = to;
   }
 }
@@ -151,7 +153,13 @@ export const ChallanDocument = memo(forwardRef<HTMLDivElement, ChallanDocumentPr
   const company = (org?.company_name || SNB_NAME).trim();
   const signature = isSafeRasterImageUri(org?.signature_image) ? org?.signature_image : null;
   const measurerRef = useRef<HTMLDivElement>(null);
-  const [plan, setPlan] = useState<PagePlan[]>(() => [{ from: 0, to: c.items.length }]);
+  // Nothing is drawn until it is measured, so a long challan is not drawn for every copy only to be split again.
+  const [plan, setPlan] = useState<PagePlan[]>([]);
+
+  const units = useMemo(() => new Set(c.items.map((i) => i.unit.toLowerCase())), [c.items]);
+  // Adding metres to pieces means nothing, so a quantity total needs one shared unit.
+  const totalQty = units.size === 1 ? Number(c.items.reduce((a, i) => a + i.quantity, 0).toFixed(3)) : null;
+  const totalH = totalQty === null ? 0 : TOTAL_H;
 
   useLayoutEffect(() => {
     let live = true;
@@ -160,7 +168,8 @@ export const ChallanDocument = memo(forwardRef<HTMLDivElement, ChallanDocumentPr
       if (!live || !box) return;
       const height = (part: string) => box.querySelector<HTMLElement>(`[data-part="${part}"]`)?.getBoundingClientRect().height ?? 0;
       const rows = Array.from(box.querySelectorAll('[data-row]'), (row) => row.getBoundingClientRect().height);
-      setPlan(planPages(rows, PAD_TOP + height('top'), PAD_TOP + height('next-top'), height('foot')));
+      const next = planPages(rows, PAD_TOP + height('top'), PAD_TOP + height('next-top'), height('foot'), totalH);
+      setPlan((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
     };
     measure();
     // Line breaks change once the document font is in.
@@ -168,11 +177,7 @@ export const ChallanDocument = memo(forwardRef<HTMLDivElement, ChallanDocumentPr
     return () => {
       live = false;
     };
-  }, [c, org]);
-
-  const units = useMemo(() => new Set(c.items.map((i) => i.unit.toLowerCase())), [c.items]);
-  // Adding metres to pieces means nothing, so a quantity total needs one shared unit.
-  const totalQty = units.size === 1 ? Number(c.items.reduce((a, i) => a + i.quantity, 0).toFixed(3)) : null;
+  }, [c, org, totalH]);
 
   const customer: Party = {
     name: c.consignee_name, address: c.consignee_address, city: c.consignee_city, pincode: c.consignee_pincode,
@@ -291,6 +296,13 @@ export const ChallanDocument = memo(forwardRef<HTMLDivElement, ChallanDocumentPr
             <td style={cell}>{item.remarks}</td>
           </tr>
         ))}
+        {page.fill > 0 && (
+          <tr>
+            {Array.from({ length: hasHsn ? 6 : 5 }, (_, i) => (
+              <td key={i} style={{ height: `${page.fill}px`, padding: 0, borderLeft: i ? CELL : BOX }} />
+            ))}
+          </tr>
+        )}
         {last && totalQty !== null && (
           <tr>
             <td style={{ ...totalCell, borderLeft: BOX }} />
@@ -353,7 +365,7 @@ export const ChallanDocument = memo(forwardRef<HTMLDivElement, ChallanDocumentPr
       <div ref={measurerRef} aria-hidden="true" style={{ ...base, position: 'fixed', left: '-10000px', top: 0, width: `${BODY_W}px`, visibility: 'hidden' }}>
         <div data-part="top" style={{ display: 'flow-root' }}>{top('original')}</div>
         <div data-part="next-top">{nextTop}</div>
-        {table({ from: 0, to: c.items.length }, true)}
+        {table({ from: 0, to: c.items.length, fill: 0 }, true)}
         <div data-part="foot">{foot}</div>
       </div>
 
