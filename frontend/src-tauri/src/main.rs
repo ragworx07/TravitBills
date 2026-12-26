@@ -122,6 +122,14 @@ fn spawn_backend(app: &tauri::App) -> Result<Option<Child>, String> {
         .current_dir(backend_dir)
         .env("APP_HOST", "127.0.0.1")
         .env("APP_PORT", "8000")
+        .env(
+            "GOOGLE_OAUTH_REDIRECT_URI",
+            "http://127.0.0.1:8000/api/v1/backups/google/callback",
+        )
+        .env(
+            "GOOGLE_SIGNIN_REDIRECT_URI",
+            "http://127.0.0.1:8000/api/v1/auth/google/callback",
+        )
         .env("APP_LOG_LEVEL", "info")
         .env("CORS_ORIGINS", DESKTOP_CORS_ORIGINS)
         .env("CORS_ALLOW_METHODS", "GET,POST,PUT,PATCH,DELETE,OPTIONS")
