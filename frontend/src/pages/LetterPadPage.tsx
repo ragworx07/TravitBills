@@ -13,10 +13,12 @@ import {
 } from '../components/LetterheadDocument';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
+import { useCustomers } from '../hooks/useCustomers';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { api } from '../services/api';
 import type { Customer, Letter, LetterInput } from '../types/api';
 import { hasPermission } from '../utils/access';
+import { customerContact, customerLabel, customerTitle } from '../utils/customers';
 import { getApiErrorMessage } from '../utils/errors';
 import { localDateKey } from '../utils/format';
 
@@ -142,10 +144,7 @@ export function LetterPadPage() {
   const canPrint = hasPermission(user?.role, 'bill_print') || canWrite;
 
   const { data: organization } = useQuery({ queryKey: ['org-settings'], queryFn: api.getOrganizationSettings });
-  const { data: customers = [] } = useQuery({
-    queryKey: ['customers-active'],
-    queryFn: () => api.getCustomers({ active_only: true }),
-  });
+  const customers = useCustomers();
 
   const [draft, setDraft] = useState<Draft>(() => emptyDraft());
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -249,8 +248,8 @@ export function LetterPadPage() {
     setDraft((d) => ({
       ...d,
       client_id: c.id,
-      recipient_name: c.company_name ? c.name : '',
-      recipient_company: c.company_name || c.name,
+      recipient_name: customerContact(c),
+      recipient_company: customerTitle(c),
       recipient_address: customerAddress(c),
     }));
     setDirty(true);
@@ -416,7 +415,7 @@ export function LetterPadPage() {
                 <option value="">Not a saved customer</option>
                 {customers.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.company_name ? `${c.company_name} (${c.name})` : c.name}
+                    {customerLabel(c)}
                   </option>
                 ))}
               </select>

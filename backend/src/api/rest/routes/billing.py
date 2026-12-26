@@ -131,7 +131,7 @@ def _hydrate_customer_details(db: Session, payload: BillCreate | BillUpdate) -> 
     if payload.client_id:
         client = get_or_404(db, Client, payload.client_id)
         if not client_name:
-            client_name = client.company_name or client.name
+            client_name = client.display_name
         if not company_name:
             company_name = client.company_name
         if not party_gstin:
@@ -450,7 +450,7 @@ def list_bills(
     )
     sort_col = {
         "bill_number": Bill.bill_number,
-        "client_name": Bill.client_name,
+        "client_name": Bill.party_name,
         "total_amount": Bill.total_amount,
         "status": Bill.status,
         "bill_date": Bill.bill_date,
@@ -499,7 +499,7 @@ def list_bills_paged(
     total = int(filter_query.count())
     sort_col = {
         "bill_number": Bill.bill_number,
-        "client_name": Bill.client_name,
+        "client_name": Bill.party_name,
         "total_amount": Bill.total_amount,
         "status": Bill.status,
         "bill_date": Bill.bill_date,
@@ -855,7 +855,7 @@ def record_bill_payment(
         bill_id=bp.bill_id,
         bill_number=bill.bill_number,
         client_id=bp.client_id,
-        party_name=bill.client_name,
+        party_name=bill.party_name,
         payment_date=bp.payment_date,
         amount=float(bp.amount),
         payment_mode=bp.payment_mode,
@@ -888,7 +888,7 @@ def list_bill_payments(
             bill_id=p.bill_id,
             bill_number=b.bill_number,
             client_id=p.client_id,
-            party_name=b.client_name,
+            party_name=b.party_name,
             payment_date=p.payment_date,
             amount=float(p.amount),
             payment_mode=p.payment_mode,

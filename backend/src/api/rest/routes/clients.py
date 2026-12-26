@@ -33,7 +33,8 @@ can_see_customer_money = require_any_permission(
 )
 
 
-@router.get("/", response_model=list[ClientResponse])
+# Every bill, challan and letter screen loads this list, so empty details are left out to keep it small.
+@router.get("/", response_model=list[ClientResponse], response_model_exclude_none=True)
 def list_clients(
     include_inactive: bool = False,
     db: Session = Depends(get_db),
@@ -44,7 +45,7 @@ def list_clients(
     query = db.query(Client).filter(Client.deleted_at == None)
     if not include_inactive:
         query = query.filter(Client.active == True)  # noqa: E712
-    return query.order_by(Client.name.asc(), Client.id.desc()).all()
+    return query.order_by(Client.display_name.asc(), Client.name.asc(), Client.id.desc()).all()
 
 
 @router.get("/ledger-summary", response_model=list[ClientLedgerSummaryItem])
@@ -239,20 +240,29 @@ def get_client_statement(
     )
 
 
+def _tidy_names(payload: ClientBase) -> dict:
+    data = payload.model_dump()
+    data["name"] = data["name"].strip()
+    data["company_name"] = data["company_name"].strip()
+    if not data["name"]:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Customer name is required")
+    return data
+
+
 @router.post("/", response_model=ClientResponse, status_code=status.HTTP_201_CREATED)
 def create_client(
     payload: ClientBase,
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("customer_manage")),
 ):
-    data = payload.model_dump()
-    if not data.get("company_name"):
-        data["company_name"] = data["name"]
+    data = _tidy_names(payload)
+    if not data["company_name"]:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Business / trade name is required")
     client = Client(**data)
     db.add(client)
     db.commit()
     db.refresh(client)
-    log_action(db, user, "create", "clients", client.id, details=f"Added customer {client.company_name or client.name}")
+    log_action(db, user, "create", "clients", client.id, details=f"Added customer {client.display_name}")
     return client
 
 
@@ -264,15 +274,18 @@ def update_client(
     user: User = Depends(require_permission("customer_manage")),
 ):
     client = get_or_404(db, Client, client_id)
-    data = payload.model_dump()
-    if not data.get("company_name"):
-        data["company_name"] = data["name"]
+    data = _tidy_names(payload)
+    if not data["company_name"]:
+        # Customers saved before the business name was required carry the person's name in its place.
+        # They can still be changed without one, and a real business name is never lost.
+        has_business_name = client.company_name and client.company_name != client.name
+        data["company_name"] = client.company_name if has_business_name else data["name"]
     for key, value in data.items():
         setattr(client, key, value)
     db.add(client)
     db.commit()
     db.refresh(client)
-    log_action(db, user, "update", "clients", client.id, details=f"Updated customer {client.company_name or client.name}")
+    log_action(db, user, "update", "clients", client.id, details=f"Updated customer {client.display_name}")
     return client
 
 
@@ -287,4 +300,4 @@ def delete_client(
     client.active = False
     db.add(client)
     db.commit()
-    log_action(db, user, "delete", "clients", client_id, details=f"Archived customer {client.company_name or client.name}")
+    log_action(db, user, "delete", "clients", client_id, details=f"Archived customer {client.display_name}")

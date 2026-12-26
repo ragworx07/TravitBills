@@ -12,6 +12,7 @@ import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { api } from '../services/api';
 import type { CustomerBalanceFilter, CustomerSortKey } from '../types/api';
 import { hasPermission } from '../utils/access';
+import { customerContact, customerLabel, customerTitle } from '../utils/customers';
 import { getApiErrorMessage } from '../utils/errors';
 import { formatDate } from '../utils/format';
 import { printReportDocument } from '../utils/printTable';
@@ -97,7 +98,7 @@ export function CustomersPage() {
             headers: ['Customer', 'Phone', 'GSTIN', 'Invoices', 'Last sale', 'Opening', 'Sales', 'Returns', 'Received', 'Balance'],
             alignRightCols: [3, 5, 6, 7, 8, 9],
             rows: rows.map((c) => [
-              c.name,
+              customerLabel(c),
               c.phone || '-',
               c.gst_number || '-',
               c.invoice_count,
@@ -230,14 +231,14 @@ export function CustomersPage() {
                         onClick={(e) => e.stopPropagation()}
                         className="font-bold text-graphite hover:text-clay hover:underline"
                       >
-                        {c.name}
+                        {customerTitle(c)}
                       </Link>
                       {(c.archived || !c.active) && (
                         <span className="ml-2 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
                           {c.archived ? 'Archived' : 'Inactive'}
                         </span>
                       )}
-                      {c.company_name && c.company_name !== c.name && <div className="text-[11px] text-muted">{c.company_name}</div>}
+                      {customerContact(c) && <div className="text-[11px] text-muted">{customerContact(c)}</div>}
                     </td>
                     <td className="px-3 py-2.5 text-muted">
                       <div>{c.phone || '-'}</div>

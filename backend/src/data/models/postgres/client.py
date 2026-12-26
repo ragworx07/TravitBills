@@ -1,5 +1,6 @@
 from datetime import datetime
-from sqlalchemy import Boolean, DateTime, Integer, Numeric, String, Text
+from sqlalchemy import Boolean, DateTime, Integer, Numeric, String, Text, func
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.data.clients.base_class import Base, TimestampMixin
@@ -30,6 +31,16 @@ class Client(TimestampMixin, Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
 
     projects = relationship("Project", back_populates="client")
+
+    @hybrid_property
+    def display_name(self) -> str:
+        """The business name, or the person's name for an old customer without one."""
+        return self.company_name or self.name
+
+    @display_name.inplace.expression
+    @classmethod
+    def _display_name_sql(cls):
+        return func.coalesce(func.nullif(cls.company_name, ""), cls.name)
 
     @property
     def address(self) -> str:

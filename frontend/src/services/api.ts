@@ -100,8 +100,7 @@ export const api = {
   },
 
   // Customers (backed by /clients)
-  getCustomers: async (params?: { search?: string; active_only?: boolean }) =>
-    (await http.get<Customer[]>('/clients/', { params })).data,
+  getCustomers: async () => (await http.get<Customer[]>('/clients/')).data,
   getCustomerLedgerSummary: async () =>
     (await http.get<CustomerLedgerSummaryItem[]>('/clients/ledger-summary')).data,
   getCustomerStatement: async (customerId: number) =>

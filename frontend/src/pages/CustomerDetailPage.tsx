@@ -10,6 +10,7 @@ import { Figure, ListState, money, PAGE_SIZE } from '../components/customers/sha
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 import { hasPermission } from '../utils/access';
+import { customerContact, customerTitle } from '../utils/customers';
 import { formatDate } from '../utils/format';
 
 type Tab = 'transactions' | 'items' | 'audit';
@@ -39,13 +40,13 @@ export function CustomerDetailPage() {
         <Link to="/inventory/customers" className="inline-flex items-center gap-1 text-xs font-bold text-clay hover:underline">
           <ArrowLeft className="h-3.5 w-3.5" /> All customers
         </Link>
-        <h1 className="mt-1 font-display text-2xl font-bold text-graphite sm:text-3xl">{customer?.name ?? 'Customer'}</h1>
+        <h1 className="mt-1 font-display text-2xl font-bold text-graphite sm:text-3xl">{customer ? customerTitle(customer) : 'Customer'}</h1>
         {customer && (
           <p className="text-sm text-muted">
             {customer.id === 0
               ? 'Invoices saved with only a typed name. Edit one and pick a customer to move it to that customer.'
               : [
-                  customer.company_name !== customer.name && customer.company_name,
+                  customerContact(customer),
                   customer.phone,
                   customer.city,
                   customer.gst_number && `GSTIN ${customer.gst_number}`,

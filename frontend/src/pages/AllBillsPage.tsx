@@ -22,6 +22,7 @@ import { PaymentsToReverse } from '../components/PaymentsToReverse';
 import { SectionCard } from '../components/SectionCard';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
+import { useCustomers } from '../hooks/useCustomers';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { useInvoiceCopies } from '../hooks/useInvoiceCopies';
 import { useInvoiceFormat } from '../hooks/useInvoiceFormat';
@@ -29,6 +30,7 @@ import { api } from '../services/api';
 import type { Bill } from '../types/api';
 import { hasPermission } from '../utils/access';
 import { editBillPath, editBlockedReason } from '../utils/bills';
+import { customerLabel, partyContact, partyLabel, partyName } from '../utils/customers';
 import { getApiErrorMessage } from '../utils/errors';
 import { printHtmlDocument } from '../utils/fileActions';
 import { formatDate, localDateKey } from '../utils/format';
@@ -81,10 +83,7 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
   const canPay = hasPermission(user?.role, 'bill_payment_record');
   const canCancel = hasPermission(user?.role, 'bill_cancel');
 
-  const { data: customers = [] } = useQuery({
-    queryKey: ['customers-list'],
-    queryFn: () => api.getCustomers(),
-  });
+  const customers = useCustomers();
 
   const { data: organization } = useQuery({
     queryKey: ['org-settings'],
@@ -220,7 +219,7 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
         return `<tr>
           <td><strong>${escapeHtml(bill.bill_number)}</strong></td>
           <td>${escapeHtml(formatDate(bill.bill_date))}</td>
-          <td>${escapeHtml(bill.client_name)}${bill.party_gstin ? `<div class="sub">GSTIN: ${escapeHtml(bill.party_gstin)}</div>` : ''}</td>
+          <td>${escapeHtml(partyLabel(bill.company_name, bill.client_name))}${bill.party_gstin ? `<div class="sub">GSTIN: ${escapeHtml(bill.party_gstin)}</div>` : ''}</td>
           <td>${escapeHtml(typeLabel)}</td>
           <td class="num">${escapeHtml(money(bill.subtotal))}</td>
           <td class="num">${escapeHtml(money(bill.tax_amount))}</td>
@@ -361,7 +360,7 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
             <option value="">All Customers</option>
             {customers.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name}
+                {customerLabel(c)}
               </option>
             ))}
           </select>
@@ -520,7 +519,10 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
                         <td className="px-3 py-2.5 font-bold text-graphite">{bill.bill_number}</td>
                         <td className="px-3 py-2.5 text-muted">{formatDate(bill.bill_date)}</td>
                         <td className="px-3 py-2.5">
-                          <div className="font-semibold text-graphite">{bill.client_name}</div>
+                          <div className="font-semibold text-graphite">{partyName(bill.company_name, bill.client_name)}</div>
+                          {partyContact(bill.company_name, bill.client_name) && (
+                            <div className="text-[11px] text-muted">{partyContact(bill.company_name, bill.client_name)}</div>
+                          )}
                           {bill.party_gstin && <div className="text-[11px] text-muted">GSTIN: {bill.party_gstin}</div>}
                         </td>
                         <td className="px-3 py-2.5">

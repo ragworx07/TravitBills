@@ -3,8 +3,10 @@ import { X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { useNotify } from '../../contexts/NotificationContext';
+import { CUSTOMERS_QUERY } from '../../hooks/useCustomers';
 import { api } from '../../services/api';
 import type { Customer, Product } from '../../types/api';
+import { addToCustomers, customerTitle } from '../../utils/customers';
 import { getApiErrorMessage } from '../../utils/errors';
 import { GST_STATES } from '../../utils/gstStates';
 import { btnOutline, btnPrimary, Field, inputCls } from './ui';
@@ -27,8 +29,8 @@ function Modal({ title, onClose, children, footer }: { title: string; onClose: (
 }
 
 const EMPTY_CUSTOMER = {
-  name: '',
   company_name: '',
+  name: '',
   phone: '',
   email: '',
   gst_number: '',
@@ -56,8 +58,8 @@ export function NewCustomerModal({
     mutationFn: () => {
       const state = GST_STATES.find((s) => s.name === form.state);
       return api.createCustomer({
+        company_name: form.company_name.trim(),
         name: form.name.trim(),
-        company_name: form.company_name.trim() || undefined,
         phone: form.phone.trim(),
         email: form.email.trim() || undefined,
         gst_number: form.gst_number.trim().toUpperCase() || undefined,
@@ -70,9 +72,9 @@ export function NewCustomerModal({
       });
     },
     onSuccess: (created) => {
-      notify.success(`Customer "${created.name}" created and selected.`);
-      void queryClient.invalidateQueries({ queryKey: ['customers-active'] });
-      void queryClient.invalidateQueries({ queryKey: ['customers-list'] });
+      notify.success(`Customer "${customerTitle(created)}" created and selected.`);
+      // Added to the loaded list, so the whole list is not loaded again for one new customer.
+      queryClient.setQueryData<Customer[]>(CUSTOMERS_QUERY, (list) => list && addToCustomers(list, created));
       onCreated(created);
     },
     onError: (err) => notify.error(getApiErrorMessage(err, 'Failed to create customer')),
@@ -90,7 +92,7 @@ export function NewCustomerModal({
           <button
             type="button"
             className={btnPrimary}
-            disabled={mutation.isPending || !form.name.trim() || !form.phone.trim()}
+            disabled={mutation.isPending || !form.company_name.trim() || !form.name.trim() || !form.phone.trim()}
             onClick={() => mutation.mutate()}
           >
             {mutation.isPending ? 'Saving...' : 'Create & select'}
@@ -98,14 +100,22 @@ export function NewCustomerModal({
         </>
       }
     >
+      <Field label="Business / trade name" htmlFor="nc-company" required>
+        <input
+          id="nc-company"
+          autoFocus
+          required
+          maxLength={150}
+          className={inputCls}
+          value={form.company_name}
+          onChange={(e) => set({ company_name: e.target.value })}
+        />
+      </Field>
       <Field label="Customer name" htmlFor="nc-name" required>
-        <input id="nc-name" autoFocus className={inputCls} value={form.name} onChange={(e) => set({ name: e.target.value })} />
+        <input id="nc-name" required maxLength={120} className={inputCls} value={form.name} onChange={(e) => set({ name: e.target.value })} />
       </Field>
       <Field label="Mobile" htmlFor="nc-phone" required>
         <input id="nc-phone" className={inputCls} value={form.phone} onChange={(e) => set({ phone: e.target.value })} />
-      </Field>
-      <Field label="Business / trade name" htmlFor="nc-company">
-        <input id="nc-company" className={inputCls} value={form.company_name} onChange={(e) => set({ company_name: e.target.value })} />
       </Field>
       <Field label="GSTIN" htmlFor="nc-gstin">
         <input

@@ -6,6 +6,7 @@ import { SectionCard } from '../components/SectionCard';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 import { hasPermission } from '../utils/access';
+import { customerLabel, partyLabel } from '../utils/customers';
 import { downloadBlob } from '../utils/fileActions';
 import { formatDate, localDateKey } from '../utils/format';
 import { printReportDocument } from '../utils/printTable';
@@ -117,11 +118,11 @@ export function ReportsPage() {
         return {
           headers: ['Invoice #', 'Date', 'Customer', 'Type', 'Taxable', 'Tax', 'Total', 'Paid', 'Balance', 'Status'],
           rows: bills
-            .filter((b) => match(b.bill_number, b.client_name, b.status))
+            .filter((b) => match(b.bill_number, b.company_name, b.client_name, b.status))
             .map((b) => [
               b.bill_number,
               formatDate(b.bill_date),
-              b.client_name,
+              partyLabel(b.company_name, b.client_name),
               b.is_gst ? 'GST' : 'Non-GST',
               money(b.subtotal),
               money(b.tax_amount),
@@ -189,9 +190,9 @@ export function ReportsPage() {
         return {
           headers: ['Customer', 'Phone', 'GSTIN', 'Invoices', 'Billed', 'Received', 'Outstanding'],
           rows: customers
-            .filter((c) => match(c.name, c.phone, c.gst_number))
+            .filter((c) => match(c.company_name, c.name, c.phone, c.gst_number))
             .map((c) => [
-              c.name,
+              customerLabel(c),
               c.phone,
               c.gst_number || '-',
               c.invoice_count,

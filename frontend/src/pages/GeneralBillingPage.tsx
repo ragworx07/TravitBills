@@ -28,6 +28,7 @@ import { NewCustomerModal, NewProductModal } from '../components/billing/QuickCr
 import { btnOutline, btnPrimary, Card, Field, inputCls, readOnlyCls } from '../components/billing/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
+import { useCustomers } from '../hooks/useCustomers';
 import { useInvoiceCopies } from '../hooks/useInvoiceCopies';
 import { useInvoiceFormat } from '../hooks/useInvoiceFormat';
 import { api } from '../services/api';
@@ -37,6 +38,7 @@ import { bankAccounts } from '../utils/bankAccounts';
 import { editBillPath, editBlockedReason } from '../utils/bills';
 import { joinTransport, splitTransport } from '../utils/transport';
 import { customerStreet } from '../utils/challans';
+import { customerContact, customerLabel, customerTitle, findCustomers, partyLabel } from '../utils/customers';
 import { getApiErrorMessage } from '../utils/errors';
 import { addDaysToDateKey, formatDate, localDateKey } from '../utils/format';
 import { findGstState, GST_STATES, sameState } from '../utils/gstStates';
@@ -454,10 +456,7 @@ export function GeneralBillingPage({
 
   const { data: generalSettings } = useQuery({ queryKey: ['general-settings'], queryFn: api.getGeneralSettings });
   const { data: organization } = useQuery({ queryKey: ['org-settings'], queryFn: api.getOrganizationSettings });
-  const { data: customers = [] } = useQuery({
-    queryKey: ['customers-active'],
-    queryFn: () => api.getCustomers({ active_only: true }),
-  });
+  const customers = useCustomers();
   const { data: products = [] } = useQuery({
     queryKey: ['products-active'],
     queryFn: () => api.getProducts({ active_only: true }),
@@ -659,14 +658,10 @@ export function GeneralBillingPage({
   const balanceDue = r2(Math.max(0, totals.total - received));
 
   const filteredCustomers = useMemo(() => {
-    const q = customerSearch.trim().toLowerCase();
-    if (!q || selectedCustomer?.name === customerSearch) return customers.slice(0, 12);
-    return customers
-      .filter((c) =>
-        [c.name, c.company_name, c.phone, c.gst_number].some((v) => (v || '').toLowerCase().includes(q)),
-      )
-      .slice(0, 15);
-  }, [customers, customerSearch, selectedCustomer]);
+    if (!customerOpen) return [];
+    const picked = selectedCustomer !== null && customerLabel(selectedCustomer) === customerSearch;
+    return findCustomers(customers, picked ? '' : customerSearch, 15);
+  }, [customerOpen, customers, customerSearch, selectedCustomer]);
 
   const placeOptions = useMemo(() => {
     const listed = GST_STATES.map((s) => ({ value: s.name, label: `${s.code} – ${s.name}` }));
@@ -686,7 +681,7 @@ export function GeneralBillingPage({
 
   function selectCustomer(customer: Customer) {
     setSelectedCustomer(customer);
-    setCustomerSearch(customer.name);
+    setCustomerSearch(customerLabel(customer));
     setCustomerOpen(false);
     if (customer.state) applyPlace(customer.state);
     if (customer.payment_terms_days > 0) setTerms(String(customer.payment_terms_days));
@@ -938,7 +933,7 @@ export function GeneralBillingPage({
       active: true,
       created_at: bill.created_at,
     } as Customer);
-    setCustomerSearch(bill.client_name);
+    setCustomerSearch(partyLabel(bill.company_name, bill.client_name));
     setBillDate(bill.bill_date);
     const hasDueDate = Boolean(bill.due_date && bill.due_date !== bill.bill_date);
     setTerms(hasDueDate ? 'custom' : '');
@@ -1004,7 +999,7 @@ export function GeneralBillingPage({
     setSourceQuotation(null);
     setEditingBill(null);
     setSelectedCustomer(customer);
-    setCustomerSearch(customer.name);
+    setCustomerSearch(customerLabel(customer));
     setBillDate(asQuotation ? p.bill_date : localDateKey());
     setTerms(asQuotation && p.due_date ? 'custom' : '');
     setDueDate(asQuotation && p.due_date ? p.due_date : '');
@@ -1121,7 +1116,7 @@ export function GeneralBillingPage({
     setPlaceOfSupply(s.placeOfSupply);
     setSupplyType(s.supplyType);
     setSelectedCustomer(s.customer);
-    setCustomerSearch(s.customer?.name || '');
+    setCustomerSearch(s.customer ? customerLabel(s.customer) : '');
     setLines(s.lines);
     setInvoiceDiscount(s.invoiceDiscount);
     setDiscountInput(s.invoiceDiscount ? String(s.invoiceDiscount) : '');
@@ -1199,7 +1194,7 @@ export function GeneralBillingPage({
     editingBill,
   ]);
 
-  const summaryCustomer = selectedCustomer?.company_name || selectedCustomer?.name || '';
+  const summaryCustomer = selectedCustomer ? customerTitle(selectedCustomer) : '';
   const summaryKind: BillingTabSummary['kind'] = isQuotation ? 'quotation' : docType === 'gst_tax_invoice' ? 'gst' : 'non_gst';
   useEffect(() => {
     onSummary?.({
@@ -1564,7 +1559,7 @@ export function GeneralBillingPage({
   const fillerRows = Math.max(0, MIN_GRID_ROWS - lines.length - 1);
   const colCount = isGst ? 12 : 9;
   const heldLabel = held
-    ? `${held.customer?.name || 'No customer'} · ${held.lines.length} ${held.lines.length === 1 ? 'item' : 'items'} · held ${new Date(held.savedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`
+    ? `${held.customer ? customerLabel(held.customer) : 'No customer'} · ${held.lines.length} ${held.lines.length === 1 ? 'item' : 'items'} · held ${new Date(held.savedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`
     : '';
 
   const form = (
@@ -1762,7 +1757,7 @@ export function GeneralBillingPage({
         }
       >
         <div className={`grid grid-cols-1 gap-x-4 gap-y-3 p-4 sm:grid-cols-2 ${livePreview ? '2xl:grid-cols-6' : 'lg:grid-cols-6'}`}>
-          <Field label="Customer name" hint="F2" htmlFor={`billing-customer${idSfx}`} required className="relative sm:col-span-2">
+          <Field label="Customer" hint="F2" htmlFor={`billing-customer${idSfx}`} required className="relative sm:col-span-2">
             <div className="flex gap-1.5">
               <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
@@ -1776,7 +1771,7 @@ export function GeneralBillingPage({
                   onChange={(e) => {
                     setCustomerSearch(e.target.value);
                     setCustomerOpen(true);
-                    if (selectedCustomer && e.target.value !== selectedCustomer.name) setSelectedCustomer(null);
+                    if (selectedCustomer && e.target.value !== customerLabel(selectedCustomer)) setSelectedCustomer(null);
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && filteredCustomers[0]) {
@@ -1785,7 +1780,7 @@ export function GeneralBillingPage({
                       itemInputRef.current?.focus();
                     }
                   }}
-                  placeholder="Search by name, mobile or GSTIN"
+                  placeholder="Search by business, customer, mobile or GSTIN"
                   className={`${inputCls} pl-8 ${selectedCustomer ? 'pr-8 font-semibold' : ''}`}
                 />
                 {selectedCustomer && (
@@ -1799,7 +1794,7 @@ export function GeneralBillingPage({
                   </button>
                 )}
                 {customerOpen && (
-                  <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-[4px] border border-[#DDE3EC] bg-white py-1 shadow-xl">
+                  <div className="absolute left-0 top-full z-30 mt-1 max-h-64 w-full min-w-[min(20rem,80vw)] overflow-y-auto rounded-[4px] border border-[#DDE3EC] bg-white py-1 shadow-xl">
                     {filteredCustomers.length === 0 ? (
                       <p className="px-3 py-2.5 text-[12px] text-[#64748B]">
                         No customer matches.{canManageCustomer && ' Use + to add one.'}
@@ -1813,10 +1808,9 @@ export function GeneralBillingPage({
                           className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-[12.5px] hover:bg-[#EEF0F5]"
                         >
                           <span className="min-w-0">
-                            <span className="block truncate font-semibold text-[#0F172A]">{c.name}</span>
+                            <span className="block truncate font-semibold text-[#0F172A]">{customerTitle(c)}</span>
                             <span className="block truncate text-[11px] text-[#64748B]">
-                              {c.phone}
-                              {c.gst_number ? ` · ${c.gst_number}` : ''}
+                              {[customerContact(c), c.phone, c.gst_number].filter(Boolean).join(' · ')}
                             </span>
                           </span>
                           {c.state && <span className="shrink-0 text-[11px] text-[#64748B]">{c.state}</span>}

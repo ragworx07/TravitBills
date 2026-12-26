@@ -10,10 +10,12 @@ import { ChallanViewer } from '../components/ChallanViewer';
 import { WorkspaceLoader } from '../components/WorkspaceLoader';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
+import { useCustomers } from '../hooks/useCustomers';
 import { api } from '../services/api';
 import type { Challan, ChallanInput, ChallanItemInput, ChallanReason, Customer, Product, User } from '../types/api';
 import { hasPermission } from '../utils/access';
 import { canEditChallan, CHALLAN_REASONS, challanQuantities, customerStreet, STOCK_QUERIES } from '../utils/challans';
+import { customerTitle } from '../utils/customers';
 import { getApiErrorMessage } from '../utils/errors';
 import { localDateKey } from '../utils/format';
 import { findGstState, GST_STATES, sameState } from '../utils/gstStates';
@@ -87,7 +89,7 @@ function ChallanEditor({ saved }: { saved?: Challan }) {
 
   // The same cached lists as the invoice screen, so moving between them loads nothing twice.
   const { data: organization } = useQuery({ queryKey: ['org-settings'], queryFn: api.getOrganizationSettings });
-  const { data: customers = [] } = useQuery({ queryKey: ['customers-active'], queryFn: () => api.getCustomers({ active_only: true }) });
+  const customers = useCustomers();
   const { data: products = [] } = useQuery({ queryKey: ['products-active'], queryFn: () => api.getProducts({ active_only: true }) });
   const { data: next } = useQuery({
     queryKey: ['challans', 'next-number'],
@@ -148,7 +150,7 @@ function ChallanEditor({ saved }: { saved?: Challan }) {
   function pickCustomer(c: Customer, party: Party) {
     patch({
       [party === 'buyer' ? 'buyer_client_id' : 'client_id']: c.id,
-      [`${party}_name`]: (c.company_name || c.name).slice(0, 150),
+      [`${party}_name`]: customerTitle(c).slice(0, 150),
       [`${party}_address`]: customerStreet(c),
       [`${party}_city`]: c.city || '',
       [`${party}_pincode`]: c.pincode || '',

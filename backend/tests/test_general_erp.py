@@ -214,7 +214,7 @@ def test_end_to_end_inventory_purchase_billing_finance_and_backup(erp_ctx):
     tag = uuid.uuid4().hex[:6]
     cust_res = c.post(
         "/api/v1/clients/",
-        json={"name": f"Acme Retail {tag}", "phone": "9876543210", "state": "Tamil Nadu", "gst_number": "33ABCDE1234F1Z5"},
+        json={"name": f"Acme Retail {tag}", "company_name": f"Acme Retail {tag}", "phone": "9876543210", "state": "Tamil Nadu", "gst_number": "33ABCDE1234F1Z5"},
         headers=adm_h,
     )
     assert cust_res.status_code == 201, cust_res.text

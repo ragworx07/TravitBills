@@ -6,6 +6,7 @@ import { useNotify } from '../../contexts/NotificationContext';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { api } from '../../services/api';
 import type { CustomerOverviewItem, CustomerTransaction, CustomerTransactionFilter } from '../../types/api';
+import { customerLabel } from '../../utils/customers';
 import { getApiErrorMessage } from '../../utils/errors';
 import { formatDate } from '../../utils/format';
 import { printReportDocument } from '../../utils/printTable';
@@ -108,7 +109,7 @@ export function CustomerTransactions({ customer }: { customer: CustomerOverviewI
       const all = await loadAll((n) => api.getCustomerTransactions(customer.id, { ...filters, page: n, page_size: PRINT_PAGE_SIZE }));
       const period = dateFrom || dateTo ? `${dateFrom ? formatDate(dateFrom) : 'Start'} to ${dateTo ? formatDate(dateTo) : 'today'}` : 'All dates';
       await printReportDocument({
-        title: `Transactions: ${customer.name}`,
+        title: `Transactions: ${customerLabel(customer)}`,
         subtitle: [period, FILTERS.find(([value]) => value === kind)?.[1], filters.search && `Search: ${filters.search}`].filter(Boolean).join(' · '),
         kpis: [
           { label: 'Opening balance', value: money(customer.opening_balance) },
