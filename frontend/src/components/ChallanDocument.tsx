@@ -40,7 +40,7 @@ const MUTED = '#666666';
 const LINE = '#bdbdbd';
 const BOX = `1.5px solid ${INK}`;
 const CELL = '1px solid #6f6f6f';
-/** Products and quantities only: prices are kept with the challan for its invoice, but never printed. */
+/** Products and quantities only, never prices. */
 const COLUMNS = [41, 330, 85, 70, 62, 100];
 
 export const TICK = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
@@ -256,7 +256,7 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
           {party(customer)}
         </div>
         <div style={rightBox}>
-          <div style={boxTitle}>BUYER (BILL TO)</div>
+          <div style={boxTitle}>BUYER</div>
           {party(buyer)}
         </div>
       </div>

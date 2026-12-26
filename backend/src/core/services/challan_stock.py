@@ -1,8 +1,4 @@
-"""Stock taken out by delivery challans.
-
-An open challan holds its goods out of stock. An invoice made from it takes the stock over, so the
-goods are never deducted twice. A challan made from an invoice holds nothing: the invoice already did.
-"""
+"""Stock taken out by delivery challans. An open challan holds its goods out of stock; cancelling it puts them back."""
 
 from datetime import date
 from decimal import Decimal
@@ -27,7 +23,6 @@ def _set_stock(
     notes: str,
     user_id: int,
     movement_date: date | None = None,
-    goods_already_left: bool = False,
 ) -> None:
     """Posts only the difference per product, so saving a challan again without new quantities moves nothing."""
     # This session does not flush by itself, and locking a product reads it again from the database. So stock
@@ -46,18 +41,15 @@ def _set_stock(
     deltas = {product_id: delta for product_id, delta in deltas.items() if delta}
     if not deltas:
         return
-    rates = {item["product_id"]: item["rate"] for item in challan.document["items"] if item.get("product_id")}
     locked = lock_products(db, deltas)
-    allow_neg = goods_already_left or allow_negative_stock(db)
+    allow_neg = allow_negative_stock(db)
     for product_id, delta in deltas.items():
-        if goods_already_left and product_id not in locked:
-            continue  # The product was deleted since, so there is no stock left to keep.
         apply_stock_movement(
             db,
             product_id=product_id,
             movement_type=movement_type,
             quantity_change=delta,
-            unit_cost=rates.get(product_id, 0),
+            unit_cost=(locked[product_id].purchase_price or 0) if product_id in locked else 0,
             movement_date=movement_date or challan.challan_date,
             reference_type=REFERENCE,
             reference_id=challan.id,
@@ -71,14 +63,7 @@ def _set_stock(
     db.flush()
 
 
-def take_challan_stock(
-    db: Session,
-    challan: DeliveryChallan,
-    user_id: int,
-    *,
-    movement_type: str = "challan",
-    goods_already_left: bool = False,
-) -> None:
+def take_challan_stock(db: Session, challan: DeliveryChallan, user_id: int, *, movement_type: str = "challan") -> None:
     """Takes the goods on the challan out of stock, or corrects what it took before."""
     wanted: dict[int, Decimal] = {}
     for item in challan.document["items"]:
@@ -91,14 +76,11 @@ def take_challan_stock(
         movement_type=movement_type,
         notes=f"Delivery challan · {challan.consignee_name}",
         user_id=user_id,
-        goods_already_left=goods_already_left,
     )
     challan.stock_posted = True
 
 
-def release_challan_stock(
-    db: Session, challan: DeliveryChallan, user_id: int, *, movement_type: str, notes: str, movement_date: date | None = None
-) -> None:
+def release_challan_stock(db: Session, challan: DeliveryChallan, user_id: int, *, notes: str) -> None:
     """Puts back whatever the challan took. Does nothing for one that never took any."""
     if not challan.stock_posted:
         return
@@ -106,9 +88,9 @@ def release_challan_stock(
         db,
         challan,
         {},
-        movement_type=movement_type,
+        movement_type="challan_cancel",
         notes=notes,
         user_id=user_id,
-        movement_date=movement_date or date.today(),
+        movement_date=date.today(),
     )
     challan.stock_posted = False

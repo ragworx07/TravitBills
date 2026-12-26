@@ -24,10 +24,9 @@ class DeliveryChallan(TimestampMixin, Base):
     consignee_name: Mapped[str] = mapped_column(String(150), nullable=False)
     reason: Mapped[str] = mapped_column(String(30), nullable=False)
     total_amount: Mapped[float] = mapped_column(Numeric(12, 2), default=0, nullable=False)
-    # open -> invoiced (an invoice was made from it) or cancelled.
-    # with_invoice: made from an invoice, so its goods are already billed.
+    # open or cancelled. Older challans that went with an invoice keep "invoiced" or "with_invoice".
     status: Mapped[str] = mapped_column(String(20), default="open", nullable=False, index=True)
-    # The invoice that bills these goods, whichever of the two was made first.
+    # Only on those older challans; nothing sets it any more.
     converted_bill_id: Mapped[int | None] = mapped_column(
         ForeignKey("bills.id", ondelete="SET NULL"), nullable=True, index=True
     )

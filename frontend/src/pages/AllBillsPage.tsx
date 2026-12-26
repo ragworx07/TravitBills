@@ -29,7 +29,6 @@ import { api } from '../services/api';
 import type { Bill } from '../types/api';
 import { hasPermission } from '../utils/access';
 import { editBillPath, editBlockedReason } from '../utils/bills';
-import { canMakeChallan, challanFromBillPath } from '../utils/challans';
 import { getApiErrorMessage } from '../utils/errors';
 import { printHtmlDocument } from '../utils/fileActions';
 import { formatDate, localDateKey } from '../utils/format';
@@ -176,13 +175,6 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
     mutationFn: () => api.cancelBill(cancelTarget!.id, cancelReason.trim()),
     onSuccess: (updated) => {
       notify.success(`Invoice ${updated.bill_number} cancelled and stock reversed.`);
-      if (updated.linked_challans?.length) {
-        notify.warning(
-          `Delivery challan ${updated.linked_challans.join(', ')} is open again and keeps its goods out of stock. If the goods came back, cancel the challan too.`,
-        );
-        void queryClient.invalidateQueries({ queryKey: ['challans'] });
-        void queryClient.invalidateQueries({ queryKey: ['challan'] });
-      }
       setCancelTarget(null);
       setCancelReason('');
       if (selectedBill?.id === updated.id) setSelectedBill(updated);
@@ -572,17 +564,6 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
                                 <Pencil className="h-4 w-4" />
                               </button>
                             )}
-                            {canCreate && canMakeChallan(bill) && (
-                              <button
-                                type="button"
-                                onClick={() => navigate(challanFromBillPath(bill.id))}
-                                className="rounded-lg p-1.5 text-graphite hover:bg-sand/60"
-                                title="Make delivery challan"
-                                aria-label={`Make delivery challan from ${bill.bill_number}`}
-                              >
-                                <Truck className="h-4 w-4" />
-                              </button>
-                            )}
                             {canPay && bill.status !== 'cancelled' && Number(bill.balance_amount) > 0 && (
                               <button
                                 type="button"
@@ -684,15 +665,6 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
                     className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-bold text-graphite hover:bg-sand/40"
                   >
                     <Pencil className="h-3.5 w-3.5" /> Edit
-                  </button>
-                )}
-                {canCreate && canMakeChallan(selectedBill) && (
-                  <button
-                    type="button"
-                    onClick={() => navigate(challanFromBillPath(selectedBill.id))}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-bold text-graphite hover:bg-sand/40"
-                  >
-                    <Truck className="h-3.5 w-3.5" /> Make delivery challan
                   </button>
                 )}
                 <button

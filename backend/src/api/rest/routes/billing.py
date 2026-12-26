@@ -22,7 +22,6 @@ from src.core.services.bill_editing import (
     move_payments_to_customer,
 )
 from src.core.services.calculation_service import calculate_document_totals, q2, to_decimal
-from src.core.services.challan_billing import lock_challans_of_bill, mark_challan_invoiced, reopen_challans
 from src.core.services.inventory_service import (
     allow_negative_stock,
     apply_stock_movement,
@@ -33,7 +32,6 @@ from src.data.clients.session import get_db
 from src.data.models.postgres.bill import Bill, BillItem
 from src.data.models.postgres.bill_payment import BillPayment
 from src.data.models.postgres.client import Client
-from src.data.models.postgres.delivery_challan import DeliveryChallan
 from src.data.models.postgres.material_master import MaterialMaster
 from src.data.models.postgres.quotation import Quotation
 from src.data.models.postgres.system_setting import SystemSetting
@@ -584,8 +582,6 @@ def create_bill(
     )
     db.add(bill)
     db.flush()
-    if payload.source_challan_id:
-        mark_challan_invoiced(db, payload.source_challan_id, bill, user.id)
 
     allow_neg = allow_negative_stock(db)
     locked = lock_products(db, (line.product_id for line in calc.lines if line.product_id))
@@ -655,16 +651,6 @@ def get_bill(
         raise HTTPException(status_code=404, detail="Invoice not found")
     res = _build_bill_response(bill)
     res.revision = bill_revision(bill)
-    res.linked_challans = [
-        number
-        for (number,) in db.query(DeliveryChallan.challan_number)
-        .filter(
-            DeliveryChallan.converted_bill_id == bill.id,
-            DeliveryChallan.status != "cancelled",
-            DeliveryChallan.deleted_at.is_(None),
-        )
-        .order_by(DeliveryChallan.id)
-    ]
     return res
 
 
@@ -780,8 +766,6 @@ def cancel_bill(
             ),
         )
 
-    # Locked before any product, in the same order as saving a challan, so the two cannot wait on each other.
-    challans = lock_challans_of_bill(db, bill.id)
     if bill.stock_posted:
         reverse_stock_movements_for_reference(
             db,
@@ -793,8 +777,6 @@ def cancel_bill(
             created_by_id=user.id,
         )
 
-    reopen_challans(db, challans, user.id)
-    reopened = [challan.challan_number for challan in challans]
     bill.cancelled_at = datetime.utcnow()
     bill.cancel_reason = payload.reason
     bill.status = "cancelled"
@@ -809,9 +791,7 @@ def cancel_bill(
         bill.id,
         details=f"Cancelled invoice {bill.bill_number} ({payload.reason})",
     )
-    res = _build_bill_response(bill)
-    res.linked_challans = reopened
-    return res
+    return _build_bill_response(bill)
 
 
 @router.post("/bills/{bill_id}/record-payment", response_model=BillPaymentResponse)

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ChevronRight, Eye, Plus, Save, Truck } from 'lucide-react';
+import { ChevronRight, Eye, Plus, Save } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 
 import { NewCustomerModal } from '../components/billing/QuickCreateModals';
 import { btnOutline, btnPrimary, Card, Field, inputCls } from '../components/billing/ui';
@@ -11,9 +11,9 @@ import { WorkspaceLoader } from '../components/WorkspaceLoader';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
 import { api } from '../services/api';
-import type { Challan, ChallanDraft, ChallanInput, ChallanItemInput, ChallanReason, Customer, Product, User } from '../types/api';
+import type { Challan, ChallanInput, ChallanItemInput, ChallanReason, Customer, Product, User } from '../types/api';
 import { hasPermission } from '../utils/access';
-import { calculateChallan, canEditChallan, CHALLAN_REASONS, challanQuantities, customerStreet, rupees, STOCK_QUERIES } from '../utils/challans';
+import { canEditChallan, CHALLAN_REASONS, challanQuantities, customerStreet, STOCK_QUERIES } from '../utils/challans';
 import { getApiErrorMessage } from '../utils/errors';
 import { localDateKey } from '../utils/format';
 import { findGstState, GST_STATES, sameState } from '../utils/gstStates';
@@ -30,7 +30,6 @@ type Form = Record<TextKey, string> & {
   buyer_same: boolean;
   buyer_client_id: number | null;
   reason: ChallanReason;
-  charge_gst: boolean;
   lines: ChallanLine[];
 };
 
@@ -38,9 +37,6 @@ type Party = 'consignee' | 'buyer';
 
 let lineKey = 0;
 const withKey = (item: ChallanItemInput): ChallanLine => ({ ...item, key: (lineKey += 1) });
-
-/** GST is printed when the goods are, or may become, a supply to the consignee. */
-const chargesGst = (reason: ChallanReason) => reason === 'sale' || reason === 'supply_on_approval';
 
 /** Whoever makes the challan usually hands the goods over, so their name is filled in. */
 function blankForm(staff?: User | null): Form {
@@ -50,7 +46,7 @@ function blankForm(staff?: User | null): Form {
     buyer_same: true, buyer_client_id: null, buyer_name: '', buyer_address: '', buyer_city: '', buyer_pincode: '', buyer_state: '', buyer_gstin: '', buyer_phone: '',
     staff_name: staff?.name || '', staff_phone: staff?.phone || '',
     reason_other: '', transport_mode: '', vehicle_number: '', transporter_name: '', lr_number: '', eway_bill_no: '', removal_at: '', remarks: '',
-    client_id: null, reason: 'sale', charge_gst: true, lines: [],
+    client_id: null, reason: 'sale', lines: [],
   };
 }
 
@@ -64,34 +60,14 @@ function formFrom(entry: ChallanInput): Form {
   return form;
 }
 
-function savedEntry({ document }: Challan): ChallanInput {
-  return { ...document, items: document.items.map(({ amount: _amount, ...item }) => item) };
-}
-
 export function ChallanEditorPage() {
   const id = Number(useParams().challanId) || 0;
-  const [params] = useSearchParams();
-  const billId = id ? 0 : Number(params.get('bill')) || 0;
   const { data, error } = useQuery({
     queryKey: ['challan', id],
     queryFn: () => api.getChallan(id),
     enabled: id > 0,
     refetchOnMount: true,
   });
-  const { data: source, error: sourceError } = useQuery({
-    queryKey: ['challans', 'from-bill', billId],
-    queryFn: () => api.getChallanDraftFromBill(billId),
-    enabled: billId > 0,
-    // Always read again: the invoice, or the challans already made from it, may have changed.
-    gcTime: 0,
-    staleTime: 0,
-    refetchOnMount: true,
-  });
-  if (billId) {
-    if (sourceError) return <p role="alert" className="text-[13px] text-[#DC2626]">{getApiErrorMessage(sourceError, 'Could not open the invoice')}</p>;
-    if (!source) return <WorkspaceLoader label="Copying the invoice" />;
-    return <ChallanEditor key={`bill-${billId}`} source={source} />;
-  }
   if (!id) return <ChallanEditor />;
   if (error) return <p role="alert" className="text-[13px] text-[#DC2626]">{getApiErrorMessage(error, 'Could not open the challan')}</p>;
   if (!data) return <WorkspaceLoader label="Opening the challan" />;
@@ -101,7 +77,7 @@ export function ChallanEditorPage() {
   return <ChallanEditor key={data.id} saved={data} />;
 }
 
-function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDraft }) {
+function ChallanEditor({ saved }: { saved?: Challan }) {
   const { user } = useAuth();
   const notify = useNotify();
   const navigate = useNavigate();
@@ -111,7 +87,6 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
 
   // The same cached lists as the invoice screen, so moving between them loads nothing twice.
   const { data: organization } = useQuery({ queryKey: ['org-settings'], queryFn: api.getOrganizationSettings });
-  const { data: generalSettings } = useQuery({ queryKey: ['general-settings'], queryFn: api.getGeneralSettings });
   const { data: customers = [] } = useQuery({ queryKey: ['customers-active'], queryFn: () => api.getCustomers({ active_only: true }) });
   const { data: products = [] } = useQuery({ queryKey: ['products-active'], queryFn: () => api.getProducts({ active_only: true }) });
   const { data: next } = useQuery({
@@ -121,16 +96,8 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
     refetchOnMount: true,
   });
 
-  const [form, setForm] = useState<Form>(() => {
-    if (saved) return formFrom(savedEntry(saved));
-    // The goods leave today, whatever the date on the invoice.
-    const blank = blankForm(user);
-    return source
-      ? { ...formFrom(source.draft), challan_date: localDateKey(), staff_name: blank.staff_name, staff_phone: blank.staff_phone }
-      : blank;
-  });
+  const [form, setForm] = useState<Form>(() => (saved ? formFrom(saved.document) : blankForm(user)));
   const [dirty, setDirty] = useState(false);
-  const [gstChosen, setGstChosen] = useState(Boolean(saved || source));
   const [customerModal, setCustomerModal] = useState<Party | null>(null);
   const [itemQuery, setItemQuery] = useState('');
   const [itemOpen, setItemOpen] = useState(false);
@@ -147,25 +114,21 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
   );
   const removeLine = useCallback((key: number) => patch((f) => ({ lines: f.lines.filter((l) => l.key !== key) })), [patch]);
 
-  // A challan that goes with an invoice keeps the invoice's kind of GST, even when the goods go to another state.
-  const billedSupply = source?.draft.supply_type ?? (saved?.status === 'with_invoice' ? saved.document.supply_type : null);
-  // Goods sent to one party for another are supplied where the buyer is.
-  const supplyState = (!form.buyer_same && form.buyer_state) || form.consignee_state;
-  const interState = billedSupply ? billedSupply === 'inter_state' : Boolean(supplyState && organization?.state && !sameState(supplyState, organization.state));
   const entry = useMemo<ChallanInput>(() => {
     const { lines, ...fields } = form;
     return {
       ...fields,
       order_date: form.order_date || null,
       removal_at: form.removal_at || null,
-      supply_type: interState ? 'inter_state' : 'intra_state',
+      // Challans have no prices. Older ones do, and keep theirs unseen when they are changed.
+      charge_gst: saved?.document.charge_gst,
+      supply_type: saved?.document.supply_type,
       items: lines.map(({ key: _key, ...item }) => item),
     };
-  }, [form, interState]);
-  const totals = useMemo(() => calculateChallan(entry), [entry]);
+  }, [form, saved]);
 
-  // Goods copied from an invoice, and challans from before stock was tracked, leave stock alone.
-  const movesStock = saved ? saved.stock_posted : !source;
+  // Challans from before stock was tracked leave stock alone.
+  const movesStock = saved ? saved.stock_posted : true;
   const available = useMemo(() => {
     const held = saved?.stock_posted ? challanQuantities(saved.document.items) : {};
     return new Map(
@@ -204,8 +167,6 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
       hsn_code: product?.hsn_code || '',
       unit: product?.unit || 'pcs',
       quantity: 1,
-      rate: Number(product?.selling_price || 0),
-      tax_rate: Number(product?.tax_rate ?? generalSettings?.default_tax_rate ?? 18),
       remarks: '',
     });
     patch((f) => ({ lines: [...f.lines, line] }));
@@ -224,10 +185,6 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
     addLine(products.find((p) => [p.barcode, p.sku, p.name].some((v) => v?.toLowerCase() === q)) ?? productMatches[0]);
   }
 
-  function setReason(reason: ChallanReason) {
-    patch({ reason, ...(gstChosen ? {} : { charge_gst: chargesGst(reason) }) });
-  }
-
   function problem() {
     if (!form.consignee_name.trim()) return 'Enter the consignee name.';
     if (!form.buyer_same && !form.buyer_name.trim()) return 'Enter the buyer name, or tick that the buyer is the same.';
@@ -240,7 +197,7 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
   }
 
   const save = useMutation({
-    mutationFn: () => (saved ? api.updateChallan(saved.id, entry) : api.createChallan({ ...entry, source_bill_id: source?.bill_id })),
+    mutationFn: () => (saved ? api.updateChallan(saved.id, entry) : api.createChallan(entry)),
     onSuccess: (challan) => {
       notify.success(`${saved ? 'Updated' : 'Saved'} delivery challan ${challan.challan_number}.`);
       queryClient.setQueryData(['challan', challan.id], challan);
@@ -325,7 +282,7 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
           <button
             type="button"
             className={btnOutline}
-            onClick={() => (!dirty || window.confirm('Leave without saving this challan?')) && navigate(source ? '/billing/all-bills' : '/billing/challans')}
+            onClick={() => (!dirty || window.confirm('Leave without saving this challan?')) && navigate('/billing/challans')}
           >
             Back
           </button>
@@ -340,30 +297,9 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
         </div>
       </div>
 
-      {source && (
-        <div className="space-y-1 rounded-[4px] border border-[#A7E3C4] bg-[#ECFDF3] px-3 py-2 text-[12px] text-[#166534]">
-          <p className="flex items-center gap-2">
-            <Truck className="h-3.5 w-3.5 shrink-0" />
-            <span>
-              Copied from invoice <b>{source.bill_number}</b>. The invoice already reduced stock, so this challan does not reduce it again.
-            </span>
-          </p>
-          {source.services_left_out.length > 0 && <p className="pl-[22px]">Left out because they are services: {source.services_left_out.join(', ')}.</p>}
-        </div>
-      )}
-      {source && source.existing_challans.length > 0 && (
-        <p role="status" className="flex items-center gap-2 rounded-[4px] border border-[#F2C94C] bg-[#FFF8E1] px-3 py-2 text-[12px] text-[#7A5600]">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-          <span>
-            This invoice already has {source.existing_challans.length === 1 ? 'challan' : 'challans'} <b>{source.existing_challans.join(', ')}</b>. If you are
-            sending the goods in parts, keep only what goes out now.
-          </span>
-        </p>
-      )}
-
-      {movesStock && <p className="text-[12px] text-[#64748B]">Saving reduces the stock of the products below. It is not counted as a sale until you make an invoice from it.</p>}
+      {movesStock && <p className="text-[12px] text-[#64748B]">Saving reduces the stock of the products below.</p>}
       {saved && !saved.stock_posted && saved.status === 'open' && (
-        <p className="text-[12px] text-[#7A5600]">This challan was saved before challans reduced stock, so changing it leaves stock alone. Its invoice will reduce it.</p>
+        <p className="text-[12px] text-[#7A5600]">This challan was saved before challans reduced stock, so changing it leaves stock alone.</p>
       )}
 
       <Card title="Challan details">
@@ -380,7 +316,7 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
       </Card>
 
       <Card
-        title="Buyer (bill to)"
+        title="Buyer"
         aside={
           <label className="flex items-center gap-1.5 text-[12px] font-medium text-[#334155]">
             <input
@@ -405,7 +341,7 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
           <div role="radiogroup" aria-label="Reason for transport" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-[#0F172A] sm:col-span-2 lg:col-span-6">
             {CHALLAN_REASONS.map(([key, label]) => (
               <label key={key} className="flex items-center gap-1.5">
-                <input type="radio" name="dc-reason" checked={form.reason === key} onChange={() => setReason(key)} className="h-4 w-4 accent-[#0F2147]" />
+                <input type="radio" name="dc-reason" checked={form.reason === key} onChange={() => patch({ reason: key })} className="h-4 w-4 accent-[#0F2147]" />
                 {label}
               </label>
             ))}
@@ -435,23 +371,7 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
         </div>
       </Card>
 
-      <Card
-        title="Goods"
-        aside={
-          <label className="flex items-center gap-1.5 text-[12px] font-medium text-[#334155]">
-            <input
-              type="checkbox"
-              checked={form.charge_gst}
-              onChange={(e) => {
-                setGstChosen(true);
-                patch({ charge_gst: e.target.checked });
-              }}
-              className="h-3.5 w-3.5 accent-[#0F2147]"
-            />
-            Show GST {form.charge_gst && (interState ? '(IGST)' : '(CGST + SGST)')}
-          </label>
-        }
-      >
+      <Card title="Goods">
         <div className="relative flex gap-2 p-4 pb-3">
           <div className="relative min-w-0 max-w-xl flex-1">
             <input
@@ -484,8 +404,7 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
                   >
                     <span className="min-w-0 truncate font-semibold text-[#0F172A]">{p.name}</span>
                     <span className="shrink-0 text-[11px] text-[#64748B]">
-                      ₹{rupees(p.selling_price)}
-                      {p.item_type !== 'service' && ` · Stock ${p.current_stock} ${p.unit}`}
+                      {p.item_type === 'service' ? 'Service' : `Stock ${p.current_stock} ${p.unit}`}
                     </span>
                   </button>
                 ))}
@@ -498,7 +417,7 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
         </div>
 
         <div className="overflow-x-auto border-t border-[#E7EBF1]">
-          <table className="w-full min-w-[980px] border-collapse text-[12.5px]">
+          <table className="w-full min-w-[720px] border-collapse text-[12.5px]">
             <thead>
               <tr className="bg-[#F3F5F9] text-left text-[11.5px] font-semibold text-[#334155]">
                 <th className={`${th} w-10 pl-4`}>S.No</th>
@@ -506,9 +425,6 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
                 <th className={`${th} w-28`}>HSN code</th>
                 <th className={`${th} w-24 text-right`}>Qty</th>
                 <th className={`${th} w-20`}>Unit</th>
-                <th className={`${th} w-28 text-right`}>Rate (₹)</th>
-                {form.charge_gst && <th className={`${th} w-20 text-right`}>GST %</th>}
-                <th className={`${th} w-28 text-right`}>Value (₹)</th>
                 <th className={`${th} w-40`}>Remarks</th>
                 <th className={`${th} w-10`} aria-label="Remove" />
               </tr>
@@ -516,7 +432,7 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
             <tbody>
               {form.lines.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="px-4 py-8 text-center text-[#64748B]">
+                  <td colSpan={7} className="px-4 py-8 text-center text-[#64748B]">
                     No goods added yet.
                   </td>
                 </tr>
@@ -528,8 +444,6 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
                     key={line.key}
                     line={line}
                     index={i}
-                    amount={totals.items[i].amount}
-                    chargeGst={form.charge_gst}
                     stock={stock}
                     short={stock !== null && needed[line.product_id!] > stock}
                     onChange={patchLine}
@@ -541,7 +455,7 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
           </table>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 p-4 md:grid-cols-[1fr_280px]">
+        <div className="p-4">
           <Field label="Remarks" htmlFor="dc-remarks">
             <textarea
               id="dc-remarks"
@@ -552,24 +466,6 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
               className={`${inputCls} h-auto py-2`}
             />
           </Field>
-          <dl className="space-y-1 text-[12.5px] text-[#334155]">
-            {(form.charge_gst
-              ? [
-                  ['Taxable value', totals.taxable_amount],
-                  ...(interState ? [['IGST', totals.igst_amount]] : [['CGST', totals.cgst_amount], ['SGST', totals.sgst_amount]]),
-                ]
-              : []
-            ).map(([label, value]) => (
-              <div key={label} className="flex justify-between">
-                <dt>{label}</dt>
-                <dd className="tabular-nums">₹{rupees(Number(value))}</dd>
-              </div>
-            ))}
-            <div className="flex justify-between border-t border-[#0F2147] pt-1.5 text-[15px] font-bold text-[#0F172A]">
-              <dt>Total value</dt>
-              <dd className="tabular-nums">₹{rupees(totals.total_amount)}</dd>
-            </div>
-          </dl>
         </div>
       </Card>
 
@@ -591,7 +487,7 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
           }}
         />
       )}
-      {previewing && <ChallanViewer challan={totals} canPrint={false} onClose={() => setPreviewing(false)} />}
+      {previewing && <ChallanViewer challan={{ ...entry, challan_number: entry.challan_number || '' }} canPrint={false} onClose={() => setPreviewing(false)} />}
     </div>
   );
 }

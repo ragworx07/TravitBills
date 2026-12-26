@@ -289,7 +289,6 @@ export function StockManagementPage() {
               <option value="challan">Delivery Challan (-)</option>
               <option value="challan_edit">Challan Edited (+/-)</option>
               <option value="challan_cancel">Challan Cancelled (+)</option>
-              <option value="challan_billed">Challan Moved to Invoice (+)</option>
             </select>
             <button
               type="button"

@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRightLeft, Ban, ChevronLeft, ChevronRight, Eye, Pencil, Plus, Search, Truck } from 'lucide-react';
+import { Ban, ChevronLeft, ChevronRight, Eye, Pencil, Plus, Search, Truck } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
@@ -11,7 +11,7 @@ import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { api } from '../services/api';
 import type { ChallanListItem, ChallanStatus } from '../types/api';
 import { hasPermission } from '../utils/access';
-import { canEditChallan, canInvoiceChallan, CHALLAN_STATUS_LABEL, challanReasonLabel, rupees, STOCK_QUERIES } from '../utils/challans';
+import { canEditChallan, CHALLAN_STATUS_LABEL, challanReasonLabel, STOCK_QUERIES } from '../utils/challans';
 import { getApiErrorMessage } from '../utils/errors';
 import { formatDate } from '../utils/format';
 
@@ -86,8 +86,7 @@ export function DeliveryChallansPage() {
             <Truck className="h-5 w-5 text-[#0F2147]" /> Delivery challans
           </h1>
           <p className="mt-0.5 text-[12px] text-[#64748B]">
-            For goods given without an invoice. Saving a challan reduces stock but is not counted as a sale until you make an
-            invoice. To make a challan from an invoice, open All Bills.
+            A receipt for goods given out. Saving a challan reduces the stock of its products. Challans are separate from invoices and sales.
           </p>
         </div>
         {canCreate && (
@@ -95,20 +94,6 @@ export function DeliveryChallansPage() {
             <Plus className="h-4 w-4" /> New challan
           </button>
         )}
-      </div>
-
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {(
-          [
-            ['Open challans', String(data?.open_count ?? '–')],
-            ['Value of goods on open challans', data ? `₹${rupees(data.open_value)}` : '–'],
-          ] as const
-        ).map(([label, value]) => (
-          <div key={label} className="rounded-[6px] border border-[#DDE3EC] bg-white px-4 py-3">
-            <p className="text-[11.5px] text-[#64748B]">{label}</p>
-            <p className="mt-0.5 text-[18px] font-bold tabular-nums text-[#0F172A]">{value}</p>
-          </div>
-        ))}
       </div>
 
       <Card
@@ -125,7 +110,7 @@ export function DeliveryChallansPage() {
                   setSearch(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Challan, invoice, customer or order no."
+                placeholder="Challan, customer or order no."
                 className={`${inputCls} h-8 w-72 pl-8`}
               />
             </div>
@@ -139,7 +124,7 @@ export function DeliveryChallansPage() {
               className={`${inputCls} h-8 !w-36`}
             >
               <option value="all">All statuses</option>
-              {(Object.keys(CHALLAN_STATUS_LABEL) as ChallanStatus[]).map((s) => (
+              {(['open', 'cancelled'] as const).map((s) => (
                 <option key={s} value={s}>
                   {CHALLAN_STATUS_LABEL[s]}
                 </option>
@@ -149,14 +134,13 @@ export function DeliveryChallansPage() {
         }
       >
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[920px] border-collapse text-[12.5px]">
+          <table className="w-full min-w-[760px] border-collapse text-[12.5px]">
             <thead>
               <tr className="bg-[#F3F5F9] text-left text-[11.5px] font-semibold text-[#334155]">
                 <th className={`${th} pl-4`}>Challan no.</th>
                 <th className={th}>Date</th>
                 <th className={th}>Customer</th>
                 <th className={th}>Reason</th>
-                <th className={`${th} text-right`}>Value</th>
                 <th className={th}>Status</th>
                 <th className={`${th} pr-4 text-right`}>Actions</th>
               </tr>
@@ -164,7 +148,7 @@ export function DeliveryChallansPage() {
             <tbody>
               {challans.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-[#64748B]">
+                  <td colSpan={6} className="px-4 py-10 text-center text-[#64748B]">
                     {isLoading ? (
                       'Loading delivery challans...'
                     ) : isError ? (
@@ -191,17 +175,15 @@ export function DeliveryChallansPage() {
                       {c.order_ref_no && <span className="block text-[11px] text-[#64748B]">Order {c.order_ref_no}</span>}
                     </td>
                     <td className={td}>{challanReasonLabel(c.reason)}</td>
-                    <td className={`${td} text-right font-semibold tabular-nums`}>₹{rupees(c.total_amount)}</td>
                     <td className={td}>
                       <span className={`rounded-[3px] border px-1.5 py-0.5 text-[10.5px] font-bold ${STATUS_STYLE[c.status]}`}>
                         {CHALLAN_STATUS_LABEL[c.status]}
                       </span>
                       {c.status === 'open' && !c.stock_posted && (
-                        <span className="mt-0.5 block text-[11px] text-[#7A5600]" title="Saved before challans reduced stock. Its invoice will reduce it.">
+                        <span className="mt-0.5 block text-[11px] text-[#7A5600]" title="Saved before challans reduced stock.">
                           Stock not reduced
                         </span>
                       )}
-                      {c.converted_bill_number && <span className="mt-0.5 block text-[11px] text-[#64748B]">{c.converted_bill_number}</span>}
                     </td>
                     <td className={`${td} pr-4`}>
                       <div className="flex justify-end gap-1.5">
@@ -213,11 +195,6 @@ export function DeliveryChallansPage() {
                             <button type="button" className={`${btnOutline} h-8 px-2.5`} onClick={() => navigate(`/billing/challans/${c.id}/edit`)}>
                               <Pencil className="h-3.5 w-3.5" /> Edit
                             </button>
-                            {canInvoiceChallan(c) && (
-                              <button type="button" className={`${btnPrimary} h-8 px-2.5`} onClick={() => navigate(`/billing?challan=${c.id}`)}>
-                                <ArrowRightLeft className="h-3.5 w-3.5" /> Make invoice
-                              </button>
-                            )}
                             <button
                               type="button"
                               className="rounded p-1.5 text-[#94A3B8] hover:bg-rose-50 hover:text-[#DC2626] disabled:opacity-50"

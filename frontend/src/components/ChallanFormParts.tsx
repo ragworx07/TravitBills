@@ -2,10 +2,7 @@ import { Trash2, UserPlus } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 
 import type { ChallanItemInput, Customer } from '../types/api';
-import { rupees } from '../utils/challans';
 import { btnOutline, Field, inputCls } from './billing/ui';
-
-const GST_RATES = [0, 0.25, 3, 5, 12, 18, 28];
 
 export const smallInputCls = `${inputCls} h-8 px-2 text-[12.5px]`;
 export const challanCell = 'border-b border-[#EEF1F5] px-1.5 py-1';
@@ -92,8 +89,6 @@ export type ChallanLine = ChallanItemInput & { key: number };
 export const ChallanLineRow = memo(function ChallanLineRow({
   line,
   index,
-  amount,
-  chargeGst,
   stock,
   short,
   onChange,
@@ -101,8 +96,6 @@ export const ChallanLineRow = memo(function ChallanLineRow({
 }: {
   line: ChallanLine;
   index: number;
-  amount: number;
-  chargeGst: boolean;
   /** What this challan can take, or null when the line does not touch stock. */
   stock: number | null;
   short: boolean;
@@ -118,18 +111,6 @@ export const ChallanLineRow = memo(function ChallanLineRow({
       className={smallInputCls}
     />
   );
-  const number = (key: 'quantity' | 'rate', label: string) => (
-    <input
-      aria-label={`Line ${index + 1} ${label}`}
-      type="number"
-      min="0"
-      step={key === 'rate' ? '0.01' : 'any'}
-      value={line[key]}
-      onFocus={(e) => e.target.select()}
-      onChange={(e) => onChange(line.key, { [key]: Math.max(0, Number(e.target.value)) })}
-      className={`${smallInputCls} text-right tabular-nums`}
-    />
-  );
   return (
     <tr>
       <td className={`${challanCell} pl-4 text-[#64748B]`}>{index + 1}</td>
@@ -142,28 +123,19 @@ export const ChallanLineRow = memo(function ChallanLineRow({
         )}
       </td>
       <td className={challanCell}>{field('hsn_code', 'HSN code', 12)}</td>
-      <td className={challanCell}>{number('quantity', 'quantity')}</td>
+      <td className={challanCell}>
+        <input
+          aria-label={`Line ${index + 1} quantity`}
+          type="number"
+          min="0"
+          step="any"
+          value={line.quantity}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => onChange(line.key, { quantity: Math.max(0, Number(e.target.value)) })}
+          className={`${smallInputCls} text-right tabular-nums`}
+        />
+      </td>
       <td className={challanCell}>{field('unit', 'unit', 12)}</td>
-      <td className={challanCell}>{number('rate', 'rate')}</td>
-      {chargeGst && (
-        <td className={challanCell}>
-          <select
-            aria-label={`Line ${index + 1} GST rate`}
-            value={line.tax_rate}
-            onChange={(e) => onChange(line.key, { tax_rate: Number(e.target.value) })}
-            className={smallInputCls}
-          >
-            {[...new Set([...GST_RATES, line.tax_rate])]
-              .sort((a, b) => a - b)
-              .map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-          </select>
-        </td>
-      )}
-      <td className={`${challanCell} px-2 text-right font-semibold tabular-nums`}>{rupees(amount)}</td>
       <td className={challanCell}>{field('remarks', 'remarks', 100)}</td>
       <td className={`${challanCell} text-center`}>
         <button

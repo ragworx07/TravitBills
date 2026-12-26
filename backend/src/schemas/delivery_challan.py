@@ -46,7 +46,7 @@ class ChallanInput(BaseModel):
     consignee_state: str | None = Field(default=None, max_length=80)
     consignee_gstin: str | None = Field(default=None, max_length=30)
     consignee_phone: str | None = Field(default=None, max_length=30)
-    # The buyer (bill to), when the goods go to someone else. An invoice made from the challan bills them.
+    # The buyer, when the goods go to someone else.
     buyer_same: bool = True
     buyer_client_id: int | None = None
     buyer_name: str | None = Field(default=None, max_length=150)
@@ -98,8 +98,9 @@ class ChallanInput(BaseModel):
 
 
 class ChallanCreate(ChallanInput):
-    # Set when the challan is made from a saved invoice, which already bills these goods.
-    source_bill_id: int | None = None
+    # Only sent by app versions from before challans were separate from invoices. Refused, because the
+    # invoice has already reduced this stock.
+    source_bill_id: None = None
 
 
 class ChallanItem(ChallanItemInput):
@@ -107,7 +108,7 @@ class ChallanItem(ChallanItemInput):
 
 
 class ChallanDocument(ChallanInput):
-    """The saved challan with its calculated tax."""
+    """The saved challan. Prices and tax are only set on challans from before they were left out."""
 
     items: list[ChallanItem]
     taxable_amount: float
@@ -127,8 +128,6 @@ class ChallanListItem(ORMModel):
     total_amount: float
     status: str
     stock_posted: bool = False
-    converted_bill_id: int | None = None
-    converted_bill_number: str | None = None
 
 
 class ChallanResponse(ChallanListItem):
@@ -143,19 +142,6 @@ class PagedChallansResponse(BaseModel):
     page_size: int
     # Across all challans, whatever the filters.
     open_count: int
-    open_value: float
-
-
-class ChallanDraftResponse(BaseModel):
-    """An invoice turned into a challan entry, not saved yet."""
-
-    bill_id: int
-    bill_number: str
-    draft: ChallanInput
-    # Challans that already cover this invoice.
-    existing_challans: list[str]
-    # Services on the invoice; they are not goods, so the draft leaves them out.
-    services_left_out: list[str]
 
 
 class NextChallanNumberResponse(BaseModel):

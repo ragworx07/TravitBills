@@ -104,8 +104,8 @@ class BillCreate(BillBase):
     initial_paid_amount: Money = 0
     # Set when the invoice is created from a quotation; marks that quotation as converted.
     source_quotation_id: int | None = None
-    # Set when the invoice bills the goods of a delivery challan; marks that challan as invoiced.
-    source_challan_id: int | None = None
+    # Only sent by app versions from before challans were separate from invoices.
+    source_challan_id: None = None
     items: list[BillItemBase] = Field(min_length=1)
 
 
@@ -205,7 +205,6 @@ class BillResponse(ORMModel):
     items: list[BillItemResponse] = Field(default_factory=list)
     # Filled in only when one invoice is opened or saved, not in lists.
     revision: str | None = None
-    linked_challans: list[str] = Field(default_factory=list)
 
 
 class PagedBillsResponse(BaseModel):
