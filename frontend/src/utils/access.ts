@@ -19,6 +19,7 @@ export type PermissionKey =
   | 'bill_create'
   | 'bill_edit'
   | 'bill_cancel'
+  | 'bill_delete'
   | 'bill_price_override'
   | 'bill_discount_apply'
   | 'bill_print'
@@ -85,6 +86,7 @@ export const permissionDefinitions: PermissionDefinition[] = [
   { key: 'bill_discount_apply', label: 'Apply Discounts', description: 'Apply line-item and invoice-level discounts.', category: 'Billing & Customers', module: 'Sales Invoices' },
   { key: 'bill_print', label: 'Print & Export Invoices', description: 'Print GST Tax Invoice / Non-GST Receipt.', category: 'Billing & Customers', module: 'Sales Invoices' },
   { key: 'bill_cancel', label: 'Cancel Invoices', description: 'Cancel an invoice and reverse stock movements.', category: 'Billing & Customers', module: 'Sales Invoices' },
+  { key: 'bill_delete', label: 'Delete Cancelled Invoices', description: 'Remove a cancelled invoice from the lists. Its history and number are kept.', category: 'Billing & Customers', module: 'Sales Invoices' },
   { key: 'bill_payment_record', label: 'Record Customer Payments', description: 'Record collections against open sales bills.', category: 'Billing & Customers', module: 'Customers' },
   { key: 'customer_manage', label: 'Add & Edit Customers', description: 'Create and update customer records inline or in ledger.', category: 'Billing & Customers', module: 'Customers' },
   { key: 'customer_delete', label: 'Delete Customers', description: 'Archive/remove customer records.', category: 'Billing & Customers', module: 'Customers' },

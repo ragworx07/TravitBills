@@ -260,3 +260,54 @@ def test_history_says_what_changed(ctx):
     assert len(rows) == 1, "an edit that changes nothing is not logged"
     for part in ("Phase One → New Name", "₹100.00 → ₹185.00", "Loose item qty 1 → 2", "rate ₹100.00 → ₹90.00", "added Extra × 1", "Due date"):
         assert part in rows[0].details
+
+
+def test_only_a_cancelled_invoice_can_be_deleted_and_it_leaves_a_trace(ctx):
+    http, hdrs = ctx["client"], ctx["admin_hdrs"]
+    product = _product(ctx, opening_stock=10)
+    before = ctx["stock"](product)
+    customer = _customer(ctx, "Delete Check")
+    bill = _bill(ctx, client_id=customer.id, items=[_line(product_id=product, quantity=2)]).json()
+    url = f"{BILLS}/{bill['id']}"
+
+    refused = http.delete(url, headers=hdrs)
+    assert refused.status_code == 400 and "Cancel it first" in refused.json()["detail"]
+    assert http.post(f"{url}/cancel", json={"reason": "Wrong party"}, headers=hdrs).status_code == 200
+    assert http.delete(url, headers=hdrs).status_code == 204
+    assert ctx["stock"](product) == before, "stock came back once, on cancelling"
+
+    # Gone from every list.
+    assert http.get(url, headers=hdrs).status_code == 404
+    assert http.delete(url, headers=hdrs).status_code == 404
+    search = {"search": bill["bill_number"]}
+    assert http.get(f"{BILLS}/paged", params=search, headers=hdrs).json()["total"] == 0
+    assert http.get(BILLS, params=search, headers=hdrs).json() == []
+    entries = http.get(f"/api/v1/clients/{customer.id}/transactions", headers=hdrs)
+    assert entries.status_code == 200 and entries.json()["total"] == 0
+
+    # Still on record: the row, who deleted it, and its number.
+    ctx["db"].expire_all()
+    assert ctx["db"].get(Bill, bill["id"]).deleted_at is not None
+    log = ctx["db"].query(AuditLog).filter_by(table_name="bills", record_id=bill["id"], action="delete").one()
+    for part in (bill["bill_number"], "Delete Check", "Wrong party"):
+        assert part in log.details
+    reused = _bill(ctx, bill_number=bill["bill_number"])
+    assert reused.status_code == 400 and "deleted" in reused.json()["detail"]
+    assert _bill(ctx).json()["bill_number"] != bill["bill_number"]
+
+
+def test_deleting_needs_its_own_permission(ctx, staff):  # noqa: F811
+    bill = _bill(ctx).json()
+    url = f"{BILLS}/{bill['id']}"
+    assert ctx["client"].post(f"{url}/cancel", json={"reason": "x"}, headers=ctx["admin_hdrs"]).status_code == 200
+    assert ctx["client"].delete(url, headers=staff("client_manager", ["tab_all_bills", "bill_cancel"])[1]).status_code == 403
+    assert ctx["client"].delete(url, headers=staff("client_manager", ["tab_all_bills", "bill_delete"])[1]).status_code == 204
+
+
+def test_invoice_with_a_payment_left_on_it_cannot_be_deleted(ctx):
+    bill = _bill(ctx, initial_paid_amount=40).json()
+    row = ctx["db"].get(Bill, bill["id"])
+    row.cancelled_at, row.status = row.created_at, "cancelled"
+    ctx["db"].commit()
+    refused = ctx["client"].delete(f"{BILLS}/{bill['id']}", headers=ctx["admin_hdrs"])
+    assert refused.status_code == 400 and "payment" in refused.json()["detail"].lower()

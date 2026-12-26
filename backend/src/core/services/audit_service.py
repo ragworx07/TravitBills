@@ -33,6 +33,7 @@ PERMISSION_LABELS = {
     "bill_create": "Create Sales Invoices",
     "bill_edit": "Edit Sales Invoices",
     "bill_cancel": "Cancel Sales Invoices",
+    "bill_delete": "Delete Cancelled Invoices",
     "bill_price_override": "Override Selling Price on Bill",
     "bill_discount_apply": "Apply Bill Discounts",
     "bill_print": "Print Invoices",

@@ -107,10 +107,14 @@ def _resolve_bill_number(db: Session, requested: str | None, doc_type: str, excl
         return custom
     if exclude_id is not None:
         state = "cancelled invoice" if used_by.cancelled_at is not None else "invoice"
+        if used_by.deleted_at is not None:
+            state = "deleted invoice"
         detail = (
             f"Number {custom} is already used on the {state} for {used_by.client_name} dated "
             f"{used_by.bill_date:%d-%m-%Y}. Choose another number."
         )
+    elif used_by.deleted_at is not None:
+        detail = f"Invoice number {custom} was used on an invoice that is now deleted. Choose another number."
     else:
         detail = (
             f"Invoice number {custom} is already in use. If you just pressed Save, look for it under All Bills "
@@ -799,6 +803,39 @@ def cancel_bill(
         details=f"Cancelled invoice {bill.bill_number} ({payload.reason})",
     )
     return _build_bill_response(bill)
+
+
+@router.delete("/bills/{bill_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_cancelled_bill(
+    bill_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("bill_delete")),
+):
+    """Take a cancelled invoice off every list. The row stays in the database, so its number is never reused."""
+    bill = db.query(Bill).filter(Bill.id == bill_id).with_for_update().first()
+    if not bill or bill.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if bill.cancelled_at is None:
+        raise HTTPException(status_code=400, detail="Only a cancelled invoice can be deleted. Cancel it first.")
+    has_payment = (
+        db.query(BillPayment.id).filter(BillPayment.bill_id == bill.id, BillPayment.deleted_at.is_(None)).first()
+    )
+    if has_payment:
+        raise HTTPException(status_code=400, detail="A payment is still recorded on this invoice, so it cannot be deleted.")
+
+    bill.deleted_at = datetime.utcnow()
+    # log_action commits, so the invoice is never deleted without its history entry.
+    log_action(
+        db,
+        user,
+        "delete",
+        "bills",
+        bill.id,
+        details=(
+            f"Deleted cancelled invoice {bill.bill_number} · {bill.party_name} · {bill.bill_date:%d-%m-%Y} · "
+            f"₹{to_decimal(bill.total_amount):,.2f} · cancelled because: {bill.cancel_reason or 'no reason given'}"
+        ),
+    )
 
 
 @router.post("/bills/{bill_id}/record-payment", response_model=BillPaymentResponse)

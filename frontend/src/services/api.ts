@@ -160,6 +160,9 @@ export const api = {
     (await http.put<Bill>(`/billing/bills/${billId}`, payload)).data,
   cancelBill: async (billId: number, reason: string) =>
     (await http.post<Bill>(`/billing/bills/${billId}/cancel`, { reason })).data,
+  deleteCancelledBill: async (billId: number) => {
+    await http.delete(`/billing/bills/${billId}`);
+  },
   recordBillPayment: async (billId: number, payload: BillRecordPaymentInput) =>
     (await http.post<Bill>(`/billing/bills/${billId}/record-payment`, payload)).data,
   getBillPayments: async (billId?: number) =>
