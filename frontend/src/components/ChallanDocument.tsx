@@ -3,9 +3,8 @@ import { forwardRef, useLayoutEffect, useMemo, useRef, useState, type CSSPropert
 import { DOCUMENT_FONT, loadDocumentFonts } from '../brand/documentFonts';
 import { companyLogoUri, SNB_NAME } from '../brand/SnbLogo';
 import type { ChallanDocumentData, ChallanStatus, OrganizationSettings } from '../types/api';
-import { CHALLAN_REASONS, rupees } from '../utils/challans';
+import { CHALLAN_REASONS } from '../utils/challans';
 import { findGstState } from '../utils/gstStates';
-import { amountToIndianRupeesWords } from '../utils/numberToWords';
 import { isSafeRasterImageUri } from '../utils/sanitize';
 
 /**
@@ -41,7 +40,8 @@ const MUTED = '#666666';
 const LINE = '#bdbdbd';
 const BOX = `1.5px solid ${INK}`;
 const CELL = '1px solid #6f6f6f';
-const COLUMNS = [41, 251, 68, 55, 48, 72, 87, 66];
+/** Products and quantities only: prices are kept with the challan for its invoice, but never printed. */
+const COLUMNS = [41, 330, 85, 70, 62, 100];
 
 export const TICK = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 10 10"><path d="M1.6 5.3 4 7.8 8.5 2.3" fill="none" stroke="#000" stroke-width="1.7"/></svg>',
@@ -296,7 +296,7 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
       </colgroup>
       <thead>
         <tr>
-          {['S.NO', 'DESCRIPTION OF GOODS', 'HSN CODE', 'QTY', 'UNIT', 'RATE (₹)', 'VALUE (₹)', 'REMARKS'].map((label, i) => (
+          {['S.NO', 'DESCRIPTION OF GOODS', 'HSN CODE', 'QTY', 'UNIT', 'REMARKS'].map((label, i) => (
             <th
               key={label}
               style={{ height: `${HEAD_H}px`, padding: 0, background: '#e3e3e3', borderLeft: i ? CELL : BOX, borderBottom: BOX, fontWeight: 600, fontSize: '9.5px', letterSpacing: '0.04em', textAlign: 'center' }}
@@ -314,8 +314,6 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
             <td style={centre}>{item.hsn_code}</td>
             <td style={right}>{item.quantity}</td>
             <td style={centre}>{item.unit}</td>
-            <td style={right}>{rupees(item.rate)}</td>
-            <td style={right}>{rupees(item.amount)}</td>
             <td style={{ ...cell, fontSize: '9.5px' }}>{item.remarks}</td>
           </tr>
         ))}
@@ -334,24 +332,12 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
             </td>
             <td style={{ ...totalCell, textAlign: 'right' }}>{totalQty}</td>
             <td style={totalCell} />
-            <td colSpan={2} style={{ ...totalCell, textAlign: 'right' }}>{rupees(c.taxable_amount)}</td>
             <td style={totalCell} />
           </tr>
         )}
       </tbody>
     </table>
   );
-
-  const taxLine = (label: string, value: number | null) => (
-    <div key={label} style={{ ...spaced, alignItems: 'flex-end', height: '18px' }}>
-      <span style={{ fontWeight: 600 }}>{label}</span>
-      <span style={{ width: '136px', height: '17px', borderBottom: `1px solid ${LINE}`, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-        {value === null ? '' : rupees(value)}
-      </span>
-    </div>
-  );
-  // Tax that does not apply stays blank, as on the printed template.
-  const taxOrBlank = (value: number) => (c.charge_gst && value > 0 ? value : null);
 
   const signBox: CSSProperties = { width: '232px', border: `1px solid ${INK}`, padding: '7px 10px 4px' };
   const signSpace: CSSProperties = { textAlign: 'center', color: MUTED, marginTop: '32px', borderTop: `1px solid ${INK}`, paddingTop: '1px' };
@@ -364,30 +350,9 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
 
   const foot = (
     <div style={{ paddingTop: '8px' }}>
-      <div style={{ ...spaced, gap: '30px' }}>
-        <div style={{ width: '393px' }}>
-          <div style={{ fontWeight: 600 }}>Total Value in Words:</div>
-          <div style={{ minHeight: '18px', borderBottom: `1px solid ${MUTED}`, fontSize: '10.5px' }}>
-            Rupees {amountToIndianRupeesWords(c.total_amount)}
-          </div>
-          <div style={{ display: 'flex', alignItems: 'flex-end', marginTop: '10px' }}>
-            <span style={{ fontWeight: 600, marginRight: '5px', alignSelf: 'flex-start' }}>Remarks:</span>
-            <span style={{ flex: '1 1 0', minWidth: 0, minHeight: '18px', borderBottom: `1px solid ${MUTED}`, fontSize: '10.5px', overflowWrap: 'anywhere' }}>{c.remarks}</span>
-          </div>
-          <div style={{ height: '22px', borderBottom: `1px solid ${LINE}` }} />
-        </div>
-        <div style={{ width: '257px' }}>
-          <div style={{ color: MUTED, fontSize: '10.5px', letterSpacing: '0.08em', marginBottom: '2px' }}>TAX DETAILS (IF APPLICABLE)</div>
-          {taxLine('Taxable Value', c.charge_gst ? c.taxable_amount : null)}
-          {taxLine('CGST', taxOrBlank(c.cgst_amount))}
-          {taxLine('SGST', taxOrBlank(c.sgst_amount))}
-          {taxLine('IGST', taxOrBlank(c.igst_amount))}
-          <div style={{ borderTop: BOX, margin: '4px 0 0 -7px' }} />
-          <div style={{ ...spaced, alignItems: 'flex-end', height: '21px', fontWeight: 800 }}>
-            <span>TOTAL VALUE</span>
-            <span style={{ width: '136px', borderBottom: `1px solid ${LINE}`, textAlign: 'right' }}>₹ {rupees(c.total_amount)}</span>
-          </div>
-        </div>
+      <div style={{ display: 'flex', alignItems: 'flex-end', marginBottom: '14px' }}>
+        <span style={{ fontWeight: 600, marginRight: '5px', alignSelf: 'flex-start' }}>Remarks:</span>
+        <span style={{ flex: '1 1 0', minWidth: 0, minHeight: '18px', borderBottom: `1px solid ${MUTED}`, fontSize: '10.5px', overflowWrap: 'anywhere' }}>{c.remarks}</span>
       </div>
 
       <div style={{ ...spaced, marginTop: '8px', alignItems: 'stretch' }}>
