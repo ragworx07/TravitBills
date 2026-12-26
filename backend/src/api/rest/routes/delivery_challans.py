@@ -1,13 +1,14 @@
-"""Delivery challans: goods sent out under Rule 55. They never count as sales or move stock.
+"""Delivery challans: goods sent out under Rule 55. They reduce stock but never count as sales.
 
-Stock and revenue change only with an invoice: one made from the challan, or the one the challan was made from.
+Revenue changes only with an invoice: one made from the challan, which also takes over its stock, or the one the
+challan was made from, which had already reduced it.
 """
 
 import re
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import Integer, cast, func, or_, select
+from sqlalchemy import Integer, and_, cast, func, or_, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer
 
@@ -15,6 +16,7 @@ from src.api.rest.dependencies import get_current_user, require_any_permission, 
 from src.core.services.audit_service import log_action
 from src.core.services.calculation_service import calculate_document_totals
 from src.core.services.challan_billing import challan_draft_from_bill, check_bill_can_have_challan
+from src.core.services.challan_stock import release_challan_stock, take_challan_stock
 from src.data.clients.session import get_db
 from src.data.models.postgres.bill import Bill
 from src.data.models.postgres.client import Client
@@ -56,8 +58,8 @@ def _next_number(db: Session) -> str:
 
 def _document(db: Session, payload: ChallanInput, number: str) -> dict:
     """The challan as stored: the entry plus server-calculated amounts."""
-    if payload.client_id:
-        get_or_404(db, Client, payload.client_id)
+    for client_id in {payload.client_id, payload.buyer_client_id} - {None}:
+        get_or_404(db, Client, client_id)
     calc = calculate_document_totals(
         raw_items=[item.model_dump() for item in payload.items],
         is_gst=payload.charge_gst,
@@ -132,12 +134,7 @@ def list_challans(
     db: Session = Depends(get_db),
     _: User = Depends(require_any_permission(*READ_PERMISSIONS)),
 ):
-    filters = [DeliveryChallan.deleted_at.is_(None)]
-    open_count, open_value = (
-        db.query(func.count(DeliveryChallan.id), func.coalesce(func.sum(DeliveryChallan.total_amount), 0))
-        .filter(*filters, DeliveryChallan.status == "open")
-        .one()
-    )
+    filters = []
     if status_filter and status_filter != "all":
         filters.append(DeliveryChallan.status == status_filter)
     if search and search.strip():
@@ -152,13 +149,24 @@ def list_challans(
                 ),
             )
         )
-    total = db.query(func.count(DeliveryChallan.id)).filter(*filters).scalar()
+    not_deleted = DeliveryChallan.deleted_at.is_(None)
+    is_open = DeliveryChallan.status == "open"
+    # All three figures in one trip to the database.
+    open_count, open_value, total = (
+        db.query(
+            func.count(DeliveryChallan.id).filter(is_open),
+            func.coalesce(func.sum(DeliveryChallan.total_amount).filter(is_open), 0),
+            func.count(DeliveryChallan.id).filter(and_(true(), *filters)),
+        )
+        .filter(not_deleted)
+        .one()
+    )
     # The full document stays in the database: the list only needs the columns.
     rows = (
         db.query(DeliveryChallan, Bill.bill_number)
         .options(defer(DeliveryChallan.document))
         .outerjoin(Bill, Bill.id == DeliveryChallan.converted_bill_id)
-        .filter(*filters)
+        .filter(not_deleted, *filters)
         .order_by(DeliveryChallan.challan_date.desc(), DeliveryChallan.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
@@ -216,6 +224,9 @@ def create_challan(
     db: Session = Depends(get_db),
     user: User = Depends(require_permission("bill_create")),
 ):
+    if not payload.staff_name:
+        payload.staff_name = user.name
+        payload.staff_phone = payload.staff_phone or user.phone
     bill = None
     if payload.source_bill_id:
         # Locked, so the invoice cannot be cancelled while its challan is being saved.
@@ -237,6 +248,8 @@ def create_challan(
             raise _number_taken()
     else:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Could not get a challan number. Save again.")
+    if not bill:
+        take_challan_stock(db, challan, user.id)
     db.commit()
     log_action(
         db,
@@ -263,6 +276,8 @@ def update_challan(
         _apply(challan, payload, document)
     if not _flush_number(db, challan):
         raise _number_taken()
+    if challan.stock_posted:
+        take_challan_stock(db, challan, user.id, movement_type="challan_edit")
     db.commit()
     log_action(
         db, user, "update", "delivery_challans", challan.id, details=f"Updated delivery challan {challan.challan_number}"
@@ -278,6 +293,13 @@ def cancel_challan(
     user: User = Depends(require_permission("bill_create")),
 ):
     challan = _get_editable(db, challan_id)
+    release_challan_stock(
+        db,
+        challan,
+        user.id,
+        movement_type="challan_cancel",
+        notes=f"Cancelled delivery challan {challan.challan_number}: {payload.reason}",
+    )
     challan.status = "cancelled"
     db.commit()
     log_action(

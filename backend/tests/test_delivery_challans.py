@@ -4,6 +4,8 @@ import pytest
 
 from src.data.clients.session import SessionLocal
 from src.data.models.postgres.delivery_challan import DeliveryChallan
+from src.data.models.postgres.material_master import MaterialMaster
+from src.data.models.postgres.stock_movement import StockMovement
 from tests.test_general_erp import erp_ctx  # noqa: F401  (shared fixture)
 
 URL = "/api/v1/delivery-challans"
@@ -102,7 +104,7 @@ def test_cancelled_challan_is_locked(ctx):
     assert client.post(f"{URL}/{c['id']}/cancel", json={}, headers=hdrs).status_code == 400
 
 
-def test_challan_moves_stock_only_when_invoiced(ctx):
+def test_challan_reduces_stock_once_even_when_invoiced(ctx):
     client, hdrs = ctx["client"], ctx["admin_hdrs"]
     product = client.post(
         "/api/v1/products/",
@@ -118,7 +120,7 @@ def test_challan_moves_stock_only_when_invoiced(ctx):
     start = stock()
     item = {"product_id": product["id"], "description": product["name"], "quantity": 4, "rate": 100, "tax_rate": 18}
     challan = _create(ctx, reason="sale", items=[item])
-    assert stock() == start
+    assert challan["stock_posted"] and stock() == start - 4
 
     bill_body = {
         "bill_date": "2026-12-22",
@@ -138,10 +140,13 @@ def test_challan_moves_stock_only_when_invoiced(ctx):
     again = client.post("/api/v1/billing/bills", json=bill_body, headers=hdrs)
     assert again.status_code == 400 and stock() == start - 4
 
-    # Cancelling the invoice makes the challan billable again.
-    assert client.post(f"/api/v1/billing/bills/{bill['id']}/cancel", json={}, headers=hdrs).status_code == 200
+    # Cancelling the invoice makes the challan billable again. Its goods are still with the customer.
+    cancelled = client.post(f"/api/v1/billing/bills/{bill['id']}/cancel", json={}, headers=hdrs)
+    assert cancelled.status_code == 200 and cancelled.json()["linked_challans"] == [challan["challan_number"]]
     saved = client.get(f"{URL}/{challan['id']}", headers=hdrs).json()
-    assert (saved["status"], saved["converted_bill_id"], stock()) == ("open", None, start)
+    assert (saved["status"], saved["converted_bill_id"], stock()) == ("open", None, start - 4)
+    assert client.post(f"{URL}/{challan['id']}/cancel", json={}, headers=hdrs).json()["stock_posted"] is False
+    assert stock() == start
 
 
 def test_sales_return_cannot_be_invoiced(ctx):
@@ -205,6 +210,7 @@ def test_challan_from_invoice(ctx):
     res = res.json()
     draft = res["draft"]
     assert (draft["consignee_name"], draft["consignee_address"], draft["consignee_state"]) == ("Pytest Godown", "3 Mill Road", "Kerala")
+    assert (draft["buyer_same"], draft["buyer_name"]) == (False, "Pytest Weaving Mills")
     assert (draft["transport_mode"], draft["transporter_name"], draft["vehicle_number"]) == ("Road", "Pytest Roadways", "KL07AB1234")
     assert (draft["order_ref_no"], draft["order_date"], draft["supply_type"]) == ("PYPO-9", "2026-12-20", "inter_state")
     # The discounted price is used, and the service is not goods.
@@ -235,9 +241,10 @@ def test_challan_from_invoice(ctx):
     # Cancelling the invoice leaves the goods delivered but unbilled. A cancelled challan stays cancelled.
     dropped = client.post(URL, json={**draft, "source_bill_id": bill["id"]}, headers=hdrs).json()
     assert client.post(f"{URL}/{dropped['id']}/cancel", json={}, headers=hdrs).json()["status"] == "cancelled"
+    assert stock() == after_sale
     assert client.post(f"/api/v1/billing/bills/{bill['id']}/cancel", json={}, headers=hdrs).status_code == 200
     saved = client.get(f"{URL}/{challan['id']}", headers=hdrs).json()
-    assert (saved["status"], saved["converted_bill_id"]) == ("open", None)
+    assert (saved["status"], saved["converted_bill_id"], stock()) == ("open", None, after_sale)
     assert client.get(f"{URL}/{dropped['id']}", headers=hdrs).json()["status"] == "cancelled"
     assert client.get(f"{URL}/from-bill/{bill['id']}", headers=hdrs).status_code == 400
     assert client.post(URL, json={**draft, "source_bill_id": bill["id"]}, headers=hdrs).status_code == 400
@@ -254,6 +261,97 @@ def test_challan_from_invoice_uses_billing_address_and_refuses_credit_notes(ctx)
     note = _invoice(ctx, line, doc_type="credit_note")
     assert client.get(f"{URL}/from-bill/{note['id']}", headers=hdrs).status_code == 400
     assert client.get(f"{URL}/from-bill/999999999", headers=hdrs).status_code == 404
+
+
+def _stock(ctx, product):
+    ctx["db"].rollback()
+    rows = ctx["client"].get("/api/v1/products/", params={"search": product["name"]}, headers=ctx["admin_hdrs"]).json()
+    return rows[0]["current_stock"]
+
+
+def _line(product, quantity, **changes):
+    return {"product_id": product["id"], "description": product["name"], "quantity": quantity, "rate": 100, "tax_rate": 18, **changes}
+
+
+def test_edit_and_cancel_move_only_the_difference(ctx):
+    client, hdrs = ctx["client"], ctx["admin_hdrs"]
+    a, b = _product(ctx, "Pytest stock bobbin"), _product(ctx, "Pytest stock reed")
+    service = _product(ctx, "Pytest stock fitting", item_type="service", opening_stock=0)
+    typed = {"description": "Loose rope", "quantity": 3, "rate": 5}
+    # The same product on two lines is added up.
+    c = _create(ctx, items=[_line(a, 2), _line(a, 1), _line(service, 1), typed])
+    assert (_stock(ctx, a), _stock(ctx, b)) == (7, 10)
+
+    def moves():
+        ctx["db"].rollback()
+        return ctx["db"].query(StockMovement).filter_by(reference_type="delivery_challan", reference_id=c["id"]).count()
+
+    url = f"{URL}/{c['id']}"
+    assert client.put(url, json=_body(items=[_line(a, 3), typed], vehicle_number="x1"), headers=hdrs).status_code == 200
+    assert (moves(), _stock(ctx, a)) == (1, 7)
+    assert client.put(url, json=_body(items=[_line(a, 1), _line(b, 4)]), headers=hdrs).status_code == 200
+    assert (_stock(ctx, a), _stock(ctx, b)) == (9, 6)
+    assert client.post(f"{url}/cancel", json={}, headers=hdrs).status_code == 200
+    assert (_stock(ctx, a), _stock(ctx, b)) == (10, 10)
+
+
+def test_challan_cannot_take_more_than_there_is(ctx):
+    client, hdrs = ctx["client"], ctx["admin_hdrs"]
+    product = _product(ctx, "Pytest stock spindle")
+    ctx["db"].rollback()
+    before = ctx["db"].query(DeliveryChallan).count()
+    res = client.post(URL, json=_body(items=[_line(product, 11)]), headers=hdrs)
+    assert res.status_code == 400 and "Insufficient stock" in res.json()["detail"]
+    ctx["db"].rollback()
+    assert ctx["db"].query(DeliveryChallan).count() == before and _stock(ctx, product) == 10
+
+    c = _create(ctx, items=[_line(product, 10)])
+    assert client.put(f"{URL}/{c['id']}", json=_body(items=[_line(product, 11)]), headers=hdrs).status_code == 400
+    assert _stock(ctx, product) == 0
+    # All of the stock is on the challan, and it can still be invoiced.
+    _invoice(ctx, [_line(product, 10)], source_challan_id=c["id"])
+    assert _stock(ctx, product) == 0
+
+
+def test_simultaneous_challans_cannot_oversell(ctx):
+    product = _product(ctx, "Pytest stock shaft")
+    codes = []
+
+    def save():
+        codes.append(ctx["client"].post(URL, json=_body(items=[_line(product, 4)]), headers=ctx["admin_hdrs"]).status_code)
+
+    threads = [threading.Thread(target=save) for _ in range(4)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert sorted(codes) == [201, 201, 400, 400] and _stock(ctx, product) == 2
+
+
+def test_challan_from_before_stock_was_tracked(ctx):
+    """Challans saved by older versions never reduced stock, so only their invoice does."""
+    client, hdrs = ctx["client"], ctx["admin_hdrs"]
+    product = _product(ctx, "Pytest stock picker")
+    c = _create(ctx, items=[_line(product, 4)])
+    db = ctx["db"]
+    db.query(StockMovement).filter_by(reference_type="delivery_challan", reference_id=c["id"]).delete()
+    db.query(DeliveryChallan).filter_by(id=c["id"]).update({"stock_posted": False})
+    db.execute(MaterialMaster.__table__.update().where(MaterialMaster.id == product["id"]).values(current_stock=10))
+    db.commit()
+    assert client.put(f"{URL}/{c['id']}", json=_body(items=[_line(product, 4)]), headers=hdrs).status_code == 200
+    assert _stock(ctx, product) == 10
+    _invoice(ctx, [_line(product, 4)], source_challan_id=c["id"])
+    assert _stock(ctx, product) == 6
+
+
+def test_buyer_and_staff_details(ctx):
+    client, hdrs = ctx["client"], ctx["admin_hdrs"]
+    doc = _create(ctx, buyer_name="Ignored while the same")["document"]
+    assert (doc["buyer_same"], doc["buyer_name"], doc["staff_name"]) == (True, None, "Test Owner")
+
+    doc = _create(ctx, buyer_same=False, buyer_name=" Pytest Traders ", buyer_gstin="33abcde1234f1z5", staff_name="Kumar", staff_phone="98")["document"]
+    assert (doc["buyer_name"], doc["buyer_gstin"]) == ("Pytest Traders", "33ABCDE1234F1Z5")
+    assert (doc["staff_name"], doc["staff_phone"]) == ("Kumar", "98")
+    assert client.post(URL, json=_body(buyer_same=False), headers=hdrs).status_code == 422
+    assert client.post(URL, json=_body(buyer_same=False, buyer_name="X", buyer_client_id=999999999), headers=hdrs).status_code == 404
 
 
 def test_requires_sign_in(ctx):

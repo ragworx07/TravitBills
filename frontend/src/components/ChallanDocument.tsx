@@ -84,7 +84,30 @@ function Line({ label, value, labelWidth, height = 21 }: { label: string; value?
 }
 
 const boxTitle: CSSProperties = { fontWeight: 800, fontSize: '12px', marginBottom: '3px' };
+const leftBox: CSSProperties = { flex: '1 1 0', minWidth: 0, padding: '8px 14px 6px 11px', borderRight: BOX };
+const rightBox: CSSProperties = { ...leftBox, padding: '8px 14px 6px 10px', borderRight: undefined };
 const spaced: CSSProperties = { display: 'flex', justifyContent: 'space-between' };
+
+interface Party {
+  name?: string | null;
+  address?: string | null;
+  city?: string | null;
+  pincode?: string | null;
+  state?: string | null;
+  gstin?: string | null;
+  phone?: string | null;
+}
+
+const party = (p: Party) => (
+  <>
+    <Line label="Name" labelWidth={83} value={<b>{p.name}</b>} />
+    <Line label="Address" labelWidth={83} value={p.address} />
+    <Line label="" labelWidth={83} value={[p.city, p.pincode].filter(Boolean).join(' – ')} />
+    <Line label="Phone" labelWidth={83} value={p.phone} />
+    <Line label="GSTIN" labelWidth={83} value={p.gstin} />
+    <Line label="State & Code" labelWidth={83} value={stateWithCode(p.state, p.gstin)} />
+  </>
+);
 
 export interface ChallanDocumentProps {
   challan: ChallanDocumentData;
@@ -155,6 +178,15 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
   // Adding metres to pieces means nothing, so a quantity total needs one shared unit.
   const totalQty = units.size === 1 ? Number(c.items.reduce((a, i) => a + i.quantity, 0).toFixed(3)) : null;
 
+  const customer: Party = {
+    name: c.consignee_name, address: c.consignee_address, city: c.consignee_city, pincode: c.consignee_pincode,
+    state: c.consignee_state, gstin: c.consignee_gstin, phone: c.consignee_phone,
+  };
+  const buyer: Party =
+    c.buyer_same === false
+      ? { name: c.buyer_name, address: c.buyer_address, city: c.buyer_city, pincode: c.buyer_pincode, state: c.buyer_state, gstin: c.buyer_gstin, phone: c.buyer_phone }
+      : customer;
+
   const header = (compact: boolean) => (
     <div style={{ ...spaced, alignItems: 'center', borderBottom: BOX, paddingBottom: compact ? '10px' : '12px' }}>
       <img
@@ -200,7 +232,7 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
       </div>
 
       <div style={{ display: 'flex', border: BOX }}>
-        <div style={{ flex: '1 1 0', minWidth: 0, padding: '10px 16px 6px 11px', borderRight: BOX }}>
+        <div style={leftBox}>
           <div style={boxTitle}>CHALLAN DETAILS</div>
           <Line label="Challan No." labelWidth={108} value={<b>{c.challan_number}</b>} />
           <Line label="Challan Date" labelWidth={108} value={dmy(c.challan_date)} />
@@ -208,17 +240,28 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
           <Line label="Order Date" labelWidth={108} value={dmy(c.order_date)} />
           <Line label="State & Code" labelWidth={108} value={stateWithCode(org?.state, org?.gstin)} />
         </div>
-        <div style={{ flex: '1 1 0', minWidth: 0, padding: '10px 14px 6px 10px' }}>
-          <div style={boxTitle}>CONSIGNEE (SHIP TO)</div>
-          <Line label="Name" labelWidth={83} value={<b>{c.consignee_name}</b>} />
-          <Line label="Address" labelWidth={83} value={c.consignee_address} />
-          <Line label="" labelWidth={83} value={[c.consignee_city, c.consignee_pincode].filter(Boolean).join(' – ')} />
-          <Line label="GSTIN" labelWidth={83} value={c.consignee_gstin} />
-          <Line label="State & Code" labelWidth={83} value={stateWithCode(c.consignee_state, c.consignee_gstin)} />
+        <div style={rightBox}>
+          <div style={boxTitle}>TRANSPORT DETAILS</div>
+          <Line label="Mode / Vehicle No." labelWidth={132} value={[c.transport_mode, c.vehicle_number].filter(Boolean).join(' · ')} />
+          <Line label="Transporter Name" labelWidth={132} value={c.transporter_name} />
+          <Line label="LR / Docket No." labelWidth={132} value={c.lr_number} />
+          <Line label="E-Way Bill No." labelWidth={132} value={c.eway_bill_no} />
+          <Line label="Removal Date & Time" labelWidth={132} value={dmyTime(c.removal_at)} />
         </div>
       </div>
 
-      <div style={{ border: BOX, marginTop: '16px', padding: '10px 11px 9px' }}>
+      <div style={{ display: 'flex', border: BOX, marginTop: '12px' }}>
+        <div style={leftBox}>
+          <div style={boxTitle}>CUSTOMER / CONSIGNEE (SHIP TO)</div>
+          {party(customer)}
+        </div>
+        <div style={rightBox}>
+          <div style={boxTitle}>BUYER (BILL TO)</div>
+          {party(buyer)}
+        </div>
+      </div>
+
+      <div style={{ border: BOX, margin: '12px 0', padding: '8px 11px 8px' }}>
         <div style={boxTitle}>REASON FOR TRANSPORT</div>
         <div style={{ ...spaced, alignItems: 'flex-end', paddingRight: '18px', marginTop: '6px' }}>
           {CHALLAN_REASONS.map(([key, label]) => (
@@ -232,19 +275,6 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
               )}
             </span>
           ))}
-        </div>
-      </div>
-
-      <div style={{ display: 'flex', border: BOX, margin: '16px 0' }}>
-        <div style={{ flex: '1 1 0', minWidth: 0, padding: '5px 16px 9px 11px', borderRight: BOX }}>
-          <Line height={22} label="Mode of Transport" labelWidth={120} value={c.transport_mode} />
-          <Line height={22} label="Vehicle No." labelWidth={120} value={c.vehicle_number} />
-          <Line height={22} label="Transporter Name" labelWidth={120} value={c.transporter_name} />
-        </div>
-        <div style={{ flex: '1 1 0', minWidth: 0, padding: '5px 14px 9px 10px' }}>
-          <Line height={22} label="LR / Docket No." labelWidth={150} value={c.lr_number} />
-          <Line height={22} label="E-Way Bill No." labelWidth={150} value={c.eway_bill_no} />
-          <Line height={22} label="Date & Time of Removal" labelWidth={150} value={dmyTime(c.removal_at)} />
         </div>
       </div>
     </>
@@ -323,6 +353,15 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
   // Tax that does not apply stays blank, as on the printed template.
   const taxOrBlank = (value: number) => (c.charge_gst && value > 0 ? value : null);
 
+  const signBox: CSSProperties = { width: '232px', border: `1px solid ${INK}`, padding: '7px 10px 4px' };
+  const signSpace: CSSProperties = { textAlign: 'center', color: MUTED, marginTop: '32px', borderTop: `1px solid ${INK}`, paddingTop: '1px' };
+  const signLine = (label: string, value?: string | null) => (
+    <div style={{ display: 'flex', alignItems: 'flex-end', minHeight: '19px', color: MUTED }}>
+      <span style={{ width: '39px', flexShrink: 0 }}>{label}</span>
+      <span style={{ flex: '1 1 0', minWidth: 0, minHeight: '17px', color: INK, borderBottom: `1px solid ${MUTED}`, overflowWrap: 'anywhere' }}>{value}</span>
+    </div>
+  );
+
   const foot = (
     <div style={{ paddingTop: '8px' }}>
       <div style={{ ...spaced, gap: '30px' }}>
@@ -352,17 +391,19 @@ export const ChallanDocument = forwardRef<HTMLDivElement, ChallanDocumentProps>(
       </div>
 
       <div style={{ ...spaced, marginTop: '8px', alignItems: 'stretch' }}>
-        <div style={{ width: '332px', border: `1px solid ${INK}`, padding: '8px 10px 5px' }}>
-          <div style={{ fontWeight: 600 }}>Received the above goods in good condition</div>
-          {(['Name', 'Date'] as const).map((label, i) => (
-            <div key={label} style={{ display: 'flex', alignItems: 'flex-end', height: '19px', color: MUTED }}>
-              <span style={{ width: '39px' }}>{label}</span>
-              <span style={{ width: i ? '113px' : '264px', borderBottom: `1px solid ${MUTED}` }} />
-            </div>
-          ))}
-          <div style={{ textAlign: 'right', color: MUTED, marginTop: '2px' }}>Receiver&apos;s Signature &amp; Seal</div>
+        <div style={signBox}>
+          <div style={{ fontWeight: 600 }}>Goods received in good condition</div>
+          {signLine('Name')}
+          {signLine('Date')}
+          <div style={signSpace}>Receiver&apos;s Signature &amp; Seal</div>
         </div>
-        <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', paddingTop: '6px' }}>
+        <div style={signBox}>
+          <div style={{ fontWeight: 600 }}>Goods given by (staff)</div>
+          {signLine('Name', c.staff_name)}
+          {signLine('Phone', c.staff_phone)}
+          <div style={signSpace}>Staff Signature</div>
+        </div>
+        <div style={{ width: '200px', textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', paddingTop: '6px' }}>
           <div style={{ fontWeight: 600, fontSize: '12px' }}>For {company.toUpperCase()}</div>
           <div style={{ flex: '1 1 0', display: 'flex', alignItems: 'flex-end' }}>
             {signature && <img src={signature} alt="" style={{ maxHeight: '34px', maxWidth: '165px', objectFit: 'contain', display: 'block' }} />}

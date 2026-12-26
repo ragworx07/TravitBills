@@ -284,8 +284,12 @@ export function StockManagementPage() {
               <option value="sale">Sale (-)</option>
               <option value="adjustment_in">Adjustment In (+)</option>
               <option value="adjustment_out">Adjustment Out (-)</option>
-              <option value="sale_reversal">Sale Cancel Reversal (+)</option>
-              <option value="purchase_reversal">Purchase Cancel Reversal (-)</option>
+              <option value="sale_cancel">Sale Cancelled (+)</option>
+              <option value="purchase_cancel">Purchase Cancelled (-)</option>
+              <option value="challan">Delivery Challan (-)</option>
+              <option value="challan_edit">Challan Edited (+/-)</option>
+              <option value="challan_cancel">Challan Cancelled (+)</option>
+              <option value="challan_billed">Challan Moved to Invoice (+)</option>
             </select>
             <button
               type="button"

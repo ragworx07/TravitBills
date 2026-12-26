@@ -176,6 +176,13 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
     mutationFn: () => api.cancelBill(cancelTarget!.id, cancelReason.trim()),
     onSuccess: (updated) => {
       notify.success(`Invoice ${updated.bill_number} cancelled and stock reversed.`);
+      if (updated.linked_challans?.length) {
+        notify.warning(
+          `Delivery challan ${updated.linked_challans.join(', ')} is open again and keeps its goods out of stock. If the goods came back, cancel the challan too.`,
+        );
+        void queryClient.invalidateQueries({ queryKey: ['challans'] });
+        void queryClient.invalidateQueries({ queryKey: ['challan'] });
+      }
       setCancelTarget(null);
       setCancelReason('');
       if (selectedBill?.id === updated.id) setSelectedBill(updated);

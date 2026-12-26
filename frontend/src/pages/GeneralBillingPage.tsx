@@ -36,7 +36,7 @@ import { hasPermission } from '../utils/access';
 import { bankAccounts } from '../utils/bankAccounts';
 import { editBillPath, editBlockedReason } from '../utils/bills';
 import { joinTransport, splitTransport } from '../utils/transport';
-import { canMakeChallan, challanFromBillPath, customerStreet } from '../utils/challans';
+import { canMakeChallan, challanFromBillPath, challanQuantities, customerStreet } from '../utils/challans';
 import { getApiErrorMessage } from '../utils/errors';
 import { addDaysToDateKey, formatDate, localDateKey } from '../utils/format';
 import { findGstState, GST_STATES, sameState } from '../utils/gstStates';
@@ -96,7 +96,7 @@ interface HeldInvoice {
   editingQuotation?: LinkedQuotation | null;
   sourceQuotation?: LinkedQuotation | null;
   /** Kept only in an open tab's draft: the delivery challan it bills. */
-  sourceChallan?: LinkedQuotation | null;
+  sourceChallan?: LinkedChallan | null;
   /** Kept only in an open tab's draft: the saved invoice it edits. */
   editingBill?: EditingBill | null;
 }
@@ -121,6 +121,11 @@ interface EditingBill {
 interface LinkedQuotation {
   id: number;
   number: string;
+}
+
+interface LinkedChallan extends LinkedQuotation {
+  /** Quantity per product the challan already took out of stock. Missing in drafts from older versions. */
+  taken?: Record<number, number>;
 }
 
 /** What an invoice tab shows in the tab strip. */
@@ -277,21 +282,38 @@ function stockTaken(bill: Bill) {
 /** A delivery challan as an invoice entry, so it loads into the form the same way as a quotation. */
 function billInputFromChallan(c: Challan, customer?: Customer): BillInput {
   const d = c.document;
+  const separateBuyer = d.buyer_same === false;
   // The invoice bills the customer's own address, so goods sent anywhere else need a Ship To.
   const sentElsewhere =
-    d.client_id && !(customer && customerStreet(customer) === (d.consignee_address || '') && (customer.city || '') === (d.consignee_city || ''));
+    separateBuyer ||
+    (d.client_id && !(customer && customerStreet(customer) === (d.consignee_address || '') && (customer.city || '') === (d.consignee_city || '')));
   return {
     is_gst: d.charge_gst,
-    client_id: d.client_id,
     bill_date: d.challan_date,
-    client_name: d.consignee_name,
-    party_gstin: d.consignee_gstin,
-    place_of_supply: d.consignee_state,
     supply_type: d.supply_type,
-    billing_address: d.consignee_address,
-    billing_city: d.consignee_city,
-    billing_pincode: d.consignee_pincode,
-    billing_state: d.consignee_state,
+    ...(separateBuyer
+      ? {
+          client_id: d.buyer_client_id,
+          client_name: d.buyer_name || '',
+          party_gstin: d.buyer_gstin,
+          place_of_supply: d.buyer_state || d.consignee_state,
+          billing_address: d.buyer_address,
+          billing_city: d.buyer_city,
+          billing_pincode: d.buyer_pincode,
+          billing_state: d.buyer_state,
+          billing_phone: d.buyer_phone,
+        }
+      : {
+          client_id: d.client_id,
+          client_name: d.consignee_name,
+          party_gstin: d.consignee_gstin,
+          place_of_supply: d.consignee_state,
+          billing_address: d.consignee_address,
+          billing_city: d.consignee_city,
+          billing_pincode: d.consignee_pincode,
+          billing_state: d.consignee_state,
+          billing_phone: d.consignee_phone,
+        }),
     ...(sentElsewhere && {
       shipping_name: d.consignee_name,
       shipping_address: d.consignee_address,
@@ -299,6 +321,7 @@ function billInputFromChallan(c: Challan, customer?: Customer): BillInput {
       shipping_pincode: d.consignee_pincode,
       shipping_state: d.consignee_state,
       shipping_gstin: d.consignee_gstin,
+      shipping_phone: d.consignee_phone,
     }),
     transport_name: joinTransport(d.transport_mode || '', d.transporter_name || '').slice(0, 120) || null,
     vehicle_number: d.vehicle_number,
@@ -502,7 +525,7 @@ export function GeneralBillingPage({
   const [quoteGst, setQuoteGst] = useState(true);
   const [editingQuotation, setEditingQuotation] = useState<LinkedQuotation | null>(null);
   const [sourceQuotation, setSourceQuotation] = useState<LinkedQuotation | null>(null);
-  const [sourceChallan, setSourceChallan] = useState<LinkedQuotation | null>(null);
+  const [sourceChallan, setSourceChallan] = useState<LinkedChallan | null>(null);
   const [editingBill, setEditingBill] = useState<EditingBill | null>(null);
   const [billNumber, setBillNumber] = useState('');
   const [billDate, setBillDate] = useState(localDateKey());
@@ -642,9 +665,10 @@ export function GeneralBillingPage({
       return;
     }
     const { id, challan_number: number, document } = linkedChallan;
-    const customer = customers.find((c) => c.id === document.client_id);
-    loadEntry(billInputFromChallan(linkedChallan, customer), { isGst: document.charge_gst, createdAt: linkedChallan.created_at });
-    setSourceChallan({ id, number });
+    const customer = customers.find((c) => c.id === (document.buyer_same === false ? document.buyer_client_id : document.client_id));
+    const taken = linkedChallan.stock_posted ? challanQuantities(document.items) : {};
+    loadEntry(billInputFromChallan(linkedChallan, customer), { isGst: document.charge_gst, createdAt: linkedChallan.created_at, taken });
+    setSourceChallan({ id, number, taken });
     setSearchParams({}, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkedChallan, challanParam]);
@@ -777,7 +801,7 @@ export function GeneralBillingPage({
       rate: Number(product.selling_price || 0),
       discount_percent: 0,
       tax_rate: Number(product.tax_rate ?? defaultTax),
-      available_stock: product.item_type === 'service' ? null : Number(product.current_stock ?? 0) + (editingBill?.taken[product.id] || 0),
+      available_stock: product.item_type === 'service' ? null : Number(product.current_stock ?? 0) + ((editingBill ?? sourceChallan)?.taken?.[product.id] || 0),
     };
   }
 
@@ -1035,7 +1059,10 @@ export function GeneralBillingPage({
   }
 
   /** Fills the form from a saved entry. A new invoice gets today's date and no due date. */
-  function loadEntry(p: BillInput, { isGst: gst, createdAt, asQuotation = false }: { isGst: boolean; createdAt: string; asQuotation?: boolean }) {
+  function loadEntry(
+    p: BillInput,
+    { isGst: gst, createdAt, asQuotation = false, taken = {} }: { isGst: boolean; createdAt: string; asQuotation?: boolean; taken?: Record<number, number> },
+  ) {
     const customer =
       customers.find((c) => c.id === p.client_id) ??
       ({
@@ -1090,7 +1117,7 @@ export function GeneralBillingPage({
           rate: Number(it.rate),
           discount_percent: Number(it.discount_percent || 0),
           tax_rate: Number(it.tax_rate || 0),
-          available_stock: product && product.item_type !== 'service' ? Number(product.current_stock ?? 0) : null,
+          available_stock: product && product.item_type !== 'service' ? Number(product.current_stock ?? 0) + (taken[product.id] || 0) : null,
         };
       }),
     );
@@ -1685,7 +1712,7 @@ export function GeneralBillingPage({
               <button
                 type="button"
                 onClick={() => navigate('/billing/challans/new')}
-                title="Make a delivery challan (no stock or sales effect until it is invoiced). For a saved invoice, use All Bills."
+                title="Make a delivery challan (reduces stock, but is not a sale until it is invoiced). For a saved invoice, use All Bills."
                 className="inline-flex items-center gap-1 rounded-[3px] px-2.5 py-1 text-[#475569] hover:text-[#0F172A]"
               >
                 <Truck className="h-3.5 w-3.5" /> Delivery challan
@@ -1766,8 +1793,8 @@ export function GeneralBillingPage({
           <span className="flex min-w-0 items-center gap-2">
             <Truck className="h-3.5 w-3.5 shrink-0" />
             <span>
-              Billing delivery challan <b>{sourceChallan.number}</b>. Check prices and stock, then save. Stock is reduced now, and the
-              challan will be marked as invoiced.
+              Billing delivery challan <b>{sourceChallan.number}</b>. Check the prices, then save. The invoice takes over the
+              stock from the challan, so the goods are not reduced twice.
             </span>
           </span>
           <button type="button" onClick={cancelInvoice} className="shrink-0 font-semibold underline">

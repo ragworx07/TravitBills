@@ -1,51 +1,64 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ChevronRight, Eye, Plus, Save, Trash2, Truck, UserPlus } from 'lucide-react';
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { AlertTriangle, ChevronRight, Eye, Plus, Save, Truck } from 'lucide-react';
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { NewCustomerModal } from '../components/billing/QuickCreateModals';
 import { btnOutline, btnPrimary, Card, Field, inputCls } from '../components/billing/ui';
+import { ChallanLineRow, CustomerNameField, smallInputCls, type ChallanLine } from '../components/ChallanFormParts';
 import { ChallanViewer } from '../components/ChallanViewer';
 import { WorkspaceLoader } from '../components/WorkspaceLoader';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
 import { api } from '../services/api';
-import type { Challan, ChallanDraft, ChallanInput, ChallanItemInput, ChallanReason, Customer, Product } from '../types/api';
+import type { Challan, ChallanDraft, ChallanInput, ChallanItemInput, ChallanReason, Customer, Product, User } from '../types/api';
 import { hasPermission } from '../utils/access';
-import { calculateChallan, canEditChallan, CHALLAN_REASONS, customerStreet, rupees } from '../utils/challans';
+import { calculateChallan, canEditChallan, CHALLAN_REASONS, challanQuantities, customerStreet, rupees, STOCK_QUERIES } from '../utils/challans';
 import { getApiErrorMessage } from '../utils/errors';
 import { localDateKey } from '../utils/format';
 import { findGstState, GST_STATES, sameState } from '../utils/gstStates';
 
-const GST_RATES = [0, 0.25, 3, 5, 12, 18, 28];
 const TRANSPORT_MODES = ['Road', 'Rail', 'Air', 'Ship', 'Courier', 'By hand'];
 
-type Line = ChallanItemInput & { key: number };
 type TextKey =
   | 'challan_number' | 'challan_date' | 'order_ref_no' | 'order_date'
   | 'consignee_name' | 'consignee_address' | 'consignee_city' | 'consignee_pincode' | 'consignee_state' | 'consignee_gstin'
+  | 'consignee_phone' | 'staff_name' | 'staff_phone' | `buyer_${'name' | 'address' | 'city' | 'pincode' | 'state' | 'gstin' | 'phone'}`
   | 'reason_other' | 'transport_mode' | 'vehicle_number' | 'transporter_name' | 'lr_number' | 'eway_bill_no' | 'removal_at' | 'remarks';
-type Form = Record<TextKey, string> & { client_id: number | null; reason: ChallanReason; charge_gst: boolean; lines: Line[] };
+type Form = Record<TextKey, string> & {
+  client_id: number | null;
+  buyer_same: boolean;
+  buyer_client_id: number | null;
+  reason: ChallanReason;
+  charge_gst: boolean;
+  lines: ChallanLine[];
+};
+
+type Party = 'consignee' | 'buyer';
 
 let lineKey = 0;
-const withKey = (item: ChallanItemInput): Line => ({ ...item, key: (lineKey += 1) });
+const withKey = (item: ChallanItemInput): ChallanLine => ({ ...item, key: (lineKey += 1) });
 
 /** GST is printed when the goods are, or may become, a supply to the consignee. */
 const chargesGst = (reason: ChallanReason) => reason === 'sale' || reason === 'supply_on_approval';
 
-function blankForm(): Form {
+/** Whoever makes the challan usually hands the goods over, so their name is filled in. */
+function blankForm(staff?: User | null): Form {
   return {
     challan_number: '', challan_date: localDateKey(), order_ref_no: '', order_date: '',
-    consignee_name: '', consignee_address: '', consignee_city: '', consignee_pincode: '', consignee_state: '', consignee_gstin: '',
+    consignee_name: '', consignee_address: '', consignee_city: '', consignee_pincode: '', consignee_state: '', consignee_gstin: '', consignee_phone: '',
+    buyer_same: true, buyer_client_id: null, buyer_name: '', buyer_address: '', buyer_city: '', buyer_pincode: '', buyer_state: '', buyer_gstin: '', buyer_phone: '',
+    staff_name: staff?.name || '', staff_phone: staff?.phone || '',
     reason_other: '', transport_mode: '', vehicle_number: '', transporter_name: '', lr_number: '', eway_bill_no: '', removal_at: '', remarks: '',
     client_id: null, reason: 'sale', charge_gst: true, lines: [],
   };
 }
 
 function formFrom(entry: ChallanInput): Form {
-  const form = blankForm();
+  const blank = blankForm();
+  const form = { ...blank };
   for (const key of Object.keys(form) as (keyof Form)[]) {
-    if (key !== 'lines') Object.assign(form, { [key]: entry[key] ?? (key === 'client_id' ? null : '') });
+    if (key !== 'lines') Object.assign(form, { [key]: entry[key] ?? blank[key] });
   }
   form.lines = entry.items.map(withKey);
   return form;
@@ -111,27 +124,34 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
   const [form, setForm] = useState<Form>(() => {
     if (saved) return formFrom(savedEntry(saved));
     // The goods leave today, whatever the date on the invoice.
-    return source ? { ...formFrom(source.draft), challan_date: localDateKey() } : blankForm();
+    const blank = blankForm(user);
+    return source
+      ? { ...formFrom(source.draft), challan_date: localDateKey(), staff_name: blank.staff_name, staff_phone: blank.staff_phone }
+      : blank;
   });
   const [dirty, setDirty] = useState(false);
   const [gstChosen, setGstChosen] = useState(Boolean(saved || source));
-  const [customerOpen, setCustomerOpen] = useState(false);
-  const [customerModal, setCustomerModal] = useState(false);
+  const [customerModal, setCustomerModal] = useState<Party | null>(null);
   const [itemQuery, setItemQuery] = useState('');
   const [itemOpen, setItemOpen] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const itemRef = useRef<HTMLInputElement>(null);
 
-  const patch = (changes: Partial<Form>) => {
-    setForm((f) => ({ ...f, ...changes }));
+  const patch = useCallback((changes: Partial<Form> | ((form: Form) => Partial<Form>)) => {
+    setForm((f) => ({ ...f, ...(typeof changes === 'function' ? changes(f) : changes) }));
     setDirty(true);
-  };
-  const patchLine = (key: number, changes: Partial<ChallanItemInput>) =>
-    patch({ lines: form.lines.map((l) => (l.key === key ? { ...l, ...changes } : l)) });
+  }, []);
+  const patchLine = useCallback(
+    (key: number, changes: Partial<ChallanItemInput>) => patch((f) => ({ lines: f.lines.map((l) => (l.key === key ? { ...l, ...changes } : l)) })),
+    [patch],
+  );
+  const removeLine = useCallback((key: number) => patch((f) => ({ lines: f.lines.filter((l) => l.key !== key) })), [patch]);
 
   // A challan that goes with an invoice keeps the invoice's kind of GST, even when the goods go to another state.
   const billedSupply = source?.draft.supply_type ?? (saved?.status === 'with_invoice' ? saved.document.supply_type : null);
-  const interState = billedSupply ? billedSupply === 'inter_state' : Boolean(form.consignee_state && organization?.state && !sameState(form.consignee_state, organization.state));
+  // Goods sent to one party for another are supplied where the buyer is.
+  const supplyState = (!form.buyer_same && form.buyer_state) || form.consignee_state;
+  const interState = billedSupply ? billedSupply === 'inter_state' : Boolean(supplyState && organization?.state && !sameState(supplyState, organization.state));
   const entry = useMemo<ChallanInput>(() => {
     const { lines, ...fields } = form;
     return {
@@ -144,13 +164,15 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
   }, [form, interState]);
   const totals = useMemo(() => calculateChallan(entry), [entry]);
 
-  const customerMatches = useMemo(() => {
-    const q = form.consignee_name.trim().toLowerCase();
-    const matches = q && !form.client_id
-      ? customers.filter((c) => [c.name, c.company_name, c.phone, c.gst_number].some((v) => v?.toLowerCase().includes(q)))
-      : customers;
-    return matches.slice(0, 12);
-  }, [customers, form.consignee_name, form.client_id]);
+  // Goods copied from an invoice, and challans from before stock was tracked, leave stock alone.
+  const movesStock = saved ? saved.stock_posted : !source;
+  const available = useMemo(() => {
+    const held = saved?.stock_posted ? challanQuantities(saved.document.items) : {};
+    return new Map(
+      movesStock ? products.filter((p) => p.item_type !== 'service').map((p) => [p.id, Number((Number(p.current_stock) + (held[p.id] || 0)).toFixed(3))]) : [],
+    );
+  }, [products, saved, movesStock]);
+  const needed = useMemo(() => challanQuantities(form.lines), [form.lines]);
 
   const productMatches = useMemo(() => {
     const q = itemQuery.trim().toLowerCase();
@@ -160,17 +182,17 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
     return matches.slice(0, 15);
   }, [products, itemQuery]);
 
-  function pickCustomer(c: Customer) {
+  function pickCustomer(c: Customer, party: Party) {
     patch({
-      client_id: c.id,
-      consignee_name: (c.company_name || c.name).slice(0, 150),
-      consignee_address: customerStreet(c),
-      consignee_city: c.city || '',
-      consignee_pincode: c.pincode || '',
-      consignee_state: findGstState(c.state)?.name || c.state || '',
-      consignee_gstin: c.gst_number || '',
-    });
-    setCustomerOpen(false);
+      [party === 'buyer' ? 'buyer_client_id' : 'client_id']: c.id,
+      [`${party}_name`]: (c.company_name || c.name).slice(0, 150),
+      [`${party}_address`]: customerStreet(c),
+      [`${party}_city`]: c.city || '',
+      [`${party}_pincode`]: c.pincode || '',
+      [`${party}_state`]: findGstState(c.state)?.name || c.state || '',
+      [`${party}_gstin`]: c.gst_number || '',
+      [`${party}_phone`]: c.phone || '',
+    } as Partial<Form>);
   }
 
   function addLine(product?: Product) {
@@ -186,9 +208,11 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
       tax_rate: Number(product?.tax_rate ?? generalSettings?.default_tax_rate ?? 18),
       remarks: '',
     });
-    patch({ lines: [...form.lines, line] });
+    patch((f) => ({ lines: [...f.lines, line] }));
     setItemQuery('');
     itemRef.current?.focus();
+    // Out of the way of the line just added. Typing opens it again.
+    setItemOpen(false);
   }
 
   function onItemKey(e: KeyboardEvent) {
@@ -206,6 +230,8 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
 
   function problem() {
     if (!form.consignee_name.trim()) return 'Enter the consignee name.';
+    if (!form.buyer_same && !form.buyer_name.trim()) return 'Enter the buyer name, or tick that the buyer is the same.';
+    if (!form.staff_name.trim()) return 'Enter the name of the staff member giving the goods.';
     if (!form.challan_date) return 'Enter the challan date.';
     if (form.reason === 'others' && !form.reason_other.trim()) return 'Write the reason next to Others.';
     if (!form.lines.length) return 'Add at least one item.';
@@ -218,10 +244,14 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
     onSuccess: (challan) => {
       notify.success(`${saved ? 'Updated' : 'Saved'} delivery challan ${challan.challan_number}.`);
       queryClient.setQueryData(['challan', challan.id], challan);
-      void queryClient.invalidateQueries({ queryKey: ['challans'] });
+      for (const key of ['challans', ...STOCK_QUERIES]) void queryClient.invalidateQueries({ queryKey: [key] });
       navigate(`/billing/challans?view=${challan.id}`, { replace: true });
     },
-    onError: (err) => notify.error(getApiErrorMessage(err, 'Could not save the challan')),
+    onError: (err) => {
+      notify.error(getApiErrorMessage(err, 'Could not save the challan'));
+      // Someone else may have sold the goods meanwhile, so show the stock as it is now.
+      void queryClient.invalidateQueries({ queryKey: ['products-active'] });
+    },
   });
 
   function ifComplete(action: () => void) {
@@ -246,8 +276,41 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
   );
   const grid = 'grid grid-cols-1 gap-x-4 gap-y-3 p-4 sm:grid-cols-2 lg:grid-cols-6';
   const th = 'border-b border-[#E1E6EE] px-2 py-2';
-  const td = 'border-b border-[#EEF1F5] px-1.5 py-1';
-  const small = `${inputCls} h-8 px-2 text-[12.5px]`;
+
+  const partyFields = (party: Party) => (
+    <>
+      <CustomerNameField
+        id={`dc-${party}_name`}
+        value={form[`${party}_name`]}
+        linked={Boolean(party === 'buyer' ? form.buyer_client_id : form.client_id)}
+        customers={customers}
+        onType={(name) => patch({ [`${party}_name`]: name, [party === 'buyer' ? 'buyer_client_id' : 'client_id']: null } as Partial<Form>)}
+        onPick={(c) => pickCustomer(c, party)}
+        onAddNew={canAddCustomer ? () => setCustomerModal(party) : undefined}
+      />
+      {text(`${party}_address`, 'Address', { max: 255, className: 'sm:col-span-2 lg:col-span-4' })}
+      {text(`${party}_city`, 'City', { max: 120 })}
+      {text(`${party}_pincode`, 'PIN code', { max: 12 })}
+      <Field label="State" htmlFor={`dc-${party}_state`} className="lg:col-span-2">
+        <select
+          id={`dc-${party}_state`}
+          value={form[`${party}_state`]}
+          onChange={(e) => patch({ [`${party}_state`]: e.target.value } as Partial<Form>)}
+          className={inputCls}
+        >
+          <option value="">Select state</option>
+          {form[`${party}_state`] && !findGstState(form[`${party}_state`]) && <option value={form[`${party}_state`]}>{form[`${party}_state`]}</option>}
+          {GST_STATES.map((s) => (
+            <option key={s.code} value={s.name}>
+              {s.code} – {s.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {text(`${party}_gstin`, 'GSTIN', { max: 15 })}
+      {text(`${party}_phone`, 'Phone', { max: 30, type: 'tel' })}
+    </>
+  );
 
   return (
     <div className="space-y-4">
@@ -298,6 +361,11 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
         </p>
       )}
 
+      {movesStock && <p className="text-[12px] text-[#64748B]">Saving reduces the stock of the products below. It is not counted as a sale until you make an invoice from it.</p>}
+      {saved && !saved.stock_posted && saved.status === 'open' && (
+        <p className="text-[12px] text-[#7A5600]">This challan was saved before challans reduced stock, so changing it leaves stock alone. Its invoice will reduce it.</p>
+      )}
+
       <Card title="Challan details">
         <div className={grid}>
           {text('challan_number', 'Challan no.', { max: 16, placeholder: next ? `${next.challan_number} (automatic)` : 'Automatic', className: 'lg:col-span-2' })}
@@ -307,68 +375,29 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
         </div>
       </Card>
 
-      <Card title="Consignee (ship to)">
-        <div className={grid}>
-          <Field label="Name" htmlFor="dc-consignee_name" required className="relative sm:col-span-2">
-            <div className="flex gap-1.5">
-              <div className="relative min-w-0 flex-1">
-                <input
-                  id="dc-consignee_name"
-                  autoComplete="off"
-                  value={form.consignee_name}
-                  maxLength={150}
-                  placeholder="Search customers or type a name"
-                  onFocus={() => setCustomerOpen(true)}
-                  onBlur={() => setCustomerOpen(false)}
-                  onChange={(e) => {
-                    patch({ consignee_name: e.target.value, client_id: null });
-                    setCustomerOpen(true);
-                  }}
-                  className={inputCls}
-                />
-                {customerOpen && customerMatches.length > 0 && (
-                  <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-[4px] border border-[#DDE3EC] bg-white py-1 shadow-xl">
-                    {customerMatches.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        tabIndex={-1}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          pickCustomer(c);
-                        }}
-                        className="block w-full px-3 py-2 text-left text-[12.5px] hover:bg-[#EEF0F5]"
-                      >
-                        <span className="block truncate font-semibold text-[#0F172A]">{c.company_name || c.name}</span>
-                        <span className="block truncate text-[11px] text-[#64748B]">{[c.phone, c.gst_number, c.city].filter(Boolean).join(' · ')}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              {canAddCustomer && (
-                <button type="button" className={`${btnOutline} px-2.5`} onClick={() => setCustomerModal(true)} title="Add new customer" aria-label="Add new customer">
-                  <UserPlus className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-          </Field>
-          {text('consignee_address', 'Address', { max: 255, className: 'sm:col-span-2 lg:col-span-4' })}
-          {text('consignee_city', 'City', { max: 120 })}
-          {text('consignee_pincode', 'PIN code', { max: 12 })}
-          <Field label="State" htmlFor="dc-consignee_state" className="lg:col-span-2">
-            <select id="dc-consignee_state" value={form.consignee_state} onChange={(e) => patch({ consignee_state: e.target.value })} className={inputCls}>
-              <option value="">Select state</option>
-              {form.consignee_state && !findGstState(form.consignee_state) && <option value={form.consignee_state}>{form.consignee_state}</option>}
-              {GST_STATES.map((s) => (
-                <option key={s.code} value={s.name}>
-                  {s.code} – {s.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          {text('consignee_gstin', 'GSTIN', { max: 15, className: 'lg:col-span-2' })}
-        </div>
+      <Card title="Customer (ship to)">
+        <div className={grid}>{partyFields('consignee')}</div>
+      </Card>
+
+      <Card
+        title="Buyer (bill to)"
+        aside={
+          <label className="flex items-center gap-1.5 text-[12px] font-medium text-[#334155]">
+            <input
+              type="checkbox"
+              checked={form.buyer_same}
+              onChange={(e) => patch({ buyer_same: e.target.checked })}
+              className="h-3.5 w-3.5 accent-[#0F2147]"
+            />
+            Same as customer
+          </label>
+        }
+      >
+        {form.buyer_same ? (
+          <p className="px-4 py-3 text-[12px] text-[#64748B]">The buyer is the customer above. Untick this when the goods go to one person but another is buying them.</p>
+        ) : (
+          <div className={grid}>{partyFields('buyer')}</div>
+        )}
       </Card>
 
       <Card title="Reason and transport">
@@ -388,7 +417,7 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
                 maxLength={60}
                 placeholder="Write the reason"
                 onChange={(e) => patch({ reason_other: e.target.value })}
-                className={`${small} !w-56`}
+                className={`${smallInputCls} !w-56`}
               />
             )}
           </div>
@@ -433,7 +462,10 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
               placeholder="Scan a barcode, search products or type an item, then press Enter"
               onFocus={() => setItemOpen(true)}
               onBlur={() => setItemOpen(false)}
-              onChange={(e) => setItemQuery(e.target.value)}
+              onChange={(e) => {
+                setItemQuery(e.target.value);
+                setItemOpen(true);
+              }}
               onKeyDown={onItemKey}
               className={inputCls}
             />
@@ -490,66 +522,19 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
                 </tr>
               )}
               {form.lines.map((line, i) => {
-                const field = (key: 'description' | 'hsn_code' | 'unit' | 'remarks', label: string, max: number) => (
-                  <input
-                    aria-label={`Line ${i + 1} ${label}`}
-                    value={line[key]}
-                    maxLength={max}
-                    onChange={(e) => patchLine(line.key, { [key]: e.target.value })}
-                    className={small}
-                  />
-                );
-                const number = (key: 'quantity' | 'rate', label: string) => (
-                  <input
-                    aria-label={`Line ${i + 1} ${label}`}
-                    type="number"
-                    min="0"
-                    step={key === 'rate' ? '0.01' : 'any'}
-                    value={line[key]}
-                    onFocus={(e) => e.target.select()}
-                    onChange={(e) => patchLine(line.key, { [key]: Math.max(0, Number(e.target.value)) })}
-                    className={`${small} text-right tabular-nums`}
-                  />
-                );
+                const stock = (line.product_id && available.get(line.product_id)) ?? null;
                 return (
-                  <tr key={line.key}>
-                    <td className={`${td} pl-4 text-[#64748B]`}>{i + 1}</td>
-                    <td className={td}>{field('description', 'description', 255)}</td>
-                    <td className={td}>{field('hsn_code', 'HSN code', 12)}</td>
-                    <td className={td}>{number('quantity', 'quantity')}</td>
-                    <td className={td}>{field('unit', 'unit', 12)}</td>
-                    <td className={td}>{number('rate', 'rate')}</td>
-                    {form.charge_gst && (
-                      <td className={td}>
-                        <select
-                          aria-label={`Line ${i + 1} GST rate`}
-                          value={line.tax_rate}
-                          onChange={(e) => patchLine(line.key, { tax_rate: Number(e.target.value) })}
-                          className={small}
-                        >
-                          {[...new Set([...GST_RATES, line.tax_rate])]
-                            .sort((a, b) => a - b)
-                            .map((r) => (
-                              <option key={r} value={r}>
-                                {r}
-                              </option>
-                            ))}
-                        </select>
-                      </td>
-                    )}
-                    <td className={`${td} px-2 text-right font-semibold tabular-nums`}>{rupees(totals.items[i].amount)}</td>
-                    <td className={td}>{field('remarks', 'remarks', 100)}</td>
-                    <td className={`${td} text-center`}>
-                      <button
-                        type="button"
-                        onClick={() => patch({ lines: form.lines.filter((l) => l.key !== line.key) })}
-                        className="rounded p-1.5 text-[#94A3B8] hover:bg-rose-50 hover:text-[#DC2626]"
-                        aria-label={`Remove line ${i + 1}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </td>
-                  </tr>
+                  <ChallanLineRow
+                    key={line.key}
+                    line={line}
+                    index={i}
+                    amount={totals.items[i].amount}
+                    chargeGst={form.charge_gst}
+                    stock={stock}
+                    short={stock !== null && needed[line.product_id!] > stock}
+                    onChange={patchLine}
+                    onRemove={removeLine}
+                  />
                 );
               })}
             </tbody>
@@ -588,13 +573,21 @@ function ChallanEditor({ saved, source }: { saved?: Challan; source?: ChallanDra
         </div>
       </Card>
 
+      <Card title="Staff giving the goods">
+        <div className={grid}>
+          {text('staff_name', 'Name', { max: 120, className: 'lg:col-span-2' })}
+          {text('staff_phone', 'Phone', { max: 30, type: 'tel', className: 'lg:col-span-2' })}
+          <p className="self-end pb-2 text-[12px] text-[#64748B] sm:col-span-2">Printed on the challan with a space for their signature.</p>
+        </div>
+      </Card>
+
       {customerModal && (
         <NewCustomerModal
           defaultState={organization?.state}
-          onClose={() => setCustomerModal(false)}
+          onClose={() => setCustomerModal(null)}
           onCreated={(c) => {
-            setCustomerModal(false);
-            pickCustomer(c);
+            pickCustomer(c, customerModal);
+            setCustomerModal(null);
           }}
         />
       )}

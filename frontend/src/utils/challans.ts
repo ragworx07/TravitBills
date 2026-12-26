@@ -43,6 +43,16 @@ export function customerStreet(c: Customer) {
   return [c.address_line1, c.address_line2].filter(Boolean).join(', ').slice(0, 255);
 }
 
+/** Everything that shows stock, refreshed after a challan takes goods out or puts them back. */
+export const STOCK_QUERIES = ['products-active', 'products-list', 'stock-movements', 'inventory-dashboard'] as const;
+
+/** Quantity per product on a challan. */
+export function challanQuantities(items: ReadonlyArray<{ product_id?: number | null; quantity: number }>) {
+  const taken: Record<number, number> = {};
+  for (const { product_id: id, quantity } of items) if (id) taken[id] = Number(((taken[id] || 0) + Number(quantity)).toFixed(3));
+  return taken;
+}
+
 export const rupees = (n: number) =>
   Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 

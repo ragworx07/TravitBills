@@ -499,6 +499,20 @@ export interface ChallanInput {
   consignee_pincode?: string | null;
   consignee_state?: string | null;
   consignee_gstin?: string | null;
+  consignee_phone?: string | null;
+  /** Challans saved before buyers were added have no value here: the buyer is the consignee. */
+  buyer_same?: boolean;
+  buyer_client_id?: number | null;
+  buyer_name?: string | null;
+  buyer_address?: string | null;
+  buyer_city?: string | null;
+  buyer_pincode?: string | null;
+  buyer_state?: string | null;
+  buyer_gstin?: string | null;
+  buyer_phone?: string | null;
+  /** Who hands the goods over and signs. */
+  staff_name?: string | null;
+  staff_phone?: string | null;
   reason: ChallanReason;
   reason_other?: string | null;
   transport_mode?: string | null;
@@ -543,6 +557,8 @@ export interface ChallanListItem {
   reason: ChallanReason;
   total_amount: number;
   status: ChallanStatus;
+  /** False on an open challan saved before challans reduced stock. */
+  stock_posted: boolean;
   converted_bill_id?: number | null;
   converted_bill_number?: string | null;
 }

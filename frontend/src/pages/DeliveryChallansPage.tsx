@@ -11,7 +11,7 @@ import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { api } from '../services/api';
 import type { ChallanListItem, ChallanStatus } from '../types/api';
 import { hasPermission } from '../utils/access';
-import { canEditChallan, canInvoiceChallan, CHALLAN_STATUS_LABEL, challanReasonLabel, rupees } from '../utils/challans';
+import { canEditChallan, canInvoiceChallan, CHALLAN_STATUS_LABEL, challanReasonLabel, rupees, STOCK_QUERIES } from '../utils/challans';
 import { getApiErrorMessage } from '../utils/errors';
 import { formatDate } from '../utils/format';
 
@@ -63,9 +63,9 @@ export function DeliveryChallansPage() {
   const cancelChallan = useMutation({
     mutationFn: (c: ChallanListItem) => api.cancelChallan(c.id, 'Cancelled from the challan list'),
     onSuccess: (c) => {
-      notify.success(`Cancelled delivery challan ${c.challan_number}.`);
+      notify.success(`Cancelled delivery challan ${c.challan_number}. Any stock it took is back.`);
       queryClient.setQueryData(['challan', c.id], c);
-      void queryClient.invalidateQueries({ queryKey: ['challans'] });
+      for (const key of ['challans', ...STOCK_QUERIES]) void queryClient.invalidateQueries({ queryKey: [key] });
     },
     onError: (err) => notify.error(getApiErrorMessage(err, 'Could not cancel the challan')),
   });
@@ -86,8 +86,8 @@ export function DeliveryChallansPage() {
             <Truck className="h-5 w-5 text-[#0F2147]" /> Delivery challans
           </h1>
           <p className="mt-0.5 text-[12px] text-[#64748B]">
-            For goods sent with or without a sale. Stock and sales change only through an invoice. To make a challan from
-            an invoice, open All Bills.
+            For goods given without an invoice. Saving a challan reduces stock but is not counted as a sale until you make an
+            invoice. To make a challan from an invoice, open All Bills.
           </p>
         </div>
         {canCreate && (
@@ -125,7 +125,7 @@ export function DeliveryChallansPage() {
                   setSearch(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Challan, invoice, consignee or order no."
+                placeholder="Challan, invoice, customer or order no."
                 className={`${inputCls} h-8 w-72 pl-8`}
               />
             </div>
@@ -154,7 +154,7 @@ export function DeliveryChallansPage() {
               <tr className="bg-[#F3F5F9] text-left text-[11.5px] font-semibold text-[#334155]">
                 <th className={`${th} pl-4`}>Challan no.</th>
                 <th className={th}>Date</th>
-                <th className={th}>Consignee</th>
+                <th className={th}>Customer</th>
                 <th className={th}>Reason</th>
                 <th className={`${th} text-right`}>Value</th>
                 <th className={th}>Status</th>
@@ -196,6 +196,11 @@ export function DeliveryChallansPage() {
                       <span className={`rounded-[3px] border px-1.5 py-0.5 text-[10.5px] font-bold ${STATUS_STYLE[c.status]}`}>
                         {CHALLAN_STATUS_LABEL[c.status]}
                       </span>
+                      {c.status === 'open' && !c.stock_posted && (
+                        <span className="mt-0.5 block text-[11px] text-[#7A5600]" title="Saved before challans reduced stock. Its invoice will reduce it.">
+                          Stock not reduced
+                        </span>
+                      )}
                       {c.converted_bill_number && <span className="mt-0.5 block text-[11px] text-[#64748B]">{c.converted_bill_number}</span>}
                     </td>
                     <td className={`${td} pr-4`}>
@@ -217,7 +222,7 @@ export function DeliveryChallansPage() {
                               type="button"
                               className="rounded p-1.5 text-[#94A3B8] hover:bg-rose-50 hover:text-[#DC2626] disabled:opacity-50"
                               disabled={cancelChallan.isPending}
-                              onClick={() => window.confirm(`Cancel delivery challan ${c.challan_number}?`) && cancelChallan.mutate(c)}
+                              onClick={() => window.confirm(`Cancel delivery challan ${c.challan_number}?${c.stock_posted ? ' Its goods go back into stock.' : ''}`) && cancelChallan.mutate(c)}
                               title="Cancel challan"
                               aria-label={`Cancel delivery challan ${c.challan_number}`}
                             >

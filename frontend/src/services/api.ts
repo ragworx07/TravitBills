@@ -183,7 +183,7 @@ export const api = {
   cancelQuotation: async (quotationId: number, reason: string) =>
     (await http.post<Quotation>(`/quotations/${quotationId}/cancel`, { reason })).data,
 
-  // Delivery challans (goods sent out: no stock or sales effect until an invoice is made)
+  // Delivery challans (goods sent out: they reduce stock, but are no sale until an invoice is made)
   getNextChallanNumber: async () =>
     (await http.get<{ challan_number: string }>('/delivery-challans/next-number')).data,
   getChallans: async (params: { search?: string; status_filter?: string; page: number; page_size: number }) =>
