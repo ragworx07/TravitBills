@@ -35,6 +35,7 @@ ALL_PERMISSION_KEYS: tuple[str, ...] = (
     "bill_create",
     "bill_edit",
     "bill_cancel",
+    "bill_delete",
     "bill_price_override",
     "bill_discount_apply",
     "bill_print",
@@ -44,6 +45,7 @@ ALL_PERMISSION_KEYS: tuple[str, ...] = (
     # Inventory & Supplier Operations
     "product_manage",
     "product_toggle_active",
+    "product_delete",
     "supplier_manage",
     "purchase_create",
     "purchase_cancel",

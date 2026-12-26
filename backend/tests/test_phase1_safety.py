@@ -400,7 +400,7 @@ def test_backup_restores_every_row_exactly(erp_ctx, empty_database, tmp_path):  
     assert bill.status_code == 201, bill.text
     db.merge(SystemSetting(key="p1_backup_test", value={"on": True, "none": None, "text": tricky, "list": [1, "a"]}))
     # A folder moved into a newer folder: its parent row comes later in the table.
-    body = {"name": f"P1 backup {uuid.uuid4().hex[:6]}", "phone": "9000000000"}
+    body = {"name": f"P1 backup {uuid.uuid4().hex[:6]}", "company_name": "P1", "phone": "9000000000"}
     client_id = erp_ctx["client"].post(f"{API}/clients/", json=body, headers=erp_ctx["admin_hdrs"]).json()["id"]
     project = Project(client_id=client_id, project_name="P1", location="x", start_date=date(2026, 1, 1))
     db.add(project)

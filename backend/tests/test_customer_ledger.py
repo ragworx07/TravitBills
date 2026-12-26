@@ -186,8 +186,10 @@ def test_archived_customer_stays_only_while_it_has_sales(shop):
     sold, empty = shop.customer(), shop.customer()
     shop.bill(sold, 70)
     http, hdrs = shop.ctx["client"], shop.ctx["admin_hdrs"]
-    for c in (sold, empty):
-        assert http.delete(f"{API}/clients/{c.id}", headers=hdrs).status_code == 204
+    assert http.delete(f"{API}/clients/{empty.id}", headers=hdrs).status_code == 204
+    # Customers with sales cannot be archived any more, but some were before.
+    sold.deleted_at, sold.active = sold.created_at, False
+    shop.ctx["db"].commit()
     assert shop.row(sold)["archived"] is True
     assert shop.get("overview", search=empty.name).json()["total"] == 0
     assert shop.get(f"{sold.id}/transactions").status_code == 200
@@ -220,3 +222,96 @@ def test_access_follows_the_existing_permissions(shop, staff):  # noqa: F811
         assert shop.get(path, headers=biller).status_code == 200
     assert shop.get(f"{c.id}/audit", headers=biller).status_code == 403
     assert shop.get(f"{c.id}/audit", headers=auditor).status_code == 200
+
+
+def test_new_customer_needs_a_business_name(shop):
+    http, hdrs = shop.ctx["client"], shop.ctx["admin_hdrs"]
+    body = {"name": "Ravi", "phone": "9000000001"}
+    for blank in ({}, {"company_name": ""}, {"company_name": "   "}):
+        res = http.post(f"{API}/clients/", json={**body, **blank}, headers=hdrs)
+        assert res.status_code == 400, res.text
+        assert res.json()["detail"] == "Business / trade name is required"
+    res = http.post(f"{API}/clients/", json={**body, "company_name": " Ravi Stores "}, headers=hdrs)
+    assert res.status_code == 201, res.text
+    shop.ctx["created_clients"].append(res.json()["id"])
+    assert (res.json()["company_name"], res.json()["name"]) == ("Ravi Stores", "Ravi")
+
+
+def test_customer_name_is_optional(shop):
+    http, hdrs = shop.ctx["client"], shop.ctx["admin_hdrs"]
+    business = f"Only Business {uuid.uuid4().hex[:8]}"
+    ids = []
+    for extra in ({}, {"name": ""}, {"name": "  "}):
+        res = http.post(f"{API}/clients/", json={"company_name": business, "phone": "9", **extra}, headers=hdrs)
+        assert res.status_code == 201, res.text
+        ids.append(res.json()["id"])
+        shop.ctx["created_clients"].append(ids[-1])
+        assert (res.json()["company_name"], res.json()["name"]) == (business, business)
+
+    bill = _bill(shop.ctx, client_id=ids[0], client_name="")
+    assert bill.status_code == 201, bill.text
+    assert (bill.json()["company_name"], bill.json()["client_name"]) == (business, business)
+
+    def change(**fields):
+        res = http.put(f"{API}/clients/{ids[0]}", json={"phone": "9", **fields}, headers=hdrs)
+        assert res.status_code == 200, res.text
+        return res.json()["company_name"], res.json()["name"]
+
+    assert change(company_name="Renamed") == ("Renamed", "Renamed")
+    assert change() == ("Renamed", "Renamed")
+    assert change(company_name="Renamed", name="Ravi") == ("Renamed", "Ravi")
+    assert change(company_name="Again") == ("Again", "Ravi")
+    assert change(company_name="Again", name="") == ("Again", "Again")
+
+    res = http.post(f"{API}/clients/", json={"company_name": "L" * 150, "phone": "9"}, headers=hdrs)
+    assert res.status_code == 201, res.text
+    shop.ctx["created_clients"].append(res.json()["id"])
+
+
+@pytest.mark.parametrize("stored", ["", "same as the name"])
+def test_old_customer_without_a_business_name_still_works(shop, stored):
+    http, hdrs = shop.ctx["client"], shop.ctx["admin_hdrs"]
+    name = f"Old {uuid.uuid4().hex[:8]}"
+    c = shop.customer(name=name, company_name=stored and name)
+    listed = {row["id"]: row for row in http.get(f"{API}/clients/", headers=hdrs).json()}
+    assert listed[c.id]["name"] == name
+    bill = shop.bill(c, 100, client_name=name)
+    assert (bill["client_name"], shop.row(c)["total_invoiced"]) == (name, 100)
+
+    res = http.put(f"{API}/clients/{c.id}", json={"name": f"{name} 2", "phone": "9"}, headers=hdrs)
+    assert res.status_code == 200, res.text
+    assert res.json()["company_name"] == f"{name} 2"
+
+
+def test_changing_a_customer_never_loses_the_business_name(shop):
+    http, hdrs = shop.ctx["client"], shop.ctx["admin_hdrs"]
+    c = shop.customer(company_name="Kept Traders")
+    res = http.put(f"{API}/clients/{c.id}", json={"name": "New person", "phone": "9"}, headers=hdrs)
+    assert (res.status_code, res.json()["company_name"], res.json()["name"]) == (200, "Kept Traders", "New person")
+
+
+def test_lists_are_in_order_of_the_business_name(shop):
+    tag = uuid.uuid4().hex[:8]
+    b = shop.customer(name=f"{tag} 1", company_name=f"{tag} B")
+    a = shop.customer(name=f"{tag} 2", company_name=f"{tag} A")
+    old = shop.customer(name=f"{tag} C", company_name="")
+    want = [a.id, b.id, old.id]
+    page = shop.get("overview", search=tag, sort_by="name", sort_dir="asc").json()
+    assert [row["id"] for row in page["items"]] == want
+    rows = shop.ctx["client"].get(f"{API}/clients/", headers=shop.ctx["admin_hdrs"]).json()
+    assert [row["id"] for row in rows if row["id"] in want] == want
+
+    # The totals cover the whole list on every page, also on one past the end.
+    for number, size in ((1, 3), (1, 1), (2, 2), (9, 2)):
+        part = shop.get("overview", search=tag, page=number, page_size=size).json()
+        assert (part["total"], part["totals"]) == (3, page["totals"])
+
+
+def test_bills_and_payments_show_the_business_name(shop):
+    http, hdrs = shop.ctx["client"], shop.ctx["admin_hdrs"]
+    c = shop.customer(name="Person", company_name="Shown Traders")
+    bill = shop.bill(c, 100, client_name="Person", company_name="Shown Traders")
+    assert (bill["company_name"], bill["client_name"]) == ("Shown Traders", "Person")
+    shop.pay(bill, 40)
+    payments = http.get(f"{API}/billing/payments", params={"bill_id": bill["id"]}, headers=hdrs).json()
+    assert [p["party_name"] for p in payments] == ["Shown Traders"]

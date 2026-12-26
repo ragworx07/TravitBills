@@ -53,6 +53,7 @@ HIDDEN_COLUMNS = frozenset(
         ("bills", "shareholder_id"),
         ("bills", "custom_project_name"),
         ("bills", "gst_only"),
+        ("bills", "previous_numbers"),
         ("delivery_challans", "document"),
         ("material_master", "default_unit_cost"),
         ("material_master", "has_bundle_conversion"),
@@ -65,8 +66,8 @@ HIDDEN_COLUMNS = frozenset(
 )
 
 TABLE_NOTES: dict[str, str] = {
-    "clients": "Customer master directory. Use name, company_name, phone, gst_number, state, opening_balance, active.",
-    "material_master": "Product & service inventory catalog. selling_price is sale rate, purchase_price is cost rate, tax_rate is GST %, hsn_code is HSN/SAC, current_stock is live available quantity, reorder_level is low-stock alert threshold.",
+    "clients": "Customer master directory. Exclude rows where deleted_at IS NOT NULL. Use name, company_name, phone, gst_number, state, opening_balance, active.",
+    "material_master": "Product & service inventory catalog. Exclude rows where deleted_at IS NOT NULL. selling_price is sale rate, purchase_price is cost rate, tax_rate is GST %, hsn_code is HSN/SAC, current_stock is live available quantity, reorder_level is low-stock alert threshold.",
     "vendor_master": "Supplier master directory. company_name/name, gst_number, state, payment_terms, credit_days, active.",
     "bills": "Sales invoices & non-GST bills. doc_type is 'gst_tax_invoice', 'non_gst_bill', or 'credit_note'. is_gst boolean indicates taxable GST supply. status is 'unpaid', 'partial', 'paid', or 'cancelled'. Exclude status='cancelled' and cancelled_at IS NOT NULL when summing active sales.",
     "bill_items": "Line items of a sales invoice (linked to bills.id and optionally material_master.id via product_id).",

@@ -33,6 +33,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { SNB_NAME, SnbLogoPicture } from '../brand/SnbLogo';
 import { AIGuideSpotlight } from '../components/ai/AIGuideSpotlight';
 import { FloatingAIChatbot } from '../components/ai/FloatingAIChatbot';
+import { RefreshButton } from '../components/RefreshButton';
 import { AIChatSessionProvider } from '../contexts/AIChatSessionContext';
 import { AIGuideProvider } from '../contexts/AIGuideContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -382,6 +383,8 @@ export function AppLayout() {
 
         <div ref={headerActionsRef} className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
           <span className="hidden text-[12px] text-white/75 xl:inline">{fyLabel}</span>
+
+          <RefreshButton />
 
           <div className="relative">
             <button

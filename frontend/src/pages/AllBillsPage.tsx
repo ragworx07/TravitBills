@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Ban,
   ChevronLeft,
@@ -10,25 +10,29 @@ import {
   Plus,
   Printer,
   Search,
+  Trash2,
   Truck,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
+import { DeleteDialog } from '../components/DeleteDialog';
 import { InvoiceCopyPicker, InvoiceFormatPicker, NoCopyChosen } from '../components/InvoiceCopyPicker';
 import { downloadInvoicePdf, InvoicePDF, printInvoiceElement } from '../components/InvoicePDF';
 import { PaymentsToReverse } from '../components/PaymentsToReverse';
 import { SectionCard } from '../components/SectionCard';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
+import { useCustomers } from '../hooks/useCustomers';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { useInvoiceCopies } from '../hooks/useInvoiceCopies';
 import { useInvoiceFormat } from '../hooks/useInvoiceFormat';
 import { api } from '../services/api';
-import type { Bill } from '../types/api';
+import type { Bill, PagedBillsResponse } from '../types/api';
 import { hasPermission } from '../utils/access';
 import { editBillPath, editBlockedReason } from '../utils/bills';
+import { customerLabel, partyContact, partyLabel, partyName } from '../utils/customers';
 import { getApiErrorMessage } from '../utils/errors';
 import { printHtmlDocument } from '../utils/fileActions';
 import { formatDate, localDateKey } from '../utils/format';
@@ -73,6 +77,7 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
   const [cancelTarget, setCancelTarget] = useState<Bill | null>(null);
   const [cancelBlocked, setCancelBlocked] = useState(true);
   const [cancelReason, setCancelReason] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<Bill | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
 
   const canCreate = hasPermission(user?.role, 'bill_create');
@@ -80,11 +85,9 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
   const canPrint = hasPermission(user?.role, 'bill_print');
   const canPay = hasPermission(user?.role, 'bill_payment_record');
   const canCancel = hasPermission(user?.role, 'bill_cancel');
+  const canDelete = hasPermission(user?.role, 'bill_delete');
 
-  const { data: customers = [] } = useQuery({
-    queryKey: ['customers-list'],
-    queryFn: () => api.getCustomers(),
-  });
+  const customers = useCustomers();
 
   const { data: organization } = useQuery({
     queryKey: ['org-settings'],
@@ -125,6 +128,8 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
         page,
         page_size: pageSize,
       }),
+    // The rows on screen stay until the next page or filter result arrives.
+    placeholderData: keepPreviousData,
   });
 
   useEffect(() => {
@@ -188,6 +193,28 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
     onError: (err) => notify.error(getApiErrorMessage(err, 'Could not cancel invoice')),
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: (bill: Bill) => api.deleteCancelledBill(bill.id),
+    onSuccess: (_, bill) => {
+      notify.success(`Invoice ${bill.bill_number} deleted.`);
+      setDeleteTarget(null);
+      // The row goes at once; the lists are then checked against the server.
+      queryClient.setQueriesData<PagedBillsResponse>({ queryKey: ['all-bills-paged'] }, (old) =>
+        old?.items.some((b) => b.id === bill.id)
+          ? { ...old, items: old.items.filter((b) => b.id !== bill.id), total: old.total - 1 }
+          : old,
+      );
+      if (bills.length === 1 && page > 1) setPage(page - 1);
+      void queryClient.invalidateQueries({ queryKey: ['all-bills-paged'] });
+      void queryClient.invalidateQueries({ queryKey: ['report-sales'] });
+      void queryClient.invalidateQueries({ queryKey: ['customer-transactions'] });
+    },
+    onError: (err) => {
+      notify.error(getApiErrorMessage(err, 'Could not delete the invoice'));
+      void queryClient.invalidateQueries({ queryKey: ['all-bills-paged'] });
+    },
+  });
+
   function openPaymentModal(bill: Bill) {
     setPaymentModalBill(bill);
     setPayAmount(String(Number(bill.balance_amount || 0).toFixed(2)));
@@ -218,7 +245,7 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
         return `<tr>
           <td><strong>${escapeHtml(bill.bill_number)}</strong></td>
           <td>${escapeHtml(formatDate(bill.bill_date))}</td>
-          <td>${escapeHtml(bill.client_name)}${bill.party_gstin ? `<div class="sub">GSTIN: ${escapeHtml(bill.party_gstin)}</div>` : ''}</td>
+          <td>${escapeHtml(partyLabel(bill.company_name, bill.client_name))}${bill.party_gstin ? `<div class="sub">GSTIN: ${escapeHtml(bill.party_gstin)}</div>` : ''}</td>
           <td>${escapeHtml(typeLabel)}</td>
           <td class="num">${escapeHtml(money(bill.subtotal))}</td>
           <td class="num">${escapeHtml(money(bill.tax_amount))}</td>
@@ -359,7 +386,7 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
             <option value="">All Customers</option>
             {customers.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name}
+                {customerLabel(c)}
               </option>
             ))}
           </select>
@@ -518,7 +545,10 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
                         <td className="px-3 py-2.5 font-bold text-graphite">{bill.bill_number}</td>
                         <td className="px-3 py-2.5 text-muted">{formatDate(bill.bill_date)}</td>
                         <td className="px-3 py-2.5">
-                          <div className="font-semibold text-graphite">{bill.client_name}</div>
+                          <div className="font-semibold text-graphite">{partyName(bill.company_name, bill.client_name)}</div>
+                          {partyContact(bill.company_name, bill.client_name) && (
+                            <div className="text-[11px] text-muted">{partyContact(bill.company_name, bill.client_name)}</div>
+                          )}
                           {bill.party_gstin && <div className="text-[11px] text-muted">GSTIN: {bill.party_gstin}</div>}
                         </td>
                         <td className="px-3 py-2.5">
@@ -585,6 +615,17 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
                                 title="Cancel Invoice"
                               >
                                 <Ban className="h-4 w-4" />
+                              </button>
+                            )}
+                            {canDelete && bill.status === 'cancelled' && (
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget(bill)}
+                                className="rounded-lg p-1.5 text-rose-700 hover:bg-rose-50"
+                                title="Delete Cancelled Invoice"
+                                aria-label={`Delete ${bill.bill_number}`}
+                              >
+                                <Trash2 className="h-4 w-4" />
                               </button>
                             )}
                           </div>
@@ -780,6 +821,24 @@ export function AllBillsPage({ contextSection = 'billing' }: { contextSection?: 
             </div>
           </div>
         </div>
+      )}
+
+      {/* Delete Cancelled Invoice Modal */}
+      {deleteTarget && (
+        <DeleteDialog
+          title={`Delete Invoice ${deleteTarget.bill_number}?`}
+          subject={`${partyName(deleteTarget.company_name, deleteTarget.client_name)} · ${formatDate(deleteTarget.bill_date)} · ${money(deleteTarget.total_amount)}`}
+          note="It will disappear from All Bills, reports and the customer's account, and cannot be brought back from the app. The audit log keeps a record, and the number will not be used again."
+          warning={
+            deleteTarget.is_gst
+              ? 'This is a GST document. Cancelled numbers are still counted in GSTR-1 (documents issued), so save its PDF and tell your accountant before deleting.'
+              : undefined
+          }
+          noun="Invoice"
+          pending={deleteMutation.isPending}
+          onDelete={() => deleteMutation.mutate(deleteTarget)}
+          onClose={() => setDeleteTarget(null)}
+        />
       )}
 
       {/* Cancel Invoice Modal */}

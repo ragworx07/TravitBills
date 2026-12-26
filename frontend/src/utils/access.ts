@@ -19,6 +19,7 @@ export type PermissionKey =
   | 'bill_create'
   | 'bill_edit'
   | 'bill_cancel'
+  | 'bill_delete'
   | 'bill_price_override'
   | 'bill_discount_apply'
   | 'bill_print'
@@ -27,6 +28,7 @@ export type PermissionKey =
   | 'customer_delete'
   | 'product_manage'
   | 'product_toggle_active'
+  | 'product_delete'
   | 'supplier_manage'
   | 'purchase_create'
   | 'purchase_cancel'
@@ -85,13 +87,15 @@ export const permissionDefinitions: PermissionDefinition[] = [
   { key: 'bill_discount_apply', label: 'Apply Discounts', description: 'Apply line-item and invoice-level discounts.', category: 'Billing & Customers', module: 'Sales Invoices' },
   { key: 'bill_print', label: 'Print & Export Invoices', description: 'Print GST Tax Invoice / Non-GST Receipt.', category: 'Billing & Customers', module: 'Sales Invoices' },
   { key: 'bill_cancel', label: 'Cancel Invoices', description: 'Cancel an invoice and reverse stock movements.', category: 'Billing & Customers', module: 'Sales Invoices' },
+  { key: 'bill_delete', label: 'Delete Cancelled Invoices', description: 'Remove a cancelled invoice from the lists. Its history and number are kept.', category: 'Billing & Customers', module: 'Sales Invoices' },
   { key: 'bill_payment_record', label: 'Record Customer Payments', description: 'Record collections against open sales bills.', category: 'Billing & Customers', module: 'Customers' },
   { key: 'customer_manage', label: 'Add & Edit Customers', description: 'Create and update customer records inline or in ledger.', category: 'Billing & Customers', module: 'Customers' },
-  { key: 'customer_delete', label: 'Delete Customers', description: 'Archive/remove customer records.', category: 'Billing & Customers', module: 'Customers' },
+  { key: 'customer_delete', label: 'Delete / Deactivate Customers', description: 'Delete a customer without records, or make one inactive.', category: 'Billing & Customers', module: 'Customers' },
 
   // 3. Inventory & Purchasing (workflow order)
   { key: 'product_manage', label: 'Add & Edit Products', description: 'Create and update product prices, GST, HSN & reorder levels.', category: 'Inventory & Purchasing', module: 'Products' },
   { key: 'product_toggle_active', label: 'Activate / Deactivate Products', description: 'Enable or archive products in catalog.', category: 'Inventory & Purchasing', module: 'Products' },
+  { key: 'product_delete', label: 'Delete Products', description: 'Delete a product that was never used on a bill, quotation or challan.', category: 'Inventory & Purchasing', module: 'Products' },
   { key: 'supplier_manage', label: 'Manage Suppliers', description: 'Create, edit, and toggle supplier accounts.', category: 'Inventory & Purchasing', module: 'Purchasing' },
   { key: 'purchase_create', label: 'Create Purchase Bills', description: 'Save supplier purchase bills and increment stock.', category: 'Inventory & Purchasing', module: 'Purchasing' },
   { key: 'purchase_payment_record', label: 'Record Supplier Payments', description: 'Record payments against supplier purchase bills.', category: 'Inventory & Purchasing', module: 'Purchasing' },

@@ -214,7 +214,7 @@ def test_end_to_end_inventory_purchase_billing_finance_and_backup(erp_ctx):
     tag = uuid.uuid4().hex[:6]
     cust_res = c.post(
         "/api/v1/clients/",
-        json={"name": f"Acme Retail {tag}", "phone": "9876543210", "state": "Tamil Nadu", "gst_number": "33ABCDE1234F1Z5"},
+        json={"name": f"Acme Retail {tag}", "company_name": f"Acme Retail {tag}", "phone": "9876543210", "state": "Tamil Nadu", "gst_number": "33ABCDE1234F1Z5"},
         headers=adm_h,
     )
     assert cust_res.status_code == 201, cust_res.text
@@ -485,3 +485,36 @@ def test_end_to_end_inventory_purchase_billing_finance_and_backup(erp_ctx):
         names = zf.namelist()
         assert any("financials/bills.csv" in n for n in names)
         assert any("financials/purchase_bills.csv" in n for n in names)
+
+
+def test_stock_alerts_add_up_every_product_but_list_only_what_needs_attention(erp_ctx):
+    c, hdrs = erp_ctx["client"], erp_ctx["admin_hdrs"]
+
+    def dashboard():
+        res = c.get("/api/v1/products/dashboard", headers=hdrs)
+        assert res.status_code == 200, res.text
+        return res.json()
+
+    before = dashboard()
+    tag = uuid.uuid4().hex[:8]
+    # "!" sorts first, so these are inside the 20 products listed.
+    for name, fields in {
+        "enough": {"opening_stock": 10, "purchase_price": 2.5},
+        "low": {"opening_stock": 5, "purchase_price": 4},
+        "out": {"opening_stock": 0, "purchase_price": 4},
+        "service": {"item_type": "service"},
+        "inactive": {"opening_stock": 1, "active": False},
+    }.items():
+        body = {"name": f"! {tag} {name}", "unit": "pcs", "item_type": "goods", "reorder_level": 5, "active": True, **fields}
+        res = c.post("/api/v1/products/", json=body, headers=hdrs)
+        assert res.status_code == 201, res.text
+        erp_ctx["created_products"].append(res.json()["id"])
+
+    after = dashboard()
+    keys = (
+        "total_active_products", "total_inactive_products", "goods_count", "services_count",
+        "low_stock_count", "out_of_stock_count", "total_stock_quantity", "inventory_valuation",
+    )
+    assert [round(after[k] - before[k], 2) for k in keys] == [4, 1, 3, 1, 1, 1, 15, 45]
+    listed = {k: [p["name"] for p in after[k] if tag in p["name"]] for k in ("low_stock_products", "out_of_stock_products")}
+    assert listed == {"low_stock_products": [f"! {tag} low"], "out_of_stock_products": [f"! {tag} out"]}

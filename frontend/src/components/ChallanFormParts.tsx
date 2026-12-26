@@ -2,6 +2,7 @@ import { Trash2, UserPlus } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 
 import type { ChallanItemInput, Customer } from '../types/api';
+import { customerContact, customerTitle, findCustomers } from '../utils/customers';
 import { btnOutline, Field, inputCls } from './billing/ui';
 
 export const smallInputCls = `${inputCls} h-8 px-2 text-[12.5px]`;
@@ -28,10 +29,7 @@ export function CustomerNameField({
   const [open, setOpen] = useState(false);
   const matches = useMemo(() => {
     if (!open) return [];
-    const q = value.trim().toLowerCase();
-    const found =
-      q && !linked ? customers.filter((c) => [c.name, c.company_name, c.phone, c.gst_number].some((v) => v?.toLowerCase().includes(q))) : customers;
-    return found.slice(0, 12);
+    return findCustomers(customers, linked ? '' : value, 12);
   }, [open, customers, value, linked]);
 
   return (
@@ -53,7 +51,7 @@ export function CustomerNameField({
             className={inputCls}
           />
           {matches.length > 0 && (
-            <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-[4px] border border-[#DDE3EC] bg-white py-1 shadow-xl">
+            <div className="absolute left-0 top-full z-30 mt-1 max-h-64 w-full min-w-[min(20rem,80vw)] overflow-y-auto rounded-[4px] border border-[#DDE3EC] bg-white py-1 shadow-xl">
               {matches.map((c) => (
                 <button
                   key={c.id}
@@ -66,8 +64,8 @@ export function CustomerNameField({
                   }}
                   className="block w-full px-3 py-2 text-left text-[12.5px] hover:bg-[#EEF0F5]"
                 >
-                  <span className="block truncate font-semibold text-[#0F172A]">{c.company_name || c.name}</span>
-                  <span className="block truncate text-[11px] text-[#64748B]">{[c.phone, c.gst_number, c.city].filter(Boolean).join(' · ')}</span>
+                  <span className="block truncate font-semibold text-[#0F172A]">{customerTitle(c)}</span>
+                  <span className="block truncate text-[11px] text-[#64748B]">{[customerContact(c), c.phone, c.gst_number, c.city].filter(Boolean).join(' · ')}</span>
                 </button>
               ))}
             </div>

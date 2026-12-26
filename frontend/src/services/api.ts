@@ -100,8 +100,7 @@ export const api = {
   },
 
   // Customers (backed by /clients)
-  getCustomers: async (params?: { search?: string; active_only?: boolean }) =>
-    (await http.get<Customer[]>('/clients/', { params })).data,
+  getCustomers: async () => (await http.get<Customer[]>('/clients/')).data,
   getCustomerLedgerSummary: async () =>
     (await http.get<CustomerLedgerSummaryItem[]>('/clients/ledger-summary')).data,
   getCustomerStatement: async (customerId: number) =>
@@ -119,6 +118,8 @@ export const api = {
     (await http.post<Customer>('/clients/', payload)).data,
   updateCustomer: async (customerId: number, payload: Partial<Customer>) =>
     (await http.put<Customer>(`/clients/${customerId}`, payload)).data,
+  toggleCustomerActive: async (customerId: number) =>
+    (await http.patch<Customer>(`/clients/${customerId}/toggle-active`)).data,
   deleteCustomer: async (customerId: number) =>
     (await http.delete(`/clients/${customerId}`)).data,
 
@@ -161,6 +162,9 @@ export const api = {
     (await http.put<Bill>(`/billing/bills/${billId}`, payload)).data,
   cancelBill: async (billId: number, reason: string) =>
     (await http.post<Bill>(`/billing/bills/${billId}/cancel`, { reason })).data,
+  deleteCancelledBill: async (billId: number) => {
+    await http.delete(`/billing/bills/${billId}`);
+  },
   recordBillPayment: async (billId: number, payload: BillRecordPaymentInput) =>
     (await http.post<Bill>(`/billing/bills/${billId}/record-payment`, payload)).data,
   getBillPayments: async (billId?: number) =>

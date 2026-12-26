@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, Save } from 'lucide-react';
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { SectionCard } from '../components/SectionCard';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
+import { useServerForm } from '../hooks/useServerForm';
 import { api } from '../services/api';
 import type { GeneralSettings, SupplyType } from '../types/api';
 import { hasPermission } from '../utils/access';
@@ -39,11 +39,7 @@ export function GeneralSettingsPage() {
     queryFn: api.getGeneralSettings,
   });
 
-  const [form, setForm] = useState<GeneralSettings>(DEFAULT_SETTINGS);
-
-  useEffect(() => {
-    if (data) setForm(data);
-  }, [data]);
+  const [form, setForm] = useServerForm<GeneralSettings>(DEFAULT_SETTINGS, data);
 
   const saveMutation = useMutation({
     mutationFn: () => api.updateGeneralSettings(form),

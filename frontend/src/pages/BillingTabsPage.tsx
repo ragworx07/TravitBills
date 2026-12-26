@@ -2,6 +2,7 @@ import { ClipboardList, FileText, Plus, Receipt, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
+import { REFRESH_EVENT } from '../components/RefreshButton';
 import { useNotify } from '../contexts/NotificationContext';
 import { clearTabDraft, GeneralBillingPage, type BillingTabSummary } from './GeneralBillingPage';
 
@@ -54,6 +55,13 @@ export function BillingTabsPage() {
   useEffect(() => {
     window.localStorage.setItem(TABS_KEY, JSON.stringify(tabs));
   }, [tabs]);
+
+  // The refresh icon also checks the next free invoice number.
+  useEffect(() => {
+    const onRefresh = () => setNumberEpoch((n) => n + 1);
+    window.addEventListener(REFRESH_EVENT, onRefresh);
+    return () => window.removeEventListener(REFRESH_EVENT, onRefresh);
+  }, []);
 
   const addTab = useCallback(() => {
     setTabs((t) => {

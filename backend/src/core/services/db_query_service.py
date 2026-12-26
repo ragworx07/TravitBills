@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any, Callable
 
 from fastapi import HTTPException, status
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from src.api.rest.dependencies import user_has_permission
@@ -134,7 +134,7 @@ class DBQueryService:
             [
                 b.bill_number,
                 str(b.bill_date),
-                b.client_name,
+                b.party_name,
                 round(_to_float(b.total_amount), 2),
                 round(_to_float(b.paid_amount), 2),
                 round(max(_to_float(b.total_amount) - _to_float(b.paid_amount), 0.0), 2),
@@ -276,17 +276,18 @@ class DBQueryService:
             return denied
         q = self.db.query(Client).filter(Client.deleted_at == None)
         if extraction.customer_name:
-            q = q.filter(Client.name.ilike(f"%{extraction.customer_name}%"))
-        customers = q.order_by(Client.name.asc()).limit(extraction.limit).all()
+            term = f"%{extraction.customer_name}%"
+            q = q.filter(or_(Client.company_name.ilike(term), Client.name.ilike(term)))
+        customers = q.order_by(Client.display_name.asc()).limit(extraction.limit).all()
         rows = [
-            [c.name, c.company_name or "-", c.phone or "-", c.gst_number or "-", c.city or "-", c.state or "-"]
+            [c.display_name, c.name, c.phone or "-", c.gst_number or "-", c.city or "-", c.state or "-"]
             for c in customers
         ]
         return AIChatResponse(
             type="table",
             title="Customers",
             summary=f"{len(rows)} customer(s) matched.",
-            columns=["Name", "Company", "Phone", "GSTIN", "City", "State"],
+            columns=["Business name", "Customer name", "Phone", "GSTIN", "City", "State"],
             rows=rows,
             intent="customer_details",
             actions=[AIChatAction(label="Open Billing", url="/billing")],
@@ -302,13 +303,14 @@ class DBQueryService:
         if end_d:
             q = q.filter(Bill.bill_date <= end_d)
         if extraction.customer_name:
-            q = q.filter(Bill.client_name.ilike(f"%{extraction.customer_name}%"))
+            term = f"%{extraction.customer_name}%"
+            q = q.filter(or_(Bill.company_name.ilike(term), Bill.client_name.ilike(term)))
         bills = q.order_by(Bill.bill_date.desc(), Bill.id.desc()).limit(extraction.limit).all()
         rows = [
             [
                 b.bill_number,
                 str(b.bill_date),
-                b.client_name,
+                b.party_name,
                 "GST" if b.is_gst else "Non-GST",
                 round(_to_float(b.total_amount), 2),
                 round(_to_float(b.paid_amount), 2),

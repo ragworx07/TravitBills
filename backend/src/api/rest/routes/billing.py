@@ -20,6 +20,7 @@ from src.core.services.bill_editing import (
     check_einvoice_unchanged,
     describe_changes,
     move_payments_to_customer,
+    renumber_bill,
 )
 from src.core.services.calculation_service import calculate_document_totals, q2, to_decimal
 from src.core.services.inventory_service import (
@@ -78,22 +79,18 @@ def _get_prefix(db: Session, doc_type: str) -> str:
     return str(cfg.get("invoice_prefix") or "INV").strip().upper()
 
 
-def _bill_number_exists(db: Session, bill_number: str, exclude_id: int | None = None) -> bool:
-    query = db.query(Bill.id).filter(Bill.bill_number == bill_number)
-    if exclude_id is not None:
-        query = query.filter(Bill.id != exclude_id)
-    return query.first() is not None
-
-
 def _generate_bill_number(db: Session, doc_type: str = "gst_tax_invoice") -> str:
     year = datetime.now().year
     prefix = _get_prefix(db, doc_type)
     count = int(db.query(func.count(Bill.id)).filter(Bill.doc_type == doc_type).scalar() or 0) + 1
-    while True:
-        candidate = f"{prefix}-{year}-{count:04d}"
-        if not _bill_number_exists(db, candidate):
-            return candidate
+    # Read once, not once per number tried. Capital and small letters count as the same number.
+    number = func.upper(Bill.bill_number)
+    taken = set(db.scalars(select(number).where(number.startswith(f"{prefix}-{year}-", autoescape=True))))
+    for earlier in db.scalars(select(Bill.previous_numbers).where(Bill.previous_numbers.isnot(None))):
+        taken.update(old.upper() for old in earlier)
+    while (candidate := f"{prefix}-{year}-{count:04d}") in taken:
         count += 1
+    return candidate
 
 
 def _resolve_bill_number(db: Session, requested: str | None, doc_type: str, exclude_id: int | None = None) -> str:
@@ -102,15 +99,28 @@ def _resolve_bill_number(db: Session, requested: str | None, doc_type: str, excl
     custom = (requested or "").strip()
     if not custom:
         return _generate_bill_number(db, doc_type)
-    if _bill_number_exists(db, custom, exclude_id=exclude_id):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                f"Invoice number {custom} is already in use. If you just pressed Save, look for it under All Bills "
-                "before saving again. Otherwise choose another number."
-            ),
+    same_number = db.query(Bill).filter(func.upper(Bill.bill_number) == custom.upper())
+    if exclude_id is not None:
+        same_number = same_number.filter(Bill.id != exclude_id)
+    used_by = same_number.first()
+    if used_by is None:
+        return custom
+    if exclude_id is not None:
+        state = "cancelled invoice" if used_by.cancelled_at is not None else "invoice"
+        if used_by.deleted_at is not None:
+            state = "deleted invoice"
+        detail = (
+            f"Number {custom} is already used on the {state} for {used_by.client_name} dated "
+            f"{used_by.bill_date:%d-%m-%Y}. Choose another number."
         )
-    return custom
+    elif used_by.deleted_at is not None:
+        detail = f"Invoice number {custom} was used on an invoice that is now deleted. Choose another number."
+    else:
+        detail = (
+            f"Invoice number {custom} is already in use. If you just pressed Save, look for it under All Bills "
+            "before saving again. Otherwise choose another number."
+        )
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
 
 
 def _hydrate_customer_details(db: Session, payload: BillCreate | BillUpdate) -> dict:
@@ -125,7 +135,7 @@ def _hydrate_customer_details(db: Session, payload: BillCreate | BillUpdate) -> 
     if payload.client_id:
         client = get_or_404(db, Client, payload.client_id)
         if not client_name:
-            client_name = client.company_name or client.name
+            client_name = client.display_name
         if not company_name:
             company_name = client.company_name
         if not party_gstin:
@@ -338,6 +348,11 @@ def enforce_item_permissions(
                         "'bill_price_override' permission to bill one-off items."
                     ),
                 )
+        elif product.deleted_at is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Product '{product.name}' was deleted. Remove it and choose another product.",
+            )
         else:
             catalog_price = q2(to_decimal(product.selling_price))
             entered_price = q2(to_decimal(item.rate))
@@ -444,7 +459,7 @@ def list_bills(
     )
     sort_col = {
         "bill_number": Bill.bill_number,
-        "client_name": Bill.client_name,
+        "client_name": Bill.party_name,
         "total_amount": Bill.total_amount,
         "status": Bill.status,
         "bill_date": Bill.bill_date,
@@ -493,7 +508,7 @@ def list_bills_paged(
     total = int(filter_query.count())
     sort_col = {
         "bill_number": Bill.bill_number,
-        "client_name": Bill.client_name,
+        "client_name": Bill.party_name,
         "total_amount": Bill.total_amount,
         "status": Bill.status,
         "bill_date": Bill.bill_date,
@@ -704,8 +719,9 @@ def update_bill(
     before = bill_snapshot(bill)
     saved_irn = bill.irn
     customer_changed = payload.client_id != bill.client_id
-    if payload.bill_number is not None and payload.bill_number.strip():
-        bill.bill_number = _resolve_bill_number(db, payload.bill_number, bill.doc_type, exclude_id=bill.id)
+    new_number = (payload.bill_number or "").strip()
+    if new_number and new_number != bill.bill_number:
+        renumber_bill(db, bill, _resolve_bill_number(db, new_number, bill.doc_type, exclude_id=bill.id))
     bill.client_id = payload.client_id
     bill.bill_date = payload.bill_date
     bill.due_date = payload.due_date or payload.bill_date
@@ -794,6 +810,39 @@ def cancel_bill(
     return _build_bill_response(bill)
 
 
+@router.delete("/bills/{bill_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_cancelled_bill(
+    bill_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_permission("bill_delete")),
+):
+    """Take a cancelled invoice off every list. The row stays in the database, so its number is never reused."""
+    bill = db.query(Bill).filter(Bill.id == bill_id).with_for_update().first()
+    if not bill or bill.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if bill.cancelled_at is None:
+        raise HTTPException(status_code=400, detail="Only a cancelled invoice can be deleted. Cancel it first.")
+    has_payment = (
+        db.query(BillPayment.id).filter(BillPayment.bill_id == bill.id, BillPayment.deleted_at.is_(None)).first()
+    )
+    if has_payment:
+        raise HTTPException(status_code=400, detail="A payment is still recorded on this invoice, so it cannot be deleted.")
+
+    bill.deleted_at = datetime.utcnow()
+    # log_action commits, so the invoice is never deleted without its history entry.
+    log_action(
+        db,
+        user,
+        "delete",
+        "bills",
+        bill.id,
+        details=(
+            f"Deleted cancelled invoice {bill.bill_number} · {bill.party_name} · {bill.bill_date:%d-%m-%Y} · "
+            f"₹{to_decimal(bill.total_amount):,.2f} · cancelled because: {bill.cancel_reason or 'no reason given'}"
+        ),
+    )
+
+
 @router.post("/bills/{bill_id}/record-payment", response_model=BillPaymentResponse)
 def record_bill_payment(
     bill_id: int,
@@ -848,7 +897,7 @@ def record_bill_payment(
         bill_id=bp.bill_id,
         bill_number=bill.bill_number,
         client_id=bp.client_id,
-        party_name=bill.client_name,
+        party_name=bill.party_name,
         payment_date=bp.payment_date,
         amount=float(bp.amount),
         payment_mode=bp.payment_mode,
@@ -881,7 +930,7 @@ def list_bill_payments(
             bill_id=p.bill_id,
             bill_number=b.bill_number,
             client_id=p.client_id,
-            party_name=b.client_name,
+            party_name=b.party_name,
             payment_date=p.payment_date,
             amount=float(p.amount),
             payment_mode=p.payment_mode,

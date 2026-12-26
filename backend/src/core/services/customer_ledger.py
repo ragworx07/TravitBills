@@ -141,7 +141,6 @@ def customer_overview(
     elif balance == "clear":
         query = query.where(c.outstanding_balance <= 0)
 
-    found = query.subquery().c
     summed = (
         "invoice_count",
         "opening_balance",
@@ -151,22 +150,34 @@ def customer_overview(
         "outstanding_balance",
         "overdue_amount",
     )
-    totals = db.execute(
-        select(
-            func.count(found.id).label("customer_count"),
-            *(func.coalesce(func.sum(found[name]), 0).label(name) for name in summed),
-        )
-    ).mappings().one()
-
-    column = c.name if sort_by == "name" else c[sort_by]
+    title = func.coalesce(func.nullif(c.company_name, ""), c.name)
+    column = title if sort_by == "name" else c[sort_by]
     ordered = column.asc() if sort_dir == "asc" else column.desc()
-    items = _page(db, query, (ordered.nulls_last(), c.name.asc(), c.id.asc()), page, page_size)
+    # The totals of the whole list come along with the page, so every customer is added up only once.
+    with_totals = query.add_columns(
+        func.count().over().label("all_customer_count"),
+        *(func.sum(c[name]).over().label(f"all_{name}") for name in summed),
+    )
+    items = _page(db, with_totals, (ordered.nulls_last(), title.asc(), c.name.asc(), c.id.asc()), page, page_size)
+    if items:
+        totals = {name: items[0][f"all_{name}"] for name in ("customer_count", *summed)}
+    else:
+        # Nothing matched, or the page is past the end of the list.
+        found = query.subquery().c
+        totals = dict(
+            db.execute(
+                select(
+                    func.count(found.id).label("customer_count"),
+                    *(func.coalesce(func.sum(found[name]), 0).label(name) for name in summed),
+                )
+            ).mappings().one()
+        )
     return {
         "items": items,
         "total": totals["customer_count"],
         "page": page,
         "page_size": page_size,
-        "totals": dict(totals),
+        "totals": totals,
         "unlinked": unlinked_summary(db),
     }
 

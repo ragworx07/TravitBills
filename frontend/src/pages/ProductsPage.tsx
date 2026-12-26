@@ -1,14 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Edit2, LayoutGrid, List, Plus, Power, Printer, Search, X } from 'lucide-react';
+import { ArrowLeft, Edit2, LayoutGrid, List, Plus, Power, Printer, Search, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
+import { DeleteDialog } from '../components/DeleteDialog';
 import { SectionCard } from '../components/SectionCard';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
 import { api } from '../services/api';
 import type { Product } from '../types/api';
 import { hasPermission } from '../utils/access';
-import { getApiErrorMessage } from '../utils/errors';
+import { analyzeApiError, getApiErrorMessage } from '../utils/errors';
 import { printReportDocument } from '../utils/printTable';
 
 function money(val: number | undefined | null) {
@@ -54,6 +55,7 @@ export function ProductsPage() {
 
   const canManage = hasPermission(user?.role, 'product_manage');
   const canToggle = hasPermission(user?.role, 'product_toggle_active');
+  const canDelete = hasPermission(user?.role, 'product_delete');
 
   const [search, setSearch] = useState('');
   const [view, setView] = useState<'products' | 'categories'>('products');
@@ -62,6 +64,7 @@ export function ProductsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [form, setForm] = useState(emptyForm);
+  const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
 
   const { data: products = [], isLoading } = useQuery({
     queryKey: ['products-list'],
@@ -152,12 +155,38 @@ export function ProductsPage() {
     mutationFn: (id: number) => api.toggleProductActive(id),
     onSuccess: (updated) => {
       notify.success(`"${updated.name}" marked ${updated.active ? 'active' : 'inactive'}.`);
+      setDeleteTarget(null);
       void queryClient.invalidateQueries({ queryKey: ['products-list'] });
       void queryClient.invalidateQueries({ queryKey: ['products-active'] });
       void queryClient.invalidateQueries({ queryKey: ['inventory-dashboard'] });
     },
     onError: (err) => notify.error(getApiErrorMessage(err, 'Could not change product status')),
   });
+
+  const deleteMutation = useMutation({
+    mutationFn: (product: Product) => api.deleteProduct(product.id),
+    onSuccess: (_, product) => {
+      notify.success(`"${product.name}" deleted.`);
+      setDeleteTarget(null);
+      // Taken out of the lists already loaded, so the whole catalogue is not loaded again.
+      for (const key of ['products-list', 'products-active']) {
+        queryClient.setQueryData<Product[]>([key], (old) => old?.filter((p) => p.id !== product.id));
+      }
+      void queryClient.invalidateQueries({ queryKey: ['inventory-dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['stock-movements'] });
+    },
+    onError: (err) => {
+      // Refused because it was used: the dialog says why and offers to make it inactive.
+      if (analyzeApiError(err).statusCode !== 409) notify.error(getApiErrorMessage(err, 'Could not delete the product'));
+    },
+  });
+  const deleteRefused =
+    analyzeApiError(deleteMutation.error).statusCode === 409 ? getApiErrorMessage(deleteMutation.error) : null;
+
+  function openDelete(p: Product) {
+    deleteMutation.reset();
+    setDeleteTarget(p);
+  }
 
   function openCreate() {
     setEditingProduct(null);
@@ -415,6 +444,17 @@ export function ProductsPage() {
                             <Power className="h-3.5 w-3.5" />
                           </button>
                         )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => openDelete(p)}
+                            className="rounded-lg p-1.5 text-rose-700 hover:bg-rose-50"
+                            title="Delete Product"
+                            aria-label={`Delete ${p.name}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -424,6 +464,25 @@ export function ProductsPage() {
           </div>
         )}
       </SectionCard>
+
+      {deleteTarget && (
+        <DeleteDialog
+          title="Delete this product?"
+          subject={[deleteTarget.name, deleteTarget.sku].filter(Boolean).join(' · ')}
+          note="It will disappear from Products and from new bills, and cannot be brought back from the app. The audit log keeps a record. A product that was already used cannot be deleted, only made inactive."
+          warning={
+            deleteTarget.item_type !== 'service' && Number(deleteTarget.current_stock) > 0
+              ? `It still has ${deleteTarget.current_stock} ${deleteTarget.unit} in stock, which will no longer be counted.`
+              : undefined
+          }
+          noun="Product"
+          pending={deleteMutation.isPending || toggleMutation.isPending}
+          onDelete={() => deleteMutation.mutate(deleteTarget)}
+          onClose={() => setDeleteTarget(null)}
+          refused={deleteRefused}
+          onDeactivate={canToggle && deleteTarget.active ? () => toggleMutation.mutate(deleteTarget.id) : undefined}
+        />
+      )}
 
       {/* Product Modal */}
       {modalOpen && (

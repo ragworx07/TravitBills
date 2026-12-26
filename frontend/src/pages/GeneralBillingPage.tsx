@@ -28,6 +28,7 @@ import { NewCustomerModal, NewProductModal } from '../components/billing/QuickCr
 import { btnOutline, btnPrimary, Card, Field, inputCls, readOnlyCls } from '../components/billing/ui';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
+import { useCustomers } from '../hooks/useCustomers';
 import { useInvoiceCopies } from '../hooks/useInvoiceCopies';
 import { useInvoiceFormat } from '../hooks/useInvoiceFormat';
 import { api } from '../services/api';
@@ -37,6 +38,7 @@ import { bankAccounts } from '../utils/bankAccounts';
 import { editBillPath, editBlockedReason } from '../utils/bills';
 import { joinTransport, splitTransport } from '../utils/transport';
 import { customerStreet } from '../utils/challans';
+import { customerContact, customerLabel, customerTitle, findCustomers, partyLabel } from '../utils/customers';
 import { getApiErrorMessage } from '../utils/errors';
 import { addDaysToDateKey, formatDate, localDateKey } from '../utils/format';
 import { findGstState, GST_STATES, sameState } from '../utils/gstStates';
@@ -99,10 +101,15 @@ interface HeldInvoice {
   editingBill?: EditingBill | null;
 }
 
+/** Loaded data that saving an edited invoice can never change. */
+const UNTOUCHED_BY_EDIT = new Set<unknown>(['org-settings', 'general-settings']);
+
 /** The saved invoice being edited, as it was when it was opened. */
 interface EditingBill {
   id: number;
   number: string;
+  /** What is typed in the number box. Missing until it is touched. */
+  newNumber?: string;
   isGst: boolean;
   billDate: string;
   total: number;
@@ -449,10 +456,7 @@ export function GeneralBillingPage({
 
   const { data: generalSettings } = useQuery({ queryKey: ['general-settings'], queryFn: api.getGeneralSettings });
   const { data: organization } = useQuery({ queryKey: ['org-settings'], queryFn: api.getOrganizationSettings });
-  const { data: customers = [] } = useQuery({
-    queryKey: ['customers-active'],
-    queryFn: () => api.getCustomers({ active_only: true }),
-  });
+  const customers = useCustomers();
   const { data: products = [] } = useQuery({
     queryKey: ['products-active'],
     queryFn: () => api.getProducts({ active_only: true }),
@@ -505,10 +509,13 @@ export function GeneralBillingPage({
 
   const customerInputRef = useRef<HTMLInputElement>(null);
   const itemInputRef = useRef<HTMLInputElement>(null);
+  const numberInputRef = useRef<HTMLInputElement>(null);
   const printRef = useRef<HTMLDivElement>(null);
   const settingsAppliedRef = useRef(false);
 
   const isGst = editingBill ? editingBill.isGst : isQuotation ? quoteGst : docType === 'gst_tax_invoice';
+  // Kept apart from billNumber: a late "next number" answer could still land in that one.
+  const shownNumber = editingBill ? (editingBill.newNumber ?? editingBill.number) : billNumber;
   const canSave = editingBill ? canEditBill : canCreateBill;
   // A discount already on a saved invoice stays, even when this role cannot give new ones.
   const keepDiscounts = canApplyDiscount || editingBill !== null;
@@ -651,14 +658,10 @@ export function GeneralBillingPage({
   const balanceDue = r2(Math.max(0, totals.total - received));
 
   const filteredCustomers = useMemo(() => {
-    const q = customerSearch.trim().toLowerCase();
-    if (!q || selectedCustomer?.name === customerSearch) return customers.slice(0, 12);
-    return customers
-      .filter((c) =>
-        [c.name, c.company_name, c.phone, c.gst_number].some((v) => (v || '').toLowerCase().includes(q)),
-      )
-      .slice(0, 15);
-  }, [customers, customerSearch, selectedCustomer]);
+    if (!customerOpen) return [];
+    const picked = selectedCustomer !== null && customerLabel(selectedCustomer) === customerSearch;
+    return findCustomers(customers, picked ? '' : customerSearch, 15);
+  }, [customerOpen, customers, customerSearch, selectedCustomer]);
 
   const placeOptions = useMemo(() => {
     const listed = GST_STATES.map((s) => ({ value: s.name, label: `${s.code} – ${s.name}` }));
@@ -678,7 +681,7 @@ export function GeneralBillingPage({
 
   function selectCustomer(customer: Customer) {
     setSelectedCustomer(customer);
-    setCustomerSearch(customer.name);
+    setCustomerSearch(customerLabel(customer));
     setCustomerOpen(false);
     if (customer.state) applyPlace(customer.state);
     if (customer.payment_terms_days > 0) setTerms(String(customer.payment_terms_days));
@@ -930,7 +933,7 @@ export function GeneralBillingPage({
       active: true,
       created_at: bill.created_at,
     } as Customer);
-    setCustomerSearch(bill.client_name);
+    setCustomerSearch(partyLabel(bill.company_name, bill.client_name));
     setBillDate(bill.bill_date);
     const hasDueDate = Boolean(bill.due_date && bill.due_date !== bill.bill_date);
     setTerms(hasDueDate ? 'custom' : '');
@@ -996,7 +999,7 @@ export function GeneralBillingPage({
     setSourceQuotation(null);
     setEditingBill(null);
     setSelectedCustomer(customer);
-    setCustomerSearch(customer.name);
+    setCustomerSearch(customerLabel(customer));
     setBillDate(asQuotation ? p.bill_date : localDateKey());
     setTerms(asQuotation && p.due_date ? 'custom' : '');
     setDueDate(asQuotation && p.due_date ? p.due_date : '');
@@ -1113,7 +1116,7 @@ export function GeneralBillingPage({
     setPlaceOfSupply(s.placeOfSupply);
     setSupplyType(s.supplyType);
     setSelectedCustomer(s.customer);
-    setCustomerSearch(s.customer?.name || '');
+    setCustomerSearch(s.customer ? customerLabel(s.customer) : '');
     setLines(s.lines);
     setInvoiceDiscount(s.invoiceDiscount);
     setDiscountInput(s.invoiceDiscount ? String(s.invoiceDiscount) : '');
@@ -1191,7 +1194,7 @@ export function GeneralBillingPage({
     editingBill,
   ]);
 
-  const summaryCustomer = selectedCustomer?.company_name || selectedCustomer?.name || '';
+  const summaryCustomer = selectedCustomer ? customerTitle(selectedCustomer) : '';
   const summaryKind: BillingTabSummary['kind'] = isQuotation ? 'quotation' : docType === 'gst_tax_invoice' ? 'gst' : 'non_gst';
   useEffect(() => {
     onSummary?.({
@@ -1200,11 +1203,11 @@ export function GeneralBillingPage({
       lines: lines.length,
       kind: summaryKind,
       dirty: isDirty,
-      number: billNumber,
+      number: shownNumber,
       editingBillId: editingBill?.id,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [summaryCustomer, totals.total, lines.length, summaryKind, isDirty, billNumber, editingBill?.id]);
+  }, [summaryCustomer, totals.total, lines.length, summaryKind, isDirty, shownNumber, editingBill?.id]);
 
   /* Another tab may have put an invoice on hold. */
   useEffect(() => {
@@ -1238,7 +1241,7 @@ export function GeneralBillingPage({
     const c = selectedCustomer;
     return {
       id: 0,
-      bill_number: editingBill?.number || billNumber || 'Preview',
+      bill_number: shownNumber.trim() || 'Preview',
       doc_type: isQuotation ? 'quotation' : docType,
       is_gst: isGst,
       client_id: c?.id,
@@ -1300,8 +1303,7 @@ export function GeneralBillingPage({
   /** Fields shared by invoices and quotations, as the API expects them. */
   function buildPayload(): BillInput {
     return {
-      // Never the box itself for an edit: a late "next number" answer could still land in it.
-      bill_number: editingBill ? editingBill.number : billNumber.trim() || undefined,
+      bill_number: shownNumber.trim() || undefined,
       is_gst: isGst,
         client_id: selectedCustomer?.id || undefined,
         bill_date: billDate,
@@ -1373,13 +1375,18 @@ export function GeneralBillingPage({
     mutationFn: (_vars: { andPrint: boolean }) =>
       api.updateBill(editingBill!.id, { ...buildPayload(), doc_type: docType, revision: editingBill!.revision }),
     onSuccess: (updated, { andPrint }) => {
-      notify.success(`Updated ${updated.bill_number}. Stock, tax and balance now match the changes.`);
+      const renumbered = editingBill && editingBill.number !== updated.bill_number;
+      notify.success(
+        `${renumbered ? `Invoice ${editingBill.number} is now ${updated.bill_number}` : `Updated ${updated.bill_number}`}. Stock, tax and balance now match the changes.`,
+      );
       setViewer({ bill: updated, preview: false });
       if (andPrint) setPendingPrint(updated.bill_number);
       resetForm();
       // Sales, stock, GST and customer balances may all have moved, so nothing already loaded is kept.
-      queryClient.removeQueries({ type: 'inactive' });
-      void queryClient.invalidateQueries();
+      // Company details (with the logo) and settings cannot have changed, so they are not downloaded again.
+      const moved = (query: { queryKey: readonly unknown[] }) => !UNTOUCHED_BY_EDIT.has(query.queryKey[0]);
+      queryClient.removeQueries({ type: 'inactive', predicate: moved });
+      void queryClient.invalidateQueries({ predicate: moved });
       onSaved?.();
     },
     onError: (err) => {
@@ -1414,6 +1421,11 @@ export function GeneralBillingPage({
   const saving = saveBill.isPending || saveQuote.isPending || saveEdit.isPending;
 
   function validate() {
+    if (editingBill && !shownNumber.trim()) {
+      notify.warning(`Enter an invoice number. It was ${editingBill.number}.`);
+      numberInputRef.current?.focus();
+      return false;
+    }
     if (!selectedCustomer) {
       notify.warning('Select or add a customer first (F2).');
       customerInputRef.current?.focus();
@@ -1547,7 +1559,7 @@ export function GeneralBillingPage({
   const fillerRows = Math.max(0, MIN_GRID_ROWS - lines.length - 1);
   const colCount = isGst ? 12 : 9;
   const heldLabel = held
-    ? `${held.customer?.name || 'No customer'} · ${held.lines.length} ${held.lines.length === 1 ? 'item' : 'items'} · held ${new Date(held.savedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`
+    ? `${held.customer ? customerLabel(held.customer) : 'No customer'} · ${held.lines.length} ${held.lines.length === 1 ? 'item' : 'items'} · held ${new Date(held.savedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`
     : '';
 
   const form = (
@@ -1568,11 +1580,25 @@ export function GeneralBillingPage({
             </span>
             <input
               aria-label={isQuotation ? 'Quotation number' : 'Invoice number'}
-              value={editingBill ? editingBill.number : billNumber}
-              readOnly={editingBill !== null}
-              title={editingBill ? 'The number stays the same when you edit' : undefined}
-              onChange={(e) => setBillNumber(e.target.value)}
-              className="h-7 w-[170px] rounded-[3px] border border-transparent bg-transparent px-1.5 text-[12.5px] text-[#475569] hover:border-[#CBD3DF] focus:border-[#0F2147] focus:bg-white focus:outline-none"
+              ref={numberInputRef}
+              value={shownNumber}
+              maxLength={50}
+              readOnly={Boolean(editingBill?.irn)}
+              title={
+                editingBill
+                  ? editingBill.irn
+                    ? 'An invoice with an e-invoice number (IRN) must keep its number'
+                    : 'Type here to change the invoice number'
+                  : undefined
+              }
+              onChange={(e) => {
+                const typed = e.target.value;
+                if (editingBill) setEditingBill({ ...editingBill, newNumber: typed });
+                else setBillNumber(typed);
+              }}
+              className={`h-7 w-[170px] rounded-[3px] border px-1.5 text-[12.5px] text-[#475569] hover:border-[#CBD3DF] focus:border-[#0F2147] focus:bg-white focus:outline-none ${
+                editingBill && !editingBill.irn ? 'border-[#CBD3DF] bg-white' : 'border-transparent bg-transparent'
+              }`}
             />
             <div
               role="group"
@@ -1731,7 +1757,7 @@ export function GeneralBillingPage({
         }
       >
         <div className={`grid grid-cols-1 gap-x-4 gap-y-3 p-4 sm:grid-cols-2 ${livePreview ? '2xl:grid-cols-6' : 'lg:grid-cols-6'}`}>
-          <Field label="Customer name" hint="F2" htmlFor={`billing-customer${idSfx}`} required className="relative sm:col-span-2">
+          <Field label="Customer" hint="F2" htmlFor={`billing-customer${idSfx}`} required className="relative sm:col-span-2">
             <div className="flex gap-1.5">
               <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
@@ -1745,7 +1771,7 @@ export function GeneralBillingPage({
                   onChange={(e) => {
                     setCustomerSearch(e.target.value);
                     setCustomerOpen(true);
-                    if (selectedCustomer && e.target.value !== selectedCustomer.name) setSelectedCustomer(null);
+                    if (selectedCustomer && e.target.value !== customerLabel(selectedCustomer)) setSelectedCustomer(null);
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && filteredCustomers[0]) {
@@ -1754,7 +1780,7 @@ export function GeneralBillingPage({
                       itemInputRef.current?.focus();
                     }
                   }}
-                  placeholder="Search by name, mobile or GSTIN"
+                  placeholder="Search by business, customer, mobile or GSTIN"
                   className={`${inputCls} pl-8 ${selectedCustomer ? 'pr-8 font-semibold' : ''}`}
                 />
                 {selectedCustomer && (
@@ -1768,7 +1794,7 @@ export function GeneralBillingPage({
                   </button>
                 )}
                 {customerOpen && (
-                  <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-[4px] border border-[#DDE3EC] bg-white py-1 shadow-xl">
+                  <div className="absolute left-0 top-full z-30 mt-1 max-h-64 w-full min-w-[min(20rem,80vw)] overflow-y-auto rounded-[4px] border border-[#DDE3EC] bg-white py-1 shadow-xl">
                     {filteredCustomers.length === 0 ? (
                       <p className="px-3 py-2.5 text-[12px] text-[#64748B]">
                         No customer matches.{canManageCustomer && ' Use + to add one.'}
@@ -1782,10 +1808,9 @@ export function GeneralBillingPage({
                           className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-[12.5px] hover:bg-[#EEF0F5]"
                         >
                           <span className="min-w-0">
-                            <span className="block truncate font-semibold text-[#0F172A]">{c.name}</span>
+                            <span className="block truncate font-semibold text-[#0F172A]">{customerTitle(c)}</span>
                             <span className="block truncate text-[11px] text-[#64748B]">
-                              {c.phone}
-                              {c.gst_number ? ` · ${c.gst_number}` : ''}
+                              {[customerContact(c), c.phone, c.gst_number].filter(Boolean).join(' · ')}
                             </span>
                           </span>
                           {c.state && <span className="shrink-0 text-[11px] text-[#64748B]">{c.state}</span>}
@@ -2347,7 +2372,13 @@ function EditingBanner({ bill, total, isGst, onStop }: { bill: EditingBill; tota
   const notes: string[] = [];
   if (bill.irn) {
     notes.push(
-      'It has an e-invoice number (IRN), so the customer, date, items and amounts are locked. You can still change transport, due date and notes.',
+      'It has an e-invoice number (IRN), so the number, customer, date, items and amounts are locked. You can still change transport, due date and notes.',
+    );
+  }
+  const newNumber = bill.newNumber?.trim();
+  if (newNumber && newNumber !== bill.number) {
+    notes.push(
+      `The number will change from ${bill.number} to ${newNumber}. Give the customer a new copy${isGst ? ', and correct the e-way bill if one was made' : ''}.`,
     );
   }
   if (isGst && bill.billDate.slice(0, 7) < localDateKey().slice(0, 7)) {

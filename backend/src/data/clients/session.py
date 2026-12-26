@@ -156,6 +156,7 @@ def init_db() -> None:
         ALTER TABLE material_master ADD COLUMN IF NOT EXISTS opening_stock NUMERIC(12, 3) NOT NULL DEFAULT 0;
         ALTER TABLE material_master ADD COLUMN IF NOT EXISTS current_stock NUMERIC(12, 3) NOT NULL DEFAULT 0;
         ALTER TABLE material_master ADD COLUMN IF NOT EXISTS reorder_level NUMERIC(12, 3) NOT NULL DEFAULT 5;
+        ALTER TABLE material_master ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP WITHOUT TIME ZONE;
 
         ALTER TABLE vendor_master ADD COLUMN IF NOT EXISTS company_name VARCHAR(150);
         ALTER TABLE vendor_master ADD COLUMN IF NOT EXISTS email VARCHAR(255);

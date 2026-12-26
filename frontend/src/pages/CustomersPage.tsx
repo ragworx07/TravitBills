@@ -1,18 +1,21 @@
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, ChevronRight, Plus, Printer, Search } from 'lucide-react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowDown, ArrowUp, ChevronRight, Plus, Power, Printer, Search, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { NewCustomerModal } from '../components/billing/QuickCreateModals';
 import { Figure, inputClass, ListState, loadAll, money, PAGE_SIZE, Pager, PRINT_PAGE_SIZE, smallButton } from '../components/customers/shared';
+import { DeleteDialog } from '../components/DeleteDialog';
 import { SectionCard } from '../components/SectionCard';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotify } from '../contexts/NotificationContext';
+import { CUSTOMERS_QUERY } from '../hooks/useCustomers';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { api } from '../services/api';
-import type { CustomerBalanceFilter, CustomerSortKey } from '../types/api';
+import type { Customer, CustomerBalanceFilter, CustomerOverviewItem, CustomerSortKey } from '../types/api';
 import { hasPermission } from '../utils/access';
-import { getApiErrorMessage } from '../utils/errors';
+import { customerContact, customerLabel, customerTitle } from '../utils/customers';
+import { analyzeApiError, getApiErrorMessage } from '../utils/errors';
 import { formatDate } from '../utils/format';
 import { printReportDocument } from '../utils/printTable';
 
@@ -35,6 +38,8 @@ export function CustomersPage() {
   const [page, setPage] = useState(1);
   const [adding, setAdding] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<CustomerOverviewItem | null>(null);
+  const canDelete = hasPermission(user?.role, 'customer_delete');
 
   const filters = {
     search: useDebouncedValue(search.trim(), 250) || undefined,
@@ -52,6 +57,35 @@ export function CustomersPage() {
   const customers = query.data?.items ?? [];
   const totals = query.data?.totals;
   const unlinked = query.data?.unlinked;
+
+  const deleteMutation = useMutation({
+    mutationFn: (c: CustomerOverviewItem) => api.deleteCustomer(c.id),
+    onSuccess: (_, c) => {
+      notify.success(`"${customerTitle(c)}" deleted.`);
+      setDeleteTarget(null);
+      // The pickers on bills, challans and letters share this list, so it is not loaded again.
+      queryClient.setQueryData<Customer[]>(CUSTOMERS_QUERY, (old) => old?.filter((x) => x.id !== c.id));
+      if (customers.length === 1 && page > 1) setPage(page - 1);
+      void queryClient.invalidateQueries({ queryKey: ['customer-overview'] });
+    },
+    onError: (err) => {
+      // Refused because it has records: the dialog says why and offers to make it inactive.
+      if (analyzeApiError(err).statusCode !== 409) notify.error(getApiErrorMessage(err, 'Could not delete the customer'));
+    },
+  });
+  const deleteRefused =
+    analyzeApiError(deleteMutation.error).statusCode === 409 ? getApiErrorMessage(deleteMutation.error) : null;
+
+  const toggleMutation = useMutation({
+    mutationFn: (customerId: number) => api.toggleCustomerActive(customerId),
+    onSuccess: (updated) => {
+      notify.success(`"${customerTitle(updated)}" marked ${updated.active ? 'active' : 'inactive'}.`);
+      setDeleteTarget(null);
+      void queryClient.invalidateQueries({ queryKey: CUSTOMERS_QUERY });
+      void queryClient.invalidateQueries({ queryKey: ['customer-overview'] });
+    },
+    onError: (err) => notify.error(getApiErrorMessage(err, 'Could not change the customer')),
+  });
 
   function sort(key: CustomerSortKey) {
     setPage(1);
@@ -97,7 +131,7 @@ export function CustomersPage() {
             headers: ['Customer', 'Phone', 'GSTIN', 'Invoices', 'Last sale', 'Opening', 'Sales', 'Returns', 'Received', 'Balance'],
             alignRightCols: [3, 5, 6, 7, 8, 9],
             rows: rows.map((c) => [
-              c.name,
+              customerLabel(c),
               c.phone || '-',
               c.gst_number || '-',
               c.invoice_count,
@@ -219,6 +253,7 @@ export function CustomersPage() {
                   {heading('Sales', 'total_invoiced', true)}
                   {heading('Received', 'total_received', true)}
                   {heading('Balance', 'outstanding_balance', true)}
+                  {canDelete && <th className="px-3 py-2.5 text-right font-bold">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-line/60">
@@ -230,14 +265,14 @@ export function CustomersPage() {
                         onClick={(e) => e.stopPropagation()}
                         className="font-bold text-graphite hover:text-clay hover:underline"
                       >
-                        {c.name}
+                        {customerTitle(c)}
                       </Link>
                       {(c.archived || !c.active) && (
                         <span className="ml-2 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
                           {c.archived ? 'Archived' : 'Inactive'}
                         </span>
                       )}
-                      {c.company_name && c.company_name !== c.name && <div className="text-[11px] text-muted">{c.company_name}</div>}
+                      {customerContact(c) && <div className="text-[11px] text-muted">{customerContact(c)}</div>}
                     </td>
                     <td className="px-3 py-2.5 text-muted">
                       <div>{c.phone || '-'}</div>
@@ -254,6 +289,36 @@ export function CustomersPage() {
                       <span className={`font-bold ${c.outstanding_balance > 0 ? 'text-rose-700' : 'text-graphite'}`}>{money(c.outstanding_balance)}</span>
                       {c.overdue_amount > 0 && <div className="text-[11px] text-amber-700">Overdue {money(c.overdue_amount)}</div>}
                     </td>
+                    {canDelete && (
+                      <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                        {!c.archived && (
+                          <div className="flex justify-end gap-1">
+                            <button
+                              type="button"
+                              disabled={toggleMutation.isPending}
+                              onClick={() => toggleMutation.mutate(c.id)}
+                              className="rounded-lg p-1.5 text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+                              title={c.active ? 'Deactivate' : 'Activate'}
+                              aria-label={`${c.active ? 'Deactivate' : 'Activate'} ${customerTitle(c)}`}
+                            >
+                              <Power className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                deleteMutation.reset();
+                                setDeleteTarget(c);
+                              }}
+                              className="rounded-lg p-1.5 text-rose-700 hover:bg-rose-50"
+                              title="Delete Customer"
+                              aria-label={`Delete ${customerTitle(c)}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -262,6 +327,20 @@ export function CustomersPage() {
           <Pager page={page} total={query.data?.total ?? 0} onChange={setPage} />
         </ListState>
       </SectionCard>
+
+      {deleteTarget && (
+        <DeleteDialog
+          title="Delete this customer?"
+          subject={[customerLabel(deleteTarget), deleteTarget.phone].filter(Boolean).join(' · ')}
+          note="It will disappear from Customers and from new bills, and cannot be brought back from the app. The audit log keeps a record. A customer with invoices or other records cannot be deleted, only made inactive."
+          noun="Customer"
+          pending={deleteMutation.isPending || toggleMutation.isPending}
+          onDelete={() => deleteMutation.mutate(deleteTarget)}
+          onClose={() => setDeleteTarget(null)}
+          refused={deleteRefused}
+          onDeactivate={deleteTarget.active ? () => toggleMutation.mutate(deleteTarget.id) : undefined}
+        />
+      )}
 
       {adding && (
         <NewCustomerModal

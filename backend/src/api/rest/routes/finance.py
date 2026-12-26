@@ -321,7 +321,7 @@ def get_gst_summary(
                 id=b.id,
                 bill_number=b.bill_number,
                 bill_date=b.bill_date,
-                customer_name=b.client_name,
+                customer_name=b.party_name,
                 party_gstin=b.party_gstin,
                 supply_type=b.supply_type,
                 is_gst=bool(b.is_gst),
@@ -419,7 +419,7 @@ def get_finance_analytics(
     for b in bills:
         if not _in_range(b.bill_date, date_from, date_to) or b.doc_type == "credit_note":
             continue
-        c_key = (b.client_id, b.client_name)
+        c_key = (b.client_id, b.party_name)
         c_entry = cust_map.setdefault(
             c_key,
             {"count": 0, "sales": Decimal("0"), "paid": Decimal("0")},
